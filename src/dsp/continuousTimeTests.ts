@@ -4,6 +4,14 @@ import {
   generateCTSignal,
   type CTSignalParams,
 } from './continuousTime';
+import {
+  computeSampledArrayCTFT,
+  computeSampledArrayHilbert,
+  extractAudioInterval,
+  extractFrameScanline,
+  generateSyntheticStereoTestAudio,
+  generateSyntheticVideoFrames,
+} from './mediaInputs';
 import type { VerificationResult } from './types';
 
 export interface CTTestReportRow extends VerificationResult {
@@ -163,6 +171,38 @@ export function createNotTestedCTReport(): CTTestReportRow[] {
       inputParams: 'x(t) = cos(2π·5t) + 0.5cos(2π·10t), T = 2.0 s, N = 801',
       theoretical: 'H{x(t)} = sin(2π·5t) + 0.5sin(2π·10t)',
       acceptanceCriteria: 'max|H_num − (sin(2π·5t) + 0.5sin(2π·10t))| < 0.015 V',
+    },
+    {
+      id: 'CT-13',
+      name: 'Audio Channel & Interval Waveform Extraction',
+      category: 'Audio Input',
+      inputParams: 'Stereo audio (44.1 kHz, 1.5 s), Left/Right/Mono interval [0.20, 0.25] s',
+      theoretical: 'x_mono[n] = 0.5(x_L[n] + x_R[n]), L≠R, interval length = 2205 samples',
+      acceptanceCriteria: 'max|x_mono − 0.5(L+R)| < 1e-6, exact duration = 0.050 s',
+    },
+    {
+      id: 'CT-14',
+      name: 'Fourier & Hilbert Transforms of Audio Signal',
+      category: 'Audio Transforms',
+      inputParams: 'Left audio channel (440 Hz + 880 Hz), interval [0.20, 0.25] s',
+      theoretical: 'CTFT peaks near ±440 & ±880 Hz; analytic signal |z(t)| traces audio envelope',
+      acceptanceCriteria: 'Peak near ±440 Hz (±15 Hz), |z(t)| ≥ |x(t)| across all samples',
+    },
+    {
+      id: 'CT-15',
+      name: 'Video Frame & Scanline Luminance/RGB Extraction',
+      category: 'Video Input',
+      inputParams: '160×120 RGBA frame, horizontal row y=30 & vertical col x=80',
+      theoretical: 'Y = 0.299R + 0.587G + 0.114B across 160 horizontal / 120 vertical pixels',
+      acceptanceCriteria: 'max|Y_meas − (0.299R+0.587G+0.114B)| < 1e-12, exact scan lengths 160 & 120',
+    },
+    {
+      id: 'CT-16',
+      name: 'Fourier & Hilbert Transforms of Video Scanline',
+      category: 'Video Transforms',
+      inputParams: 'Horizontal luminance scanline over spatial grating row y=80 (4 cycles/scan)',
+      theoretical: 'CTFT peaks near ±4.0 cycles/scan; Hilbert envelope |z(u)| smooth',
+      acceptanceCriteria: 'Dominant spatial peaks at ±4.0 ± 0.5 cycles/scan, |z(u)| ≥ |x(u)|',
     },
   ];
 
@@ -775,6 +815,142 @@ export function runContinuousTimeTestSuite(): CTTestReportRow[] {
       measured: `RMSE = ${rmsErr.toExponential(2)} V, max |H_num − H_theo| = ${maxErr.toExponential(2)} V`,
       errorDesc: `max|ΔH| = ${maxErr.toExponential(2)} V`,
       acceptanceCriteria: 'max|H_num − (sin(2π·5t) + 0.5sin(2π·10t))| < 0.015 V',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // CT-13: Audio Channel & Interval Waveform Extraction
+  {
+    const audio = generateSyntheticStereoTestAudio(44100, 1.5);
+    const segL = extractAudioInterval(audio, 'left', 0.2, 0.05, 4096);
+    const segR = extractAudioInterval(audio, 'right', 0.2, 0.05, 4096);
+    const segM = extractAudioInterval(audio, 'mono', 0.2, 0.05, 4096);
+
+    let maxMonoErr = 0;
+    let maxLrDiff = 0;
+    for (let i = 0; i < segM.x.length; i++) {
+      const e = Math.abs(segM.x[i] - 0.5 * (segL.x[i] + segR.x[i]));
+      if (e > maxMonoErr) maxMonoErr = e;
+      const d = Math.abs(segL.x[i] - segR.x[i]);
+      if (d > maxLrDiff) maxLrDiff = d;
+    }
+    const durMeas = segM.actualEndSec - segM.actualStartSec;
+    const passed =
+      maxMonoErr < 1e-6 &&
+      maxLrDiff > 0.1 &&
+      segM.rawSamples.length === 2205 &&
+      Math.abs(durMeas - 0.05) < 1e-4;
+
+    results.push({
+      id: 'CT-13',
+      name: 'Audio Channel & Interval Waveform Extraction',
+      category: 'Audio Input',
+      inputParams: 'Stereo audio (44.1 kHz, 1.5 s), Left/Right/Mono interval [0.20, 0.25] s',
+      theoretical: 'x_mono[n] = 0.5(x_L[n] + x_R[n]), L≠R, interval length = 2205 samples',
+      measured: `N = ${segM.rawSamples.length} samples, dur = ${durMeas.toFixed(3)} s, max|L−R| = ${maxLrDiff.toFixed(3)} V`,
+      errorDesc: `max|mono − 0.5(L+R)| = ${maxMonoErr.toExponential(1)} V`,
+      acceptanceCriteria: 'max|x_mono − 0.5(L+R)| < 1e-6, exact duration = 0.050 s',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // CT-14: Fourier & Hilbert Transforms of Audio Signal
+  {
+    const audio = generateSyntheticStereoTestAudio(44100, 1.5);
+    const segL = extractAudioInterval(audio, 'left', 0.2, 0.08, 1600);
+    const ft = computeSampledArrayCTFT(segL.x, segL.t, 1200, 481);
+    const hilb = computeSampledArrayHilbert(segL.x, segL.t);
+
+    const posPeak = ft.dominantFrequencies.find((p) => p.frequencyHz > 0);
+    const peakFreqErr = posPeak ? Math.abs(posPeak.frequencyHz - 440) : Infinity;
+    let envValid = true;
+    for (let i = 0; i < hilb.x.length; i++) {
+      if (hilb.instantaneousAmplitude[i] + 1e-9 < Math.abs(hilb.x[i])) {
+        envValid = false;
+        break;
+      }
+    }
+    const passed = peakFreqErr < 15 && envValid && hilb.hilbert.length === segL.x.length;
+
+    results.push({
+      id: 'CT-14',
+      name: 'Fourier & Hilbert Transforms of Audio Signal',
+      category: 'Audio Transforms',
+      inputParams: 'Left audio channel (440 Hz + 880 Hz), interval [0.20, 0.28] s',
+      theoretical: 'CTFT peaks near ±440 & ±880 Hz; analytic signal |z(t)| traces audio envelope',
+      measured: `Dominant peak = ${posPeak?.frequencyHz.toFixed(1) ?? '?'} Hz, |z(t)| ≥ |x(t)| = ${envValid}`,
+      errorDesc: `Δf_peak = ${peakFreqErr.toFixed(2)} Hz`,
+      acceptanceCriteria: 'Peak near ±440 Hz (±15 Hz), |z(t)| ≥ |x(t)| across all samples',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // CT-15: Video Frame & Scanline Luminance/RGB Extraction
+  {
+    const vid = generateSyntheticVideoFrames(160, 120, 8);
+    const frame = vid.frames[2];
+    const hScan = extractFrameScanline(frame, 'horizontal', 30, 'luminance', false);
+    const vScan = extractFrameScanline(frame, 'vertical', 80, 'red', false);
+
+    let maxLumErr = 0;
+    for (let i = 0; i < hScan.sampleCount; i++) {
+      const expectedY = 0.299 * hScan.red[i] + 0.587 * hScan.green[i] + 0.114 * hScan.blue[i];
+      const e = Math.abs(hScan.luminance[i] - expectedY);
+      if (e > maxLumErr) maxLumErr = e;
+    }
+    const passed =
+      hScan.sampleCount === 160 && vScan.sampleCount === 120 && maxLumErr < 1e-12;
+
+    results.push({
+      id: 'CT-15',
+      name: 'Video Frame & Scanline Luminance/RGB Extraction',
+      category: 'Video Input',
+      inputParams: '160×120 RGBA frame, horizontal row y=30 & vertical col x=80',
+      theoretical: 'Y = 0.299R + 0.587G + 0.114B across 160 horizontal / 120 vertical pixels',
+      measured: `H-scan = ${hScan.sampleCount} px, V-scan = ${vScan.sampleCount} px`,
+      errorDesc: `max|Y − (0.299R+0.587G+0.114B)| = ${maxLumErr.toExponential(1)}`,
+      acceptanceCriteria: 'max|Y_meas − (0.299R+0.587G+0.114B)| < 1e-12, exact scan lengths 160 & 120',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // CT-16: Fourier & Hilbert Transforms of Video Scanline
+  {
+    const vid = generateSyntheticVideoFrames(160, 120, 8);
+    const frame = vid.frames[0];
+    // Row y=68 is inside the sinusoidal grating region (4 cycles across frame width)
+    const hScan = extractFrameScanline(frame, 'horizontal', 68, 'luminance', true);
+    // Remove DC mean so grating fundamental at +-4 cycles/scan stands out cleanly
+    const mean = hScan.signal.reduce((a, b) => a + b, 0) / hScan.signal.length;
+    const acSignal = hScan.signal.map((v) => v - mean);
+
+    const ft = computeSampledArrayCTFT(acSignal, hScan.axis, 12, 481);
+    const hilb = computeSampledArrayHilbert(acSignal, hScan.axis);
+    const posPeak = ft.dominantFrequencies.find((p) => p.frequencyHz > 0.5);
+    const peakErr = posPeak ? Math.abs(posPeak.frequencyHz - 4.0) : Infinity;
+
+    let envValid = true;
+    for (let i = 0; i < hilb.x.length; i++) {
+      if (hilb.instantaneousAmplitude[i] + 1e-9 < Math.abs(hilb.x[i])) {
+        envValid = false;
+        break;
+      }
+    }
+    const passed = peakErr < 0.5 && envValid;
+
+    results.push({
+      id: 'CT-16',
+      name: 'Fourier & Hilbert Transforms of Video Scanline',
+      category: 'Video Transforms',
+      inputParams: 'Horizontal luminance scanline over spatial grating row y=68 (4 cycles/scan)',
+      theoretical: 'CTFT peaks near ±4.0 cycles/scan; Hilbert envelope |z(u)| smooth',
+      measured: `Spatial peak = ${posPeak?.frequencyHz.toFixed(2) ?? '?'} cyc/scan, |z| ≥ |x| = ${envValid}`,
+      errorDesc: `Δf_spatial = ${peakErr.toFixed(3)} cyc/scan`,
+      acceptanceCriteria: 'Dominant spatial peaks at ±4.0 ± 0.5 cycles/scan, |z(u)| ≥ |x(u)|',
       status: passed ? 'PASS' : 'FAIL',
       passed,
     });

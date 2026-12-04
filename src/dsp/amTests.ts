@@ -1,0 +1,476 @@
+import {
+  simulateAM,
+  simulateAmAudioPlayback,
+  simulateAmVideoFrame,
+} from './am';
+import type { LabTestReportRow } from './dsbScTests';
+import {
+  extractAudioInterval,
+  extractFrameScanline,
+  generateSyntheticStereoTestAudio,
+  generateSyntheticVideoFrames,
+} from './mediaInputs';
+import type { AMParams } from './types';
+
+const AM_TEST_DEFINITIONS: Array<{
+  id: string;
+  name: string;
+  category: string;
+  inputParams: string;
+  acceptanceCriteria: string;
+}> = [
+  {
+    id: 'AM-01',
+    name: 'Conventional AM Sidebands & Power (Math)',
+    category: 'AM Modulation',
+    inputParams: 'Sine Am=1V, fm=25Hz, Ac=2V, fc=400Hz, μ=0.50',
+    acceptanceCriteria: '|USB − Ac·μ/2| < 0.02 V & |Pt_meas − Pt_theo| < 0.02 W',
+  },
+  {
+    id: 'AM-02',
+    name: 'Over-modulation Envelope vs Coherent',
+    category: 'Demodulation',
+    inputParams: 'μ=1.50 (Am=3V, Ac=2V), fc=500Hz, fm=20Hz, τ=10ms',
+    acceptanceCriteria: 'Coherent ρ > 0.99 & Envelope RMSE > 0.5 V (ρ < 0.96)',
+  },
+  {
+    id: 'AM-03',
+    name: 'Coherent Detector Quadrature Null',
+    category: 'Coherent Receiver',
+    inputParams: 'μ=0.50, fc=600Hz, fm=20Hz, LO Δφ=90°, τ=9.1ms',
+    acceptanceCriteria: 'Coherent output RMS < 0.02 V while Envelope ρ > 0.98',
+  },
+  {
+    id: 'AM-04',
+    name: 'Audio Channel & Interval Extraction',
+    category: 'Audio Input',
+    inputParams: 'Stereo audio 44.1 kHz, L=440/880Hz, R=554Hz, [0.1, 0.25]s',
+    acceptanceCriteria: 'Left != Right & interval duration within ±2 ms',
+  },
+  {
+    id: 'AM-05',
+    name: 'AM Modulation & Demodulation of Audio Input',
+    category: 'Audio AM Chain',
+    inputParams: 'Audio L-ch, W=2kHz, fc=12kHz, μ=0.70, noise off',
+    acceptanceCriteria: 'Both Envelope & Coherent audio ρ ≥ 0.95',
+  },
+  {
+    id: 'AM-06',
+    name: 'Video Frame Scanline & Component Extraction',
+    category: 'Video Input',
+    inputParams: '160×120 frame, row y=84 horizontal, Y vs RGB',
+    acceptanceCriteria: 'Y = 0.299R + 0.587G + 0.114B within 1e-4',
+  },
+  {
+    id: 'AM-07',
+    name: 'AM Modulation & Demodulation of Video Scanline',
+    category: 'Video AM Chain',
+    inputParams: 'Video row y=84 luminance, μ=0.75, fc=800Hz, W=120Hz',
+    acceptanceCriteria: 'Coherent ρ ≥ 0.95 & Envelope ρ ≥ 0.90',
+  },
+  {
+    id: 'AM-08',
+    name: 'Full Video Frame AM Reconstruction',
+    category: 'Video Reconstruction',
+    inputParams: '160×120 frame luminance, μ=0.75, fc=1200Hz, W=280Hz, SNR=35dB',
+    acceptanceCriteria: 'Reconstructed frame PSNR ≥ 26 dB & ρ ≥ 0.96',
+  },
+  {
+    id: 'AM-09',
+    name: 'Channel Attenuation & AWGN SNR Degradation',
+    category: 'Channel Effects',
+    inputParams: 'Audio AM chain: clean SNR=35 dB vs noisy SNR=6 dB',
+    acceptanceCriteria: 'High-SNR output SNR > Low-SNR output SNR by ≥ 12 dB',
+  },
+  {
+    id: 'AM-10',
+    name: 'Modulation Index & Envelope τ Sensitivity',
+    category: 'Parameter Effects',
+    inputParams: 'μ=0.35 vs μ=0.85 sideband amp; τ=8ms vs τ=90ms clipping',
+    acceptanceCriteria: 'Sideband ratio ≈ 0.85/0.35 & τ=90ms raises Envelope RMSE',
+  },
+];
+
+export function createNotTestedAmReport(): LabTestReportRow[] {
+  return AM_TEST_DEFINITIONS.map((def) => ({
+    ...def,
+    theoretical: 'Pending execution',
+    measured: 'Not tested yet',
+    errorDesc: '—',
+    status: 'NOT TESTED',
+    passed: false,
+  }));
+}
+
+const BASE_MATH_PARAMS: AMParams = {
+  messageWaveform: 'sinusoid',
+  messageAmplitude: 1.0,
+  messageFrequency: 25,
+  carrierAmplitude: 2.0,
+  carrierFrequency: 400,
+  modulationIndex: 0.5,
+  linkModulationIndex: true,
+  samplingRate: 8000,
+  duration: 0.12,
+  envelopeTauMs: 10,
+  loPhaseErrorDeg: 0,
+  loFreqOffsetHz: 0,
+  windowType: 'hann',
+};
+
+export function runAmLabTestSuite(): LabTestReportRow[] {
+  const rows: LabTestReportRow[] = [];
+
+  // AM-01: Conventional AM Sidebands & Power (Math)
+  {
+    const def = AM_TEST_DEFINITIONS[0];
+    const sim = simulateAM(BASE_MATH_PARAMS);
+    const usbErr = Math.abs(
+      sim.metrics.measuredUpperSidebandV - sim.metrics.theoreticalSidebandV
+    );
+    const pErr = Math.abs(
+      sim.metrics.measuredTotalPowerW - sim.metrics.theoreticalTotalPowerW
+    );
+    const pass = usbErr < 0.02 && pErr < 0.02;
+    rows.push({
+      ...def,
+      theoretical: `USB=${sim.metrics.theoreticalSidebandV.toFixed(3)} V, Pt=${sim.metrics.theoreticalTotalPowerW.toFixed(3)} W`,
+      measured: `USB=${sim.metrics.measuredUpperSidebandV.toFixed(3)} V, Pt=${sim.metrics.measuredTotalPowerW.toFixed(3)} W`,
+      errorDesc: `ΔUSB=${usbErr.toFixed(4)} V, ΔPt=${pErr.toFixed(4)} W`,
+      status: pass ? 'PASS' : 'FAIL',
+      passed: pass,
+    });
+  }
+
+  // AM-02: Over-modulation Envelope vs Coherent
+  {
+    const def = AM_TEST_DEFINITIONS[1];
+    const sim = simulateAM({
+      ...BASE_MATH_PARAMS,
+      messageAmplitude: 3.0,
+      messageFrequency: 20,
+      carrierAmplitude: 2.0,
+      carrierFrequency: 500,
+      modulationIndex: 1.5,
+      samplingRate: 10000,
+      duration: 0.4,
+      envelopeTauMs: 10,
+    });
+    const pass =
+      sim.metrics.coherentCorrelation > 0.99 &&
+      sim.metrics.envelopeRmseV > 0.5 &&
+      sim.metrics.envelopeCorrelation < 0.96;
+    rows.push({
+      ...def,
+      theoretical: 'Coherent ρ ≈ 1.000; Envelope fold-over distortion',
+      measured: `Coh ρ=${sim.metrics.coherentCorrelation.toFixed(4)}, Env ρ=${sim.metrics.envelopeCorrelation.toFixed(4)}`,
+      errorDesc: `Env RMSE=${sim.metrics.envelopeRmseV.toFixed(3)} V`,
+      status: pass ? 'PASS' : 'FAIL',
+      passed: pass,
+    });
+  }
+
+  // AM-03: Coherent Detector Quadrature Null
+  {
+    const def = AM_TEST_DEFINITIONS[2];
+    const sim = simulateAM({
+      ...BASE_MATH_PARAMS,
+      messageFrequency: 20,
+      carrierFrequency: 600,
+      samplingRate: 12000,
+      duration: 0.3,
+      envelopeTauMs: 1000 / Math.sqrt(600 * 20),
+      loPhaseErrorDeg: 90,
+    });
+    let sumSq = 0;
+    for (let i = 0; i < sim.demodCoherent.length; i++) {
+      sumSq += sim.demodCoherent[i] * sim.demodCoherent[i];
+    }
+    const rmsCoh = Math.sqrt(sumSq / sim.demodCoherent.length);
+    const pass = rmsCoh < 0.02 && sim.metrics.envelopeCorrelation > 0.98;
+    rows.push({
+      ...def,
+      theoretical: 'Coh RMS = 0.000 V (cos 90°=0); Env ρ > 0.98',
+      measured: `Coh RMS=${rmsCoh.toFixed(4)} V, Env ρ=${sim.metrics.envelopeCorrelation.toFixed(4)}`,
+      errorDesc: `Residual RMS=${rmsCoh.toFixed(4)} V`,
+      status: pass ? 'PASS' : 'FAIL',
+      passed: pass,
+    });
+  }
+
+  // Prepare deterministic synthetic stereo audio and video frames
+  const stereo = generateSyntheticStereoTestAudio(44100, 1.0);
+  const video = generateSyntheticVideoFrames(160, 120, 6);
+
+  // AM-04: Audio Channel & Interval Extraction
+  {
+    const def = AM_TEST_DEFINITIONS[3];
+    const leftInt = extractAudioInterval(stereo, 'left', 0.1, 0.15, 2048);
+    const rightInt = extractAudioInterval(stereo, 'right', 0.1, 0.15, 2048);
+    let diffEnergy = 0;
+    for (let i = 0; i < Math.min(leftInt.x.length, rightInt.x.length); i++) {
+      const d = leftInt.x[i] - rightInt.x[i];
+      diffEnergy += d * d;
+    }
+    const durMs =
+      (leftInt.t[leftInt.t.length - 1] - leftInt.t[0]) * 1000;
+    const durErr = Math.abs(durMs - 150);
+    const pass = diffEnergy > 1 && durErr <= 2.0;
+    rows.push({
+      ...def,
+      theoretical: 'Distinct L/R channels; span = 150.0 ms',
+      measured: `L-R E=${diffEnergy.toFixed(2)}, span=${durMs.toFixed(2)} ms`,
+      errorDesc: `Δspan=${durErr.toFixed(2)} ms`,
+      status: pass ? 'PASS' : 'FAIL',
+      passed: pass,
+    });
+  }
+
+  // AM-05: AM Modulation & Demodulation of Audio Input
+  {
+    const def = AM_TEST_DEFINITIONS[4];
+    const leftInt = extractAudioInterval(stereo, 'left', 0.05, 0.2, 8000);
+    const envRes = simulateAmAudioPlayback(
+      leftInt.rawSamples,
+      stereo.sampleRate,
+      {
+        carrierAmplitude: 2.0,
+        carrierFrequency: 12000,
+        modulationIndex: 0.7,
+        messageBandwidthHz: 2000,
+        channelGain: 1.0,
+        noiseEnabled: false,
+        channelSnrDb: 40,
+        demodulator: 'envelope',
+        envelopeTauMs: 0.4,
+        loPhaseErrorDeg: 0,
+        loFreqOffsetHz: 0,
+        lpfCutoffHz: 2200,
+        agcEnabled: true,
+        maxDurationSec: 0.2,
+      }
+    );
+    const cohRes = simulateAmAudioPlayback(
+      leftInt.rawSamples,
+      stereo.sampleRate,
+      {
+        carrierAmplitude: 2.0,
+        carrierFrequency: 12000,
+        modulationIndex: 0.7,
+        messageBandwidthHz: 2000,
+        channelGain: 1.0,
+        noiseEnabled: false,
+        channelSnrDb: 40,
+        demodulator: 'coherent',
+        envelopeTauMs: 0.4,
+        loPhaseErrorDeg: 0,
+        loFreqOffsetHz: 0,
+        lpfCutoffHz: 2200,
+        agcEnabled: true,
+        maxDurationSec: 0.2,
+      }
+    );
+    const pass = envRes.correlation >= 0.95 && cohRes.correlation >= 0.95;
+    rows.push({
+      ...def,
+      theoretical: 'Faithful audio recovery (ρ ≥ 0.95)',
+      measured: `Env ρ=${envRes.correlation.toFixed(4)}, Coh ρ=${cohRes.correlation.toFixed(4)}`,
+      errorDesc: `Coh RMSE=${cohRes.rmse.toFixed(4)}`,
+      status: pass ? 'PASS' : 'FAIL',
+      passed: pass,
+    });
+  }
+
+  // AM-06: Video Frame Scanline & Component Extraction
+  {
+    const def = AM_TEST_DEFINITIONS[5];
+    const scan = extractFrameScanline(
+      video.frames[0],
+      'horizontal',
+      84,
+      'luminance',
+      false
+    );
+    let maxErr = 0;
+    for (let i = 0; i < scan.sampleCount; i++) {
+      const yCheck =
+        0.299 * scan.red[i] + 0.587 * scan.green[i] + 0.114 * scan.blue[i];
+      const e = Math.abs(scan.luminance[i] - yCheck);
+      if (e > maxErr) maxErr = e;
+    }
+    const pass = scan.sampleCount === 160 && maxErr < 1e-4;
+    rows.push({
+      ...def,
+      theoretical: 'N=160 px, Y = 0.299R + 0.587G + 0.114B',
+      measured: `N=${scan.sampleCount}, max|ΔY|=${maxErr.toExponential(2)}`,
+      errorDesc: `ΔY=${maxErr.toExponential(2)}`,
+      status: pass ? 'PASS' : 'FAIL',
+      passed: pass,
+    });
+  }
+
+  // AM-07: AM Modulation & Demodulation of Video Scanline
+  {
+    const def = AM_TEST_DEFINITIONS[6];
+    const scan = extractFrameScanline(
+      video.frames[0],
+      'horizontal',
+      84,
+      'luminance',
+      true
+    );
+    const sim = simulateAM({
+      ...BASE_MATH_PARAMS,
+      messageAmplitude: 1.5,
+      carrierAmplitude: 2.0,
+      carrierFrequency: 800,
+      modulationIndex: 0.75,
+      samplingRate: 8000,
+      duration: 0.25,
+      envelopeTauMs: 5,
+      messageBandwidthHz: 120,
+      lpfCutoffHz: 150,
+      rawMessageSamples: Float64Array.from(scan.signal),
+    });
+    const pass =
+      sim.metrics.coherentCorrelation >= 0.95 &&
+      sim.metrics.envelopeCorrelation >= 0.9;
+    rows.push({
+      ...def,
+      theoretical: 'Coherent ρ ≥ 0.95, Envelope ρ ≥ 0.90',
+      measured: `Coh ρ=${sim.metrics.coherentCorrelation.toFixed(4)}, Env ρ=${sim.metrics.envelopeCorrelation.toFixed(4)}`,
+      errorDesc: `Coh RMSE=${sim.metrics.coherentRmseV.toFixed(3)} V`,
+      status: pass ? 'PASS' : 'FAIL',
+      passed: pass,
+    });
+  }
+
+  // AM-08: Full Video Frame AM Reconstruction
+  {
+    const def = AM_TEST_DEFINITIONS[7];
+    const frameRes = simulateAmVideoFrame(video.frames[1], 'luminance', {
+      carrierAmplitude: 2.0,
+      carrierFrequency: 1200,
+      modulationIndex: 0.75,
+      messageBandwidthHz: 280,
+      channelGain: 0.85,
+      noiseEnabled: true,
+      channelSnrDb: 35,
+      demodulator: 'coherent',
+      envelopeTauMs: 4,
+      loPhaseErrorDeg: 0,
+      loFreqOffsetHz: 0,
+      lpfCutoffHz: 300,
+      agcEnabled: true,
+      noiseSeed: 4242,
+    });
+    const pass = frameRes.psnrDb >= 26 && frameRes.correlation >= 0.96;
+    rows.push({
+      ...def,
+      theoretical: 'PSNR ≥ 26 dB, ρ ≥ 0.96',
+      measured: `PSNR=${frameRes.psnrDb.toFixed(2)} dB, ρ=${frameRes.correlation.toFixed(4)}`,
+      errorDesc: `MSE=${frameRes.mse.toFixed(5)}`,
+      status: pass ? 'PASS' : 'FAIL',
+      passed: pass,
+    });
+  }
+
+  // AM-09: Channel Attenuation & AWGN SNR Degradation
+  {
+    const def = AM_TEST_DEFINITIONS[8];
+    const leftInt = extractAudioInterval(stereo, 'left', 0.05, 0.2, 8000);
+    const highSnr = simulateAmAudioPlayback(
+      leftInt.rawSamples,
+      stereo.sampleRate,
+      {
+        carrierAmplitude: 2.0,
+        carrierFrequency: 12000,
+        modulationIndex: 0.8,
+        messageBandwidthHz: 2000,
+        channelGain: 0.6,
+        noiseEnabled: true,
+        channelSnrDb: 35,
+        demodulator: 'coherent',
+        envelopeTauMs: 0.4,
+        loPhaseErrorDeg: 0,
+        loFreqOffsetHz: 0,
+        lpfCutoffHz: 2200,
+        agcEnabled: true,
+        maxDurationSec: 0.2,
+        noiseSeed: 101,
+      }
+    );
+    const lowSnr = simulateAmAudioPlayback(
+      leftInt.rawSamples,
+      stereo.sampleRate,
+      {
+        carrierAmplitude: 2.0,
+        carrierFrequency: 12000,
+        modulationIndex: 0.8,
+        messageBandwidthHz: 2000,
+        channelGain: 0.6,
+        noiseEnabled: true,
+        channelSnrDb: 6,
+        demodulator: 'coherent',
+        envelopeTauMs: 0.4,
+        loPhaseErrorDeg: 0,
+        loFreqOffsetHz: 0,
+        lpfCutoffHz: 2200,
+        agcEnabled: true,
+        maxDurationSec: 0.2,
+        noiseSeed: 101,
+      }
+    );
+    const snrDrop = highSnr.outputSnrDb - lowSnr.outputSnrDb;
+    const pass = snrDrop >= 12 && highSnr.correlation > lowSnr.correlation;
+    rows.push({
+      ...def,
+      theoretical: 'Output SNR improves strongly at 35 dB vs 6 dB',
+      measured: `35dB→Out ${highSnr.outputSnrDb.toFixed(1)} dB | 6dB→Out ${lowSnr.outputSnrDb.toFixed(1)} dB`,
+      errorDesc: `ΔSNR=${snrDrop.toFixed(1)} dB`,
+      status: pass ? 'PASS' : 'FAIL',
+      passed: pass,
+    });
+  }
+
+  // AM-10: Modulation Index & Envelope tau Sensitivity
+  {
+    const def = AM_TEST_DEFINITIONS[9];
+    const simLowMu = simulateAM({
+      ...BASE_MATH_PARAMS,
+      messageAmplitude: 0.7,
+      modulationIndex: 0.35,
+      envelopeTauMs: 8,
+    });
+    const simHighMu = simulateAM({
+      ...BASE_MATH_PARAMS,
+      messageAmplitude: 1.7,
+      modulationIndex: 0.85,
+      envelopeTauMs: 8,
+    });
+    const simBadTau = simulateAM({
+      ...BASE_MATH_PARAMS,
+      messageAmplitude: 1.7,
+      modulationIndex: 0.85,
+      envelopeTauMs: 90,
+    });
+    const ratioMeasured =
+      simHighMu.metrics.measuredUpperSidebandV /
+      Math.max(1e-6, simLowMu.metrics.measuredUpperSidebandV);
+    const ratioExpected = 0.85 / 0.35;
+    const ratioErr = Math.abs(ratioMeasured - ratioExpected);
+    const pass =
+      ratioErr < 0.08 &&
+      simBadTau.metrics.envelopeRmseV > simHighMu.metrics.envelopeRmseV * 2;
+    rows.push({
+      ...def,
+      theoretical: `Sideband ratio=${ratioExpected.toFixed(3)}; τ=90ms clipping`,
+      measured: `Ratio=${ratioMeasured.toFixed(3)}, RMSE(8ms)=${simHighMu.metrics.envelopeRmseV.toFixed(3)}V → RMSE(90ms)=${simBadTau.metrics.envelopeRmseV.toFixed(3)}V`,
+      errorDesc: `ΔRatio=${ratioErr.toFixed(4)}`,
+      status: pass ? 'PASS' : 'FAIL',
+      passed: pass,
+    });
+  }
+
+  return rows;
+}

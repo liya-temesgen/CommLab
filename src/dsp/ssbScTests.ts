@@ -1,0 +1,1006 @@
+import { computeHilbertTransform } from './hilbert';
+import {
+  extractAudioInterval,
+  extractFrameScanline,
+  extractTemporalVideoSignal,
+  generateSyntheticStereoTestAudio,
+  generateSyntheticVideoFrames,
+} from './mediaInputs';
+import {
+  simulateSsbSc,
+  simulateSsbScAudioPlayback,
+  simulateSsbScVideoFrame,
+  type SsbScParams,
+} from './ssbSc';
+import type { LabTestReportRow } from './dsbScTests';
+
+export const BASE_SSB_TEST_PARAMS: SsbScParams = {
+  messageWaveform: 'sinusoid',
+  messageAmplitude: 1.5,
+  messageFrequency: 500,
+  messagePhaseDeg: 0,
+  comp2Amplitude: 1.0,
+  comp2Frequency: 1500,
+  comp2PhaseDeg: 0,
+  durationSec: 0.04,
+  carrierAmplitude: 2.0,
+  carrierFrequency: 8000,
+  carrierPhaseDeg: 0,
+  method: 'phase-shift',
+  sideband: 'USB',
+  autoAlignFilter: true,
+  bpfLowHz: 8050,
+  bpfHighHz: 10500,
+  bpfBandwidthHz: 2500,
+  bpfTransitionHz: 350,
+  phaseShiftErrorDeg: 0,
+  channelGain: 1.0,
+  noiseEnabled: false,
+  channelSnrDb: 30,
+  channelPhaseDisturbanceDeg: 0,
+  noiseSeed: 42,
+  loAmplitude: 1.0,
+  loPhaseErrorDeg: 0,
+  loFreqOffsetHz: 0,
+  lpfCutoffHz: 4200,
+  lpfOrder: 4,
+  lpfType: 'fir-blackman',
+  windowType: 'hann',
+};
+
+export function createNotTestedSsbReport(): LabTestReportRow[] {
+  const specs: Array<{
+    id: string;
+    name: string;
+    category: string;
+    inputParams: string;
+    theoretical: string;
+    acceptanceCriteria: string;
+  }> = [
+    {
+      id: 'SSB-01',
+      name: 'Message signal generation',
+      category: 'Transmitter · Message',
+      inputParams: 'Am = 1.5 V, fm = 500 Hz, φm = 0°, T = 0.04 s',
+      theoretical: 'm(t) = 1.5cos(2π·500t); Pm = 1.125 W',
+      acceptanceCriteria: 'max|Δm(t)| < 1e-12 V, |Pm − 1.125| < 1e-4 W',
+    },
+    {
+      id: 'SSB-02',
+      name: 'DSB-SC intermediate signal generation',
+      category: 'Transmitter · DSB Stage',
+      inputParams: 'Am = 1.5 V, Ac = 2.0 V, fm = 500 Hz, fc = 8000 Hz',
+      theoretical: 's_DSB(t) = Ac·m(t)·cos(2π·8000t); both 7500 & 8500 Hz at 1.500 V',
+      acceptanceCriteria: 'max|Δs_DSB| < 1e-12 V, |USB−1.5| < 0.02 V, |LSB−1.5| < 0.02 V',
+    },
+    {
+      id: 'SSB-03',
+      name: 'USB generation using filtering',
+      category: 'Transmitter · Filtering',
+      inputParams: 'Method = Filtering, Sideband = USB, fc = 8000 Hz, fm = 500 Hz',
+      theoretical: '8500 Hz USB retained (1.500 V); 7500 Hz LSB suppressed (> 40 dB)',
+      acceptanceCriteria: '|USB − 1.5| < 0.03 V, suppression > 40 dB',
+    },
+    {
+      id: 'SSB-04',
+      name: 'LSB generation using filtering',
+      category: 'Transmitter · Filtering',
+      inputParams: 'Method = Filtering, Sideband = LSB, fc = 8000 Hz, fm = 500 Hz',
+      theoretical: '7500 Hz LSB retained (1.500 V); 8500 Hz USB suppressed (> 40 dB)',
+      acceptanceCriteria: '|LSB − 1.5| < 0.03 V, suppression > 40 dB',
+    },
+    {
+      id: 'SSB-05',
+      name: 'USB generation using phase-shift method',
+      category: 'Transmitter · Phase-Shift',
+      inputParams: 'Method = Phase-Shift, Sideband = USB, φ_err = 0°',
+      theoretical: 's_USB(t) = (Ac/2)[m(t)cos(ωct) − m̂(t)sin(ωct)] = 1.5cos(2π·8500t)',
+      acceptanceCriteria: 'max|s_USB − 1.5cos(2π·8500t)| < 0.01 V, suppression > 50 dB',
+    },
+    {
+      id: 'SSB-06',
+      name: 'LSB generation using phase-shift method',
+      category: 'Transmitter · Phase-Shift',
+      inputParams: 'Method = Phase-Shift, Sideband = LSB, φ_err = 0°',
+      theoretical: 's_LSB(t) = (Ac/2)[m(t)cos(ωct) + m̂(t)sin(ωct)] = 1.5cos(2π·7500t)',
+      acceptanceCriteria: 'max|s_LSB − 1.5cos(2π·7500t)| < 0.01 V, suppression > 50 dB',
+    },
+    {
+      id: 'SSB-07',
+      name: 'Hilbert-transform output verification',
+      category: 'Transmitter · Hilbert',
+      inputParams: 'm(t) = 1.5cos(2π·500t), T = 0.04 s',
+      theoretical: 'm̂(t) = H{m(t)} = 1.5sin(2π·500t)',
+      acceptanceCriteria: 'max|m̂(t) − 1.5sin(2π·500t)| < 0.01 V',
+    },
+    {
+      id: 'SSB-08',
+      name: 'Sideband suppression verification',
+      category: 'Transmitter · Phase Error',
+      inputParams: 'Ideal φ_err = 0° vs inaccurate quadrature φ_err = 15°',
+      theoretical: '0° cancels unwanted sideband (>50 dB); 15° leaks image at ~17.6 dB ratio',
+      acceptanceCriteria: 'Suppression(0°) > 50 dB, 14 dB < Suppression(15°) < 21 dB',
+    },
+    {
+      id: 'SSB-09',
+      name: 'Theoretical bandwidth verification (W)',
+      category: 'Transmitter · Bandwidth',
+      inputParams: 'Composite m(t): 500 Hz + 1500 Hz (W = 1500 Hz)',
+      theoretical: 'B_DSB = 2W = 3000 Hz, B_SSB = W = 1500 Hz (50.0% reduction)',
+      acceptanceCriteria: 'B_SSB = 1500 Hz, B_DSB = 3000 Hz, reduction = 50.0%',
+    },
+    {
+      id: 'SSB-10',
+      name: 'SSB power verification',
+      category: 'Transmitter · Power',
+      inputParams: 'Am = 1.5 V, Ac = 2.0 V (Pm = 1.125 W)',
+      theoretical: 'P_DSB = (Ac²/2)Pm = 2.250 W, P_SSB = (Ac²/4)Pm = 1.125 W = ½ P_DSB',
+      acceptanceCriteria: '|P_SSB_meas − 1.125| < 0.01 W, |P_SSB / P_DSB − 0.5| < 0.005',
+    },
+    {
+      id: 'SSB-11',
+      name: 'Perfect coherent demodulation',
+      category: 'Receiver · Coherent',
+      inputParams: 'USB & LSB, φ = 0°, Δf = 0 Hz, noise off',
+      theoretical: 'm̂_lpf(t) = (Ac/2)m(t); normalized ρ > 0.999',
+      acceptanceCriteria: 'ρ_USB > 0.999, ρ_LSB > 0.999, RMSE < 0.01 V',
+    },
+    {
+      id: 'SSB-12',
+      name: 'Receiver phase-error experiment',
+      category: 'Receiver · Phase Error',
+      inputParams: 'φ = 45° for USB and LSB (Ac = 2.0 V)',
+      theoretical: 'USB: (Ac/2)[m cosφ + m̂ sinφ]; LSB: (Ac/2)[m cosφ − m̂ sinφ]',
+      acceptanceCriteria: 'RMSE vs theoretical Hilbert mixture < 0.02 V for both USB & LSB',
+    },
+    {
+      id: 'SSB-13',
+      name: 'Receiver frequency-offset experiment',
+      category: 'Receiver · Freq Error',
+      inputParams: 'Composite 1000 Hz + 3000 Hz, fc = 15000 Hz, Δf = 50 Hz',
+      theoretical: 'USB shifts to 950 Hz & 2950 Hz; LSB shifts to 1050 Hz & 3050 Hz',
+      acceptanceCriteria: 'Measured output spectral peaks within ±10 Hz of exact shifted tones',
+    },
+    {
+      id: 'SSB-14',
+      name: 'Channel noise and SNR effects',
+      category: 'Channel · AWGN',
+      inputParams: 'Channel SNR = 28 dB vs 6 dB (g = 0.6)',
+      theoretical: '28 dB recovers cleanly (ρ > 0.98); 6 dB raises MSE & drops SNR_out',
+      acceptanceCriteria: 'SNR_out(28 dB) > SNR_out(6 dB) + 15 dB, MSE(6 dB) > MSE(28 dB)',
+    },
+    {
+      id: 'SSB-15',
+      name: 'Original versus recovered signal comparison',
+      category: 'End-to-End · Metrics',
+      inputParams: 'Composite m(t) (500 Hz + 1500 Hz), SNR = 35 dB, g = 0.8',
+      theoretical: 'High correlation (ρ > 0.99) and low MSE',
+      acceptanceCriteria: 'ρ > 0.99, MSE < 0.015 V²',
+    },
+    {
+      id: 'SSB-16',
+      name: 'Audio channel selection & SSB-SC USB/LSB recovery',
+      category: 'Media Input · Audio',
+      inputParams: 'Stereo audio Left (USB) & Right (LSB), ΔT = 0.06 s, fc = 8000 Hz, W = 1800 Hz',
+      theoretical: 'Distinct L/R channels achieve high ρ and sideband suppression > 25 dB',
+      acceptanceCriteria: 'ρ_USB > 0.98, ρ_LSB > 0.98, suppression > 25 dB',
+    },
+    {
+      id: 'SSB-17',
+      name: 'End-to-end SSB-SC audio transmission & WAV metrics',
+      category: 'Media Input · Audio',
+      inputParams: '1.0 s audio clip via Phase-Shift USB & Filtering LSB, fc = 8000 Hz',
+      theoretical: 'Coherent SSB reconstruction preserves speech/tone fidelity for both methods',
+      acceptanceCriteria: 'ρ > 0.97, SNR_out > 16 dB, RMSE < 0.12',
+    },
+    {
+      id: 'SSB-18',
+      name: 'Video scanline & temporal ROI signal extraction',
+      category: 'Media Input · Video',
+      inputParams: '80×60×12 synthetic video; Row scan, Col scan, Temporal ROI (40,43)',
+      theoretical: 'Valid 1D spatial scanlines and temporal ROI trace across moving frames',
+      acceptanceCriteria: 'Spatial p2p > 0.5, temporal ROI p2p > 0.2',
+    },
+    {
+      id: 'SSB-19',
+      name: 'SSB-SC video frame reconstruction (Filtering & Phase-Shift)',
+      category: 'Media Input · Video',
+      inputParams: '80×60 frame (Y & RGB), fc = 1500 Hz, W = 220 Hz, USB & LSB',
+      theoretical: 'Both Filtering and Phase-Shift SSB reconstruct spatial frames accurately',
+      acceptanceCriteria: 'PSNR > 21 dB and ρ > 0.95 for both Filtering & Phase-Shift',
+    },
+    {
+      id: 'SSB-20',
+      name: 'AWGN & LO frequency-offset distortion on media',
+      category: 'Media Input · Channel',
+      inputParams: 'Audio segment SNR = 30 dB vs 6 dB, plus Δf = 120 Hz LO offset',
+      theoretical: '6 dB AWGN degrades SNR_out by >12 dB; Δf = 120 Hz distorts audio waveform',
+      acceptanceCriteria: 'SNR_out(30 dB) > SNR_out(6 dB) + 12 dB, ρ(Δf=120 Hz) < 0.5',
+    },
+    {
+      id: 'SSB-21',
+      name: 'Input-source switching stability (Math ↔ Audio ↔ Video)',
+      category: 'System · Stability',
+      inputParams: 'Sequential runs across Math → Audio → Video → Math',
+      theoretical: 'No NaN/state contamination across input-source switches',
+      acceptanceCriteria: 'All metrics finite, Math baseline exact before & after switching',
+    },
+  ];
+
+  return specs.map((s) => ({
+    ...s,
+    measured: 'Not yet executed',
+    errorDesc: '—',
+    status: 'NOT TESTED',
+    passed: false,
+  }));
+}
+
+export function runSsbScTestSuite(): LabTestReportRow[] {
+  const results: LabTestReportRow[] = [];
+
+  const basePsUsb = simulateSsbSc(BASE_SSB_TEST_PARAMS);
+
+  // SSB-01: Message signal generation
+  {
+    let maxErr = 0;
+    for (let i = 0; i < basePsUsb.t.length; i++) {
+      const expected = 1.5 * Math.cos(2 * Math.PI * 500 * basePsUsb.t[i]);
+      const e = Math.abs(basePsUsb.message[i] - expected);
+      if (e > maxErr) maxErr = e;
+    }
+    const pmErr = Math.abs(basePsUsb.metrics.measuredMessagePowerW - 1.125);
+    const passed = maxErr < 1e-12 && pmErr < 1e-4;
+    results.push({
+      id: 'SSB-01',
+      name: 'Message signal generation',
+      category: 'Transmitter · Message',
+      inputParams: 'Am = 1.5 V, fm = 500 Hz, φm = 0°, T = 0.04 s',
+      theoretical: 'm(t) = 1.5cos(2π·500t); Pm = 1.125 W',
+      measured: `Pm = ${basePsUsb.metrics.measuredMessagePowerW.toFixed(4)} W, m(0) = ${basePsUsb.message[0].toFixed(4)} V`,
+      errorDesc: `max|Δm| = ${maxErr.toExponential(1)} V, ΔPm = ${pmErr.toExponential(1)} W`,
+      acceptanceCriteria: 'max|Δm(t)| < 1e-12 V, |Pm − 1.125| < 1e-4 W',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // SSB-02: DSB-SC intermediate signal generation
+  {
+    let maxErr = 0;
+    for (let i = 0; i < basePsUsb.t.length; i++) {
+      const expected = 2.0 * basePsUsb.message[i] * Math.cos(2 * Math.PI * 8000 * basePsUsb.t[i]);
+      const e = Math.abs(basePsUsb.dsbSignal[i] - expected);
+      if (e > maxErr) maxErr = e;
+    }
+    const specDsb = basePsUsb.spectrumDsb;
+    const usbIdx = specDsb.freqsSingle.findIndex((f) => Math.abs(f - 8500) < specDsb.df * 0.7);
+    const lsbIdx = specDsb.freqsSingle.findIndex((f) => Math.abs(f - 7500) < specDsb.df * 0.7);
+    const usbAmp = usbIdx >= 0 ? specDsb.ampSingle[usbIdx] : 0;
+    const lsbAmp = lsbIdx >= 0 ? specDsb.ampSingle[lsbIdx] : 0;
+    const passed = maxErr < 1e-12 && Math.abs(usbAmp - 1.5) < 0.02 && Math.abs(lsbAmp - 1.5) < 0.02;
+    results.push({
+      id: 'SSB-02',
+      name: 'DSB-SC intermediate signal generation',
+      category: 'Transmitter · DSB Stage',
+      inputParams: 'Am = 1.5 V, Ac = 2.0 V, fm = 500 Hz, fc = 8000 Hz',
+      theoretical: 's_DSB(t) = Ac·m(t)·cos(2π·8000t); both 7500 & 8500 Hz at 1.500 V',
+      measured: `LSB (7500 Hz) = ${lsbAmp.toFixed(3)} V, USB (8500 Hz) = ${usbAmp.toFixed(3)} V`,
+      errorDesc: `max|Δs_DSB| = ${maxErr.toExponential(1)} V`,
+      acceptanceCriteria: 'max|Δs_DSB| < 1e-12 V, |USB−1.5| < 0.02 V, |LSB−1.5| < 0.02 V',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // SSB-03: USB generation using filtering
+  {
+    const simUsbFilt = simulateSsbSc({
+      ...BASE_SSB_TEST_PARAMS,
+      method: 'filtering',
+      sideband: 'USB',
+    });
+    const usbErr = Math.abs(simUsbFilt.metrics.desiredSidebandPeakV - 1.5);
+    const supp = simUsbFilt.metrics.sidebandSuppressionDb;
+    const passed = usbErr < 0.03 && supp > 40;
+    results.push({
+      id: 'SSB-03',
+      name: 'USB generation using filtering',
+      category: 'Transmitter · Filtering',
+      inputParams: 'Method = Filtering, Sideband = USB, fc = 8000 Hz, fm = 500 Hz',
+      theoretical: '8500 Hz USB retained (1.500 V); 7500 Hz LSB suppressed (> 40 dB)',
+      measured: `USB = ${simUsbFilt.metrics.desiredSidebandPeakV.toFixed(3)} V, LSB = ${simUsbFilt.metrics.suppressedSidebandPeakV.toExponential(2)} V (${supp.toFixed(1)} dB supp.)`,
+      errorDesc: `ΔUSB = ${usbErr.toFixed(4)} V`,
+      acceptanceCriteria: '|USB − 1.5| < 0.03 V, suppression > 40 dB',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // SSB-04: LSB generation using filtering
+  {
+    const simLsbFilt = simulateSsbSc({
+      ...BASE_SSB_TEST_PARAMS,
+      method: 'filtering',
+      sideband: 'LSB',
+    });
+    const lsbErr = Math.abs(simLsbFilt.metrics.desiredSidebandPeakV - 1.5);
+    const supp = simLsbFilt.metrics.sidebandSuppressionDb;
+    const passed = lsbErr < 0.03 && supp > 40;
+    results.push({
+      id: 'SSB-04',
+      name: 'LSB generation using filtering',
+      category: 'Transmitter · Filtering',
+      inputParams: 'Method = Filtering, Sideband = LSB, fc = 8000 Hz, fm = 500 Hz',
+      theoretical: '7500 Hz LSB retained (1.500 V); 8500 Hz USB suppressed (> 40 dB)',
+      measured: `LSB = ${simLsbFilt.metrics.desiredSidebandPeakV.toFixed(3)} V, USB = ${simLsbFilt.metrics.suppressedSidebandPeakV.toExponential(2)} V (${supp.toFixed(1)} dB supp.)`,
+      errorDesc: `ΔLSB = ${lsbErr.toFixed(4)} V`,
+      acceptanceCriteria: '|LSB − 1.5| < 0.03 V, suppression > 40 dB',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // SSB-05: USB generation using phase-shift method
+  {
+    let maxErr = 0;
+    for (let i = 0; i < basePsUsb.t.length; i++) {
+      const expected = 1.5 * Math.cos(2 * Math.PI * 8500 * basePsUsb.t[i]);
+      const e = Math.abs(basePsUsb.transmitted[i] - expected);
+      if (e > maxErr) maxErr = e;
+    }
+    const passed = maxErr < 0.01 && basePsUsb.metrics.sidebandSuppressionDb > 50;
+    results.push({
+      id: 'SSB-05',
+      name: 'USB generation using phase-shift method',
+      category: 'Transmitter · Phase-Shift',
+      inputParams: 'Method = Phase-Shift, Sideband = USB, φ_err = 0°',
+      theoretical: 's_USB(t) = (Ac/2)[m(t)cos(ωct) − m̂(t)sin(ωct)] = 1.5cos(2π·8500t)',
+      measured: `USB = ${basePsUsb.metrics.desiredSidebandPeakV.toFixed(3)} V, supp. = ${basePsUsb.metrics.sidebandSuppressionDb.toFixed(1)} dB`,
+      errorDesc: `max|s_USB − 1.5cos(2π·8500t)| = ${maxErr.toExponential(2)} V`,
+      acceptanceCriteria: 'max|s_USB − 1.5cos(2π·8500t)| < 0.01 V, suppression > 50 dB',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // SSB-06: LSB generation using phase-shift method
+  {
+    const simPsLsb = simulateSsbSc({
+      ...BASE_SSB_TEST_PARAMS,
+      method: 'phase-shift',
+      sideband: 'LSB',
+    });
+    let maxErr = 0;
+    for (let i = 0; i < simPsLsb.t.length; i++) {
+      const expected = 1.5 * Math.cos(2 * Math.PI * 7500 * simPsLsb.t[i]);
+      const e = Math.abs(simPsLsb.transmitted[i] - expected);
+      if (e > maxErr) maxErr = e;
+    }
+    const passed = maxErr < 0.01 && simPsLsb.metrics.sidebandSuppressionDb > 50;
+    results.push({
+      id: 'SSB-06',
+      name: 'LSB generation using phase-shift method',
+      category: 'Transmitter · Phase-Shift',
+      inputParams: 'Method = Phase-Shift, Sideband = LSB, φ_err = 0°',
+      theoretical: 's_LSB(t) = (Ac/2)[m(t)cos(ωct) + m̂(t)sin(ωct)] = 1.5cos(2π·7500t)',
+      measured: `LSB = ${simPsLsb.metrics.desiredSidebandPeakV.toFixed(3)} V, supp. = ${simPsLsb.metrics.sidebandSuppressionDb.toFixed(1)} dB`,
+      errorDesc: `max|s_LSB − 1.5cos(2π·7500t)| = ${maxErr.toExponential(2)} V`,
+      acceptanceCriteria: 'max|s_LSB − 1.5cos(2π·7500t)| < 0.01 V, suppression > 50 dB',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // SSB-07: Hilbert-transform output verification
+  {
+    let maxErr = 0;
+    for (let i = 0; i < basePsUsb.t.length; i++) {
+      const expected = 1.5 * Math.sin(2 * Math.PI * 500 * basePsUsb.t[i]);
+      const e = Math.abs(basePsUsb.hilbertMessage[i] - expected);
+      if (e > maxErr) maxErr = e;
+    }
+    const passed = maxErr < 0.01;
+    results.push({
+      id: 'SSB-07',
+      name: 'Hilbert-transform output verification',
+      category: 'Transmitter · Hilbert',
+      inputParams: 'm(t) = 1.5cos(2π·500t), T = 0.04 s',
+      theoretical: 'm̂(t) = H{m(t)} = 1.5sin(2π·500t)',
+      measured: `max |m̂(t) − 1.5sin(2π·500t)| = ${maxErr.toExponential(2)} V`,
+      errorDesc: `max|Δm̂| = ${maxErr.toExponential(2)} V`,
+      acceptanceCriteria: 'max|m̂(t) − 1.5sin(2π·500t)| < 0.01 V',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // SSB-08: Sideband suppression verification
+  {
+    const simErr15 = simulateSsbSc({
+      ...BASE_SSB_TEST_PARAMS,
+      method: 'phase-shift',
+      sideband: 'USB',
+      phaseShiftErrorDeg: 15,
+    });
+    const suppIdeal = basePsUsb.metrics.sidebandSuppressionDb;
+    const suppErr15 = simErr15.metrics.sidebandSuppressionDb;
+    // Theoretical image rejection for 15 deg phase error = 20*log10(cot(7.5 deg)) ≈ 17.61 dB
+    const passed = suppIdeal > 50 && suppErr15 > 14 && suppErr15 < 21;
+    results.push({
+      id: 'SSB-08',
+      name: 'Sideband suppression verification',
+      category: 'Transmitter · Phase Error',
+      inputParams: 'Ideal φ_err = 0° vs inaccurate quadrature φ_err = 15°',
+      theoretical: '0° cancels unwanted sideband (>50 dB); 15° leaks image at ~17.6 dB ratio',
+      measured: `0° supp. = ${suppIdeal.toFixed(1)} dB; 15° supp. = ${suppErr15.toFixed(2)} dB`,
+      errorDesc: `Δsupp vs 17.61 dB theory = ${Math.abs(suppErr15 - 17.61).toFixed(2)} dB`,
+      acceptanceCriteria: 'Suppression(0°) > 50 dB, 14 dB < Suppression(15°) < 21 dB',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // SSB-09: Theoretical bandwidth verification (W)
+  {
+    const simComp = simulateSsbSc({
+      ...BASE_SSB_TEST_PARAMS,
+      messageWaveform: 'composite',
+      messageFrequency: 500,
+      comp2Frequency: 1500,
+    });
+    const passed =
+      simComp.metrics.ssbBandwidthHz === 1500 &&
+      simComp.metrics.dsbBandwidthHz === 3000 &&
+      simComp.metrics.bandwidthReductionPct === 50;
+    results.push({
+      id: 'SSB-09',
+      name: 'Theoretical bandwidth verification (W)',
+      category: 'Transmitter · Bandwidth',
+      inputParams: 'Composite m(t): 500 Hz + 1500 Hz (W = 1500 Hz)',
+      theoretical: 'B_DSB = 2W = 3000 Hz, B_SSB = W = 1500 Hz (50.0% reduction)',
+      measured: `B_DSB = ${simComp.metrics.dsbBandwidthHz} Hz, B_SSB = ${simComp.metrics.ssbBandwidthHz} Hz (${simComp.metrics.bandwidthReductionPct.toFixed(1)}% red.)`,
+      errorDesc: `ΔBW = ${Math.abs(simComp.metrics.ssbBandwidthHz - 1500).toFixed(1)} Hz`,
+      acceptanceCriteria: 'B_SSB = 1500 Hz, B_DSB = 3000 Hz, reduction = 50.0%',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // SSB-10: SSB power verification
+  {
+    const pErr = Math.abs(basePsUsb.metrics.measuredSsbPowerW - 1.125);
+    const ratio = basePsUsb.metrics.measuredSsbPowerW / basePsUsb.metrics.theoreticalDsbPowerW;
+    const ratioErr = Math.abs(ratio - 0.5);
+    const passed = pErr < 0.01 && ratioErr < 0.005;
+    results.push({
+      id: 'SSB-10',
+      name: 'SSB power verification',
+      category: 'Transmitter · Power',
+      inputParams: 'Am = 1.5 V, Ac = 2.0 V (Pm = 1.125 W)',
+      theoretical: 'P_DSB = (Ac²/2)Pm = 2.250 W, P_SSB = (Ac²/4)Pm = 1.125 W = ½ P_DSB',
+      measured: `P_SSB_meas = ${basePsUsb.metrics.measuredSsbPowerW.toFixed(4)} W, P_SSB / P_DSB = ${ratio.toFixed(4)}`,
+      errorDesc: `ΔP_SSB = ${pErr.toExponential(2)} W, Δratio = ${ratioErr.toExponential(2)}`,
+      acceptanceCriteria: '|P_SSB_meas − 1.125| < 0.01 W, |P_SSB / P_DSB − 0.5| < 0.005',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // SSB-11: Perfect coherent demodulation
+  {
+    const simLsb = simulateSsbSc({
+      ...BASE_SSB_TEST_PARAMS,
+      sideband: 'LSB',
+    });
+    const passed =
+      basePsUsb.metrics.correlation > 0.999 &&
+      simLsb.metrics.correlation > 0.999 &&
+      basePsUsb.metrics.rmseV < 0.01 &&
+      simLsb.metrics.rmseV < 0.01;
+    results.push({
+      id: 'SSB-11',
+      name: 'Perfect coherent demodulation',
+      category: 'Receiver · Coherent',
+      inputParams: 'USB & LSB, φ = 0°, Δf = 0 Hz, noise off',
+      theoretical: 'm̂_lpf(t) = (Ac/2)m(t); normalized ρ > 0.999',
+      measured: `USB ρ = ${basePsUsb.metrics.correlation.toFixed(5)} (RMSE=${basePsUsb.metrics.rmseV.toExponential(1)}), LSB ρ = ${simLsb.metrics.correlation.toFixed(5)}`,
+      errorDesc: `max RMSE = ${Math.max(basePsUsb.metrics.rmseV, simLsb.metrics.rmseV).toExponential(2)} V`,
+      acceptanceCriteria: 'ρ_USB > 0.999, ρ_LSB > 0.999, RMSE < 0.01 V',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // SSB-12: Receiver phase-error experiment
+  {
+    const simUsb45 = simulateSsbSc({
+      ...BASE_SSB_TEST_PARAMS,
+      sideband: 'USB',
+      loPhaseErrorDeg: 45,
+    });
+    const simLsb45 = simulateSsbSc({
+      ...BASE_SSB_TEST_PARAMS,
+      sideband: 'LSB',
+      loPhaseErrorDeg: 45,
+    });
+    const phiRad = (45 * Math.PI) / 180;
+    const c = Math.cos(phiRad);
+    const s = Math.sin(phiRad);
+
+    const calcMixRmse = (sim: ReturnType<typeof simulateSsbSc>, sign: 1 | -1) => {
+      const mHatRef = computeHilbertTransform(sim.message);
+      const skip = Math.round(sim.t.length * 0.12);
+      let sumSq = 0;
+      let cnt = 0;
+      for (let i = skip; i < sim.t.length - skip; i++) {
+        const expectedLpf =
+          0.5 * 2.0 * (sim.message[i] * c + sign * mHatRef[i] * s);
+        const d = sim.lpfOutput[i] - expectedLpf;
+        sumSq += d * d;
+        cnt++;
+      }
+      return Math.sqrt(sumSq / cnt);
+    };
+
+    const rmseUsb = calcMixRmse(simUsb45, 1);
+    const rmseLsb = calcMixRmse(simLsb45, -1);
+    const passed = rmseUsb < 0.02 && rmseLsb < 0.02;
+    results.push({
+      id: 'SSB-12',
+      name: 'Receiver phase-error experiment',
+      category: 'Receiver · Phase Error',
+      inputParams: 'φ = 45° for USB and LSB (Ac = 2.0 V)',
+      theoretical: 'USB: (Ac/2)[m cosφ + m̂ sinφ]; LSB: (Ac/2)[m cosφ − m̂ sinφ]',
+      measured: `USB RMSE vs (Ac/2)[m·cos45° + m̂·sin45°] = ${rmseUsb.toExponential(2)} V; LSB RMSE = ${rmseLsb.toExponential(2)} V`,
+      errorDesc: `max RMSE = ${Math.max(rmseUsb, rmseLsb).toExponential(2)} V`,
+      acceptanceCriteria: 'RMSE vs theoretical Hilbert mixture < 0.02 V for both USB & LSB',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // SSB-13: Receiver frequency-offset experiment (Lecture 1000 Hz + 3000 Hz with 50 Hz offset)
+  {
+    const simUsbShift = simulateSsbSc({
+      ...BASE_SSB_TEST_PARAMS,
+      messageWaveform: 'composite',
+      messageAmplitude: 1.0,
+      messageFrequency: 1000,
+      comp2Amplitude: 1.0,
+      comp2Frequency: 3000,
+      carrierFrequency: 15000,
+      durationSec: 0.08,
+      method: 'phase-shift',
+      sideband: 'USB',
+      loFreqOffsetHz: 50,
+      lpfCutoffHz: 5000,
+    });
+    const simLsbShift = simulateSsbSc({
+      ...BASE_SSB_TEST_PARAMS,
+      messageWaveform: 'composite',
+      messageAmplitude: 1.0,
+      messageFrequency: 1000,
+      comp2Amplitude: 1.0,
+      comp2Frequency: 3000,
+      carrierFrequency: 15000,
+      durationSec: 0.08,
+      method: 'phase-shift',
+      sideband: 'LSB',
+      loFreqOffsetHz: 50,
+      lpfCutoffHz: 5000,
+    });
+
+    const findPeakNear = (sim: ReturnType<typeof simulateSsbSc>, targetHz: number) => {
+      const sp = sim.spectrumRecovered;
+      let bestF = 0;
+      let bestA = -1;
+      for (let k = 0; k < sp.freqsSingle.length; k++) {
+        const f = sp.freqsSingle[k];
+        if (Math.abs(f - targetHz) <= 60 && sp.ampSingle[k] > bestA) {
+          bestA = sp.ampSingle[k];
+          bestF = f;
+        }
+      }
+      return bestF;
+    };
+
+    const u1 = findPeakNear(simUsbShift, 950);
+    const u2 = findPeakNear(simUsbShift, 2950);
+    const l1 = findPeakNear(simLsbShift, 1050);
+    const l2 = findPeakNear(simLsbShift, 3050);
+    const maxShiftErr = Math.max(
+      Math.abs(u1 - 950),
+      Math.abs(u2 - 2950),
+      Math.abs(l1 - 1050),
+      Math.abs(l2 - 3050)
+    );
+    const passed = maxShiftErr < 10;
+    results.push({
+      id: 'SSB-13',
+      name: 'Receiver frequency-offset experiment',
+      category: 'Receiver · Freq Error',
+      inputParams: 'Composite 1000 Hz + 3000 Hz, fc = 15000 Hz, Δf = 50 Hz',
+      theoretical: 'USB shifts to 950 Hz & 2950 Hz; LSB shifts to 1050 Hz & 3050 Hz',
+      measured: `USB → ${u1.toFixed(1)} & ${u2.toFixed(1)} Hz; LSB → ${l1.toFixed(1)} & ${l2.toFixed(1)} Hz`,
+      errorDesc: `max |Δf_shifted| = ${maxShiftErr.toFixed(2)} Hz`,
+      acceptanceCriteria: 'Measured output spectral peaks within ±10 Hz of exact shifted tones',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // SSB-14: Channel noise and SNR effects
+  {
+    const highSnr = simulateSsbSc({
+      ...BASE_SSB_TEST_PARAMS,
+      noiseEnabled: true,
+      channelGain: 0.6,
+      channelSnrDb: 28,
+      noiseSeed: 99,
+    });
+    const lowSnr = simulateSsbSc({
+      ...BASE_SSB_TEST_PARAMS,
+      noiseEnabled: true,
+      channelGain: 0.6,
+      channelSnrDb: 6,
+      noiseSeed: 99,
+    });
+    const snrDrop = highSnr.metrics.recoveredSnrDb - lowSnr.metrics.recoveredSnrDb;
+    const passed =
+      highSnr.metrics.correlation > 0.98 &&
+      snrDrop > 15 &&
+      lowSnr.metrics.mseV2 > highSnr.metrics.mseV2;
+    results.push({
+      id: 'SSB-14',
+      name: 'Channel noise and SNR effects',
+      category: 'Channel · AWGN',
+      inputParams: 'Channel SNR = 28 dB vs 6 dB (g = 0.6)',
+      theoretical: '28 dB recovers cleanly (ρ > 0.98); 6 dB raises MSE & drops SNR_out',
+      measured: `28 dB → SNR_out=${highSnr.metrics.recoveredSnrDb.toFixed(1)} dB (ρ=${highSnr.metrics.correlation.toFixed(3)}); 6 dB → SNR_out=${lowSnr.metrics.recoveredSnrDb.toFixed(1)} dB`,
+      errorDesc: `ΔSNR_out = ${snrDrop.toFixed(1)} dB, MSE(6 dB)=${lowSnr.metrics.mseV2.toFixed(4)} V²`,
+      acceptanceCriteria: 'SNR_out(28 dB) > SNR_out(6 dB) + 15 dB, MSE(6 dB) > MSE(28 dB)',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // SSB-15: Original versus recovered signal comparison
+  {
+    const simComp = simulateSsbSc({
+      ...BASE_SSB_TEST_PARAMS,
+      messageWaveform: 'composite',
+      messageFrequency: 500,
+      comp2Frequency: 1500,
+      channelGain: 0.8,
+      noiseEnabled: true,
+      channelSnrDb: 35,
+    });
+    const passed = simComp.metrics.correlation > 0.99 && simComp.metrics.mseV2 < 0.015;
+    results.push({
+      id: 'SSB-15',
+      name: 'Original versus recovered signal comparison',
+      category: 'End-to-End · Metrics',
+      inputParams: 'Composite m(t) (500 Hz + 1500 Hz), SNR = 35 dB, g = 0.8',
+      theoretical: 'High correlation (ρ > 0.99) and low MSE',
+      measured: `ρ = ${simComp.metrics.correlation.toFixed(4)}, MSE = ${simComp.metrics.mseV2.toExponential(2)} V²`,
+      errorDesc: `RMSE = ${simComp.metrics.rmseV.toFixed(4)} V`,
+      acceptanceCriteria: 'ρ > 0.99, MSE < 0.015 V²',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // SSB-16: Audio channel selection & SSB-SC USB/LSB recovery
+  const synthAudio = generateSyntheticStereoTestAudio(44100, 1.0);
+  const audioIntLeft = extractAudioInterval(synthAudio, 'left', 0.15, 0.06, 2048);
+  const audioIntRight = extractAudioInterval(synthAudio, 'right', 0.15, 0.06, 2048);
+  {
+    const simUsbL = simulateSsbSc({
+      ...BASE_SSB_TEST_PARAMS,
+      durationSec: 0.06,
+      carrierFrequency: 8000,
+      messageAmplitude: 1.5,
+      messageBandwidthHz: 1800,
+      bpfBandwidthHz: 2200,
+      lpfCutoffHz: 2400,
+      sideband: 'USB',
+      method: 'phase-shift',
+      rawMessageSamples: audioIntLeft.rawSamples,
+      rawMessageSampleRate: synthAudio.sampleRate,
+    });
+    const simLsbR = simulateSsbSc({
+      ...BASE_SSB_TEST_PARAMS,
+      durationSec: 0.06,
+      carrierFrequency: 8000,
+      messageAmplitude: 1.5,
+      messageBandwidthHz: 1800,
+      bpfBandwidthHz: 2200,
+      lpfCutoffHz: 2400,
+      sideband: 'LSB',
+      method: 'phase-shift',
+      rawMessageSamples: audioIntRight.rawSamples,
+      rawMessageSampleRate: synthAudio.sampleRate,
+    });
+    let lrDiff = 0;
+    for (let i = 0; i < Math.min(simUsbL.message.length, simLsbR.message.length); i++) {
+      lrDiff += Math.abs(simUsbL.message[i] - simLsbR.message[i]);
+    }
+    lrDiff /= Math.max(1, simUsbL.message.length);
+
+    const passed =
+      simUsbL.metrics.correlation > 0.98 &&
+      simLsbR.metrics.correlation > 0.98 &&
+      simUsbL.metrics.sidebandSuppressionDb > 25 &&
+      simLsbR.metrics.sidebandSuppressionDb > 25 &&
+      lrDiff > 0.1;
+
+    results.push({
+      id: 'SSB-16',
+      name: 'Audio channel selection & SSB-SC USB/LSB recovery',
+      category: 'Media Input · Audio',
+      inputParams: 'Stereo audio Left (USB) & Right (LSB), ΔT = 0.06 s, fc = 8000 Hz, W = 1800 Hz',
+      theoretical: 'Distinct L/R channels achieve high ρ and sideband suppression > 25 dB',
+      measured: `ρ_USB=${simUsbL.metrics.correlation.toFixed(4)} (${simUsbL.metrics.sidebandSuppressionDb.toFixed(1)} dB), ρ_LSB=${simLsbR.metrics.correlation.toFixed(4)}`,
+      errorDesc: `L/R mean |Δm| = ${lrDiff.toFixed(3)} V`,
+      acceptanceCriteria: 'ρ_USB > 0.98, ρ_LSB > 0.98, suppression > 25 dB',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // SSB-17: End-to-end SSB-SC audio transmission & WAV metrics
+  {
+    const txPs = simulateSsbScAudioPlayback(synthAudio.left, synthAudio.sampleRate, {
+      carrierAmplitude: 2.0,
+      carrierFrequency: 8000,
+      messageBandwidthHz: 2500,
+      sideband: 'USB',
+      method: 'phase-shift',
+      phaseShiftErrorDeg: 0,
+      bpfTransitionHz: 350,
+      channelGain: 0.9,
+      noiseEnabled: false,
+      channelSnrDb: 35,
+      channelPhaseDisturbanceDeg: 0,
+      loAmplitude: 1.0,
+      loPhaseErrorDeg: 0,
+      loFreqOffsetHz: 0,
+      lpfCutoffHz: 2800,
+      lpfOrder: 4,
+      lpfType: 'fir-blackman',
+      maxDurationSec: 1.0,
+      noiseSeed: 42,
+    });
+    const txFilt = simulateSsbScAudioPlayback(synthAudio.right, synthAudio.sampleRate, {
+      carrierAmplitude: 2.0,
+      carrierFrequency: 8000,
+      messageBandwidthHz: 2500,
+      sideband: 'LSB',
+      method: 'filtering',
+      phaseShiftErrorDeg: 0,
+      bpfTransitionHz: 250,
+      channelGain: 0.9,
+      noiseEnabled: false,
+      channelSnrDb: 35,
+      channelPhaseDisturbanceDeg: 0,
+      loAmplitude: 1.0,
+      loPhaseErrorDeg: 0,
+      loFreqOffsetHz: 0,
+      lpfCutoffHz: 2800,
+      lpfOrder: 4,
+      lpfType: 'fir-blackman',
+      maxDurationSec: 1.0,
+      noiseSeed: 42,
+    });
+    const passed =
+      txPs.correlation > 0.97 &&
+      txFilt.correlation > 0.97 &&
+      txPs.outputSnrDb > 16 &&
+      txFilt.outputSnrDb > 16 &&
+      txPs.rmse < 0.12 &&
+      txFilt.rmse < 0.12;
+
+    results.push({
+      id: 'SSB-17',
+      name: 'End-to-end SSB-SC audio transmission & WAV metrics',
+      category: 'Media Input · Audio',
+      inputParams: '1.0 s audio clip via Phase-Shift USB & Filtering LSB, fc = 8000 Hz',
+      theoretical: 'Coherent SSB reconstruction preserves speech/tone fidelity for both methods',
+      measured: `PS-USB ρ=${txPs.correlation.toFixed(4)} (${txPs.outputSnrDb.toFixed(1)} dB); Filt-LSB ρ=${txFilt.correlation.toFixed(4)} (${txFilt.outputSnrDb.toFixed(1)} dB)`,
+      errorDesc: `RMSE_PS=${txPs.rmse.toFixed(4)}, RMSE_Filt=${txFilt.rmse.toFixed(4)}`,
+      acceptanceCriteria: 'ρ > 0.97, SNR_out > 16 dB, RMSE < 0.12',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // SSB-18: Video scanline & temporal ROI signal extraction
+  const synthVideo = generateSyntheticVideoFrames(80, 60, 12);
+  {
+    const rowScan = extractFrameScanline(synthVideo.frames[0], 'horizontal', 12, 'luminance', true);
+    const colScan = extractFrameScanline(synthVideo.frames[0], 'vertical', 40, 'blue', true);
+    const temporalRoi = extractTemporalVideoSignal(synthVideo.frames, 40, 43, 3, 'luminance', true);
+    const p2p = (arr: number[]) => Math.max(...arr) - Math.min(...arr);
+    const rowP2p = p2p(rowScan.signal);
+    const roiP2p = p2p(temporalRoi.signal);
+    const passed =
+      rowScan.sampleCount === 80 &&
+      colScan.sampleCount === 60 &&
+      temporalRoi.sampleCount === 12 &&
+      rowP2p > 0.5 &&
+      roiP2p > 0.2;
+
+    results.push({
+      id: 'SSB-18',
+      name: 'Video scanline & temporal ROI signal extraction',
+      category: 'Media Input · Video',
+      inputParams: '80×60×12 synthetic video; Row scan, Col scan, Temporal ROI (40,43)',
+      theoretical: 'Valid 1D spatial scanlines and temporal ROI trace across moving frames',
+      measured: `Row p2p=${rowP2p.toFixed(2)}, Col samples=${colScan.sampleCount}, ROI p2p=${roiP2p.toFixed(2)}`,
+      errorDesc: `${temporalRoi.roiBounds.pixelCount} px ROI across ${temporalRoi.sampleCount} frames`,
+      acceptanceCriteria: 'Spatial p2p > 0.5, temporal ROI p2p > 0.2',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // SSB-19: SSB-SC video frame reconstruction (Filtering & Phase-Shift)
+  {
+    const baseVidOpts = {
+      carrierAmplitude: 1.5,
+      carrierFrequency: 1500,
+      messageBandwidthHz: 220,
+      phaseShiftErrorDeg: 0,
+      bpfTransitionHz: 60,
+      channelGain: 1.0,
+      noiseEnabled: false,
+      channelSnrDb: 35,
+      channelPhaseDisturbanceDeg: 0,
+      loAmplitude: 1.0,
+      loPhaseErrorDeg: 0,
+      loFreqOffsetHz: 0,
+      lpfCutoffHz: 280,
+      lpfOrder: 4,
+      lpfType: 'fir-blackman' as const,
+      scanDurationSec: 0.25,
+      noiseSeed: 42,
+    };
+    const framePsY = simulateSsbScVideoFrame(synthVideo.frames[2], 'luminance', {
+      ...baseVidOpts,
+      sideband: 'USB',
+      method: 'phase-shift',
+    });
+    const frameFiltRgb = simulateSsbScVideoFrame(synthVideo.frames[2], 'rgb', {
+      ...baseVidOpts,
+      sideband: 'LSB',
+      method: 'filtering',
+    });
+    const passed =
+      framePsY.psnrDb > 21 &&
+      frameFiltRgb.psnrDb > 21 &&
+      framePsY.correlation > 0.95 &&
+      frameFiltRgb.correlation > 0.95;
+
+    results.push({
+      id: 'SSB-19',
+      name: 'SSB-SC video frame reconstruction (Filtering & Phase-Shift)',
+      category: 'Media Input · Video',
+      inputParams: '80×60 frame (Y & RGB), fc = 1500 Hz, W = 220 Hz, USB & LSB',
+      theoretical: 'Both Filtering and Phase-Shift SSB reconstruct spatial frames accurately',
+      measured: `PS-Y PSNR=${framePsY.psnrDb.toFixed(1)} dB (ρ=${framePsY.correlation.toFixed(3)}), Filt-RGB PSNR=${frameFiltRgb.psnrDb.toFixed(1)} dB`,
+      errorDesc: `MSE_PS=${framePsY.mse.toFixed(4)}, MSE_Filt=${frameFiltRgb.mse.toFixed(4)}`,
+      acceptanceCriteria: 'PSNR > 21 dB and ρ > 0.95 for both Filtering & Phase-Shift',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // SSB-20: AWGN & LO frequency-offset distortion on media
+  {
+    const cleanAudio = simulateSsbSc({
+      ...BASE_SSB_TEST_PARAMS,
+      durationSec: 0.06,
+      carrierFrequency: 8000,
+      messageBandwidthHz: 1800,
+      bpfBandwidthHz: 2200,
+      lpfCutoffHz: 2400,
+      noiseEnabled: true,
+      channelSnrDb: 30,
+      noiseSeed: 105,
+      rawMessageSamples: audioIntLeft.rawSamples,
+      rawMessageSampleRate: synthAudio.sampleRate,
+    });
+    const noisyAudio = simulateSsbSc({
+      ...BASE_SSB_TEST_PARAMS,
+      durationSec: 0.06,
+      carrierFrequency: 8000,
+      messageBandwidthHz: 1800,
+      bpfBandwidthHz: 2200,
+      lpfCutoffHz: 2400,
+      noiseEnabled: true,
+      channelSnrDb: 6,
+      noiseSeed: 105,
+      rawMessageSamples: audioIntLeft.rawSamples,
+      rawMessageSampleRate: synthAudio.sampleRate,
+    });
+    const shiftedAudio = simulateSsbSc({
+      ...BASE_SSB_TEST_PARAMS,
+      durationSec: 0.06,
+      carrierFrequency: 8000,
+      messageBandwidthHz: 1800,
+      bpfBandwidthHz: 2200,
+      lpfCutoffHz: 2400,
+      loFreqOffsetHz: 120,
+      rawMessageSamples: audioIntLeft.rawSamples,
+      rawMessageSampleRate: synthAudio.sampleRate,
+    });
+
+    const snrGap = cleanAudio.metrics.recoveredSnrDb - noisyAudio.metrics.recoveredSnrDb;
+    const passed = snrGap > 12 && Math.abs(shiftedAudio.metrics.correlation) < 0.5;
+
+    results.push({
+      id: 'SSB-20',
+      name: 'AWGN & LO frequency-offset distortion on media',
+      category: 'Media Input · Channel',
+      inputParams: 'Audio segment SNR = 30 dB vs 6 dB, plus Δf = 120 Hz LO offset',
+      theoretical: '6 dB AWGN degrades SNR_out by >12 dB; Δf = 120 Hz distorts audio waveform',
+      measured: `ΔSNR_out=${snrGap.toFixed(1)} dB, ρ(Δf=120 Hz)=${shiftedAudio.metrics.correlation.toFixed(3)}`,
+      errorDesc: `SNR(30 dB)=${cleanAudio.metrics.recoveredSnrDb.toFixed(1)} vs SNR(6 dB)=${noisyAudio.metrics.recoveredSnrDb.toFixed(1)} dB`,
+      acceptanceCriteria: 'SNR_out(30 dB) > SNR_out(6 dB) + 12 dB, ρ(Δf=120 Hz) < 0.5',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // SSB-21: Input-source switching stability (Math ↔ Audio ↔ Video)
+  {
+    const vidScan = extractFrameScanline(synthVideo.frames[0], 'horizontal', 15, 'luminance', true);
+    const rMath1 = simulateSsbSc(BASE_SSB_TEST_PARAMS);
+    const rAudio = simulateSsbSc({
+      ...BASE_SSB_TEST_PARAMS,
+      durationSec: 0.06,
+      carrierFrequency: 8000,
+      messageBandwidthHz: 1800,
+      bpfBandwidthHz: 2200,
+      lpfCutoffHz: 2400,
+      rawMessageSamples: audioIntLeft.rawSamples,
+    });
+    const rVideo = simulateSsbSc({
+      ...BASE_SSB_TEST_PARAMS,
+      durationSec: 0.25,
+      carrierFrequency: 1500,
+      messageBandwidthHz: 220,
+      bpfBandwidthHz: 280,
+      lpfCutoffHz: 280,
+      rawMessageSamples: Float64Array.from(vidScan.signal),
+    });
+    const rMath2 = simulateSsbSc(BASE_SSB_TEST_PARAMS);
+
+    let maxDiff = 0;
+    for (let i = 0; i < rMath1.recoveredMessage.length; i++) {
+      const d = Math.abs(rMath1.recoveredMessage[i] - rMath2.recoveredMessage[i]);
+      if (d > maxDiff) maxDiff = d;
+    }
+    const allFinite =
+      Number.isFinite(rAudio.metrics.correlation) &&
+      Number.isFinite(rVideo.metrics.correlation) &&
+      Number.isFinite(rMath2.metrics.correlation);
+    const passed = allFinite && maxDiff < 1e-12 && rVideo.metrics.correlation > 0.95;
+
+    results.push({
+      id: 'SSB-21',
+      name: 'Input-source switching stability (Math ↔ Audio ↔ Video)',
+      category: 'System · Stability',
+      inputParams: 'Sequential runs across Math → Audio → Video → Math',
+      theoretical: 'No NaN/state contamination across input-source switches',
+      measured: `ρ_audio=${rAudio.metrics.correlation.toFixed(3)}, ρ_video=${rVideo.metrics.correlation.toFixed(3)}, ΔMath=${maxDiff.toExponential(1)}`,
+      errorDesc: allFinite ? 'All pipeline metrics finite' : 'Non-finite metric detected',
+      acceptanceCriteria: 'All metrics finite, Math baseline exact before & after switching',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  return results;
+}

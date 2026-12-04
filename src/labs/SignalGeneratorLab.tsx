@@ -16,6 +16,13 @@ import {
 } from 'lucide-react';
 import type { Data, Layout } from 'plotly.js';
 import { ControlSlider } from '../components/ControlSlider';
+import {
+  AudioSourceControls,
+  InputSourceSelector,
+  VideoSourceControls,
+  VideoTransmissionStageCard,
+  type LabInputSource,
+} from '../components/MediaInputPanel';
 import { PlotlyChart } from '../components/PlotlyChart';
 import {
   computeContinuousFourierTransform,
@@ -23,6 +30,9 @@ import {
   generateCTSignal,
   type CTComponentType,
   type CTCompositeComponent,
+  type CTFourierResult,
+  type CTHilbertResult,
+  type CTSignalData,
   type CTSignalParams,
   type CTSignalType,
 } from '../dsp/continuousTime';
@@ -31,6 +41,27 @@ import {
   runContinuousTimeTestSuite,
   type CTTestReportRow,
 } from '../dsp/continuousTimeTests';
+import {
+  computeSampledArrayCTFT,
+  computeSampledArrayHilbert,
+  decodeMultiChannelAudioFile,
+  extractAudioInterval,
+  extractFrameScanline,
+  extractTemporalVideoSignal,
+  extractVideoFramesFromFile,
+  generateSyntheticStereoTestAudio,
+  generateSyntheticVideoFrames,
+  getAudioChannelArray,
+  type AudioChannelChoice,
+  type ExtractedVideoFrameData,
+  type ExtractedVideoMetadata,
+  type MultiChannelAudioData,
+  type VideoComponentChoice,
+  type VideoExtractionMode,
+} from '../dsp/mediaInputs';
+import { createWavBlobFromMono } from '../dsp/webAudio';
+
+type CTInputSource = LabInputSource;
 
 export const DEFAULT_CT_PARAMS: CTSignalParams = {
   signalType: 'cosine',
@@ -109,6 +140,7 @@ interface GuidedExperiment {
 }
 
 export function SignalGeneratorLab() {
+  const [inputSource, setInputSource] = useState<CTInputSource>('math');
   const [params, setParams] = useState<CTSignalParams>(DEFAULT_CT_PARAMS);
   const [activeView, setActiveView] = useState<'time' | 'fourier' | 'hilbert'>('time');
   const [comparisonMode, setComparisonMode] = useState(true);
@@ -122,6 +154,35 @@ export function SignalGeneratorLab() {
   const [generationNonce, setGenerationNonce] = useState(0);
   const [testReport, setTestReport] = useState<CTTestReportRow[]>(() => createNotTestedCTReport());
 
+  // Audio Input State
+  const [audioData, setAudioData] = useState<MultiChannelAudioData>(() =>
+    generateSyntheticStereoTestAudio(44100, 1.5)
+  );
+  const [audioChannel, setAudioChannel] = useState<AudioChannelChoice>('left');
+  const [audioStartSec, setAudioStartSec] = useState(0.2);
+  const [audioIntervalSec, setAudioIntervalSec] = useState(0.06);
+  const [audioMaxFreqHz, setAudioMaxFreqHz] = useState(1500);
+  const [audioError, setAudioError] = useState<string | null>(null);
+
+  // Video Input State
+  const initialVideo = useMemo(() => generateSyntheticVideoFrames(160, 120, 12), []);
+  const [videoMeta, setVideoMeta] = useState<ExtractedVideoMetadata>(initialVideo.metadata);
+  const [videoFrames, setVideoFrames] = useState<ExtractedVideoFrameData[]>(initialVideo.frames);
+  const [videoObjectUrl, setVideoObjectUrl] = useState<string | null>(null);
+  const [selectedFrameIdx, setSelectedFrameIdx] = useState(0);
+  const [extractionMode, setExtractionMode] = useState<VideoExtractionMode>('horizontal');
+  const [scanPosition, setScanPosition] = useState(68);
+  const [roiX, setRoiX] = useState(80);
+  const [roiY, setRoiY] = useState(86);
+  const [roiRadius, setRoiRadius] = useState(3);
+  const [videoComponent, setVideoComponent] = useState<VideoComponentChoice>('luminance');
+  const [videoRemoveDc, setVideoRemoveDc] = useState(false);
+  const [videoMaxFreqCycles, setVideoMaxFreqCycles] = useState(20);
+  const [videoTemporalMaxFreqHz, setVideoTemporalMaxFreqHz] = useState(8);
+  const [isSteppingFrames, setIsSteppingFrames] = useState(false);
+  const [videoProgress, setVideoProgress] = useState<number | null>(null);
+  const [videoError, setVideoError] = useState<string | null>(null);
+
   const executeTestSuite = () => {
     setTestReport(runContinuousTimeTestSuite());
   };
@@ -130,6 +191,105 @@ export function SignalGeneratorLab() {
     setTestReport(runContinuousTimeTestSuite());
   }, []);
 
+  useEffect(() => {
+    return () => {
+      if (videoObjectUrl) URL.revokeObjectURL(videoObjectUrl);
+    };
+  }, [videoObjectUrl]);
+
+  useEffect(() => {
+    if (!isSteppingFrames || inputSource !== 'video' || videoFrames.length < 2) return;
+    const id = window.setInterval(() => {
+      setSelectedFrameIdx((idx) => (idx + 1) % videoFrames.length);
+    }, 450);
+    return () => window.clearInterval(id);
+  }, [isSteppingFrames, inputSource, videoFrames.length]);
+
+  // Audio playback URL for active channel
+  const [audioPlayUrl, setAudioPlayUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    const samples = getAudioChannelArray(audioData, audioChannel);
+    const blob = createWavBlobFromMono(samples, audioData.sampleRate);
+    const url = URL.createObjectURL(blob);
+    setAudioPlayUrl(url);
+    return () => {
+      URL.revokeObjectURL(url);
+    };
+  }, [audioData, audioChannel]);
+
+  const handleAudioUpload = async (file: File) => {
+    setAudioError(null);
+    try {
+      const decoded = await decodeMultiChannelAudioFile(file);
+      setAudioData(decoded);
+      setAudioStartSec(0);
+      setAudioIntervalSec(Math.min(0.08, Math.max(0.02, decoded.durationSec * 0.2)));
+      if (decoded.channels < 2 && audioChannel === 'right') {
+        setAudioChannel('mono');
+      }
+      setInputSource('audio');
+    } catch (err) {
+      setAudioError(err instanceof Error ? err.message : 'Unable to decode audio file.');
+    }
+  };
+
+  const handleLoadSampleAudio = () => {
+    setAudioError(null);
+    setAudioData(generateSyntheticStereoTestAudio(44100, 1.5));
+    setAudioStartSec(0.2);
+    setAudioIntervalSec(0.06);
+    setInputSource('audio');
+  };
+
+  const handleVideoUpload = async (file: File) => {
+    setVideoError(null);
+    setIsSteppingFrames(false);
+    setVideoProgress(0);
+    const url = URL.createObjectURL(file);
+    try {
+      const extracted = await extractVideoFramesFromFile(url, file.name, 160, 20, setVideoProgress);
+      setVideoObjectUrl(url);
+      setVideoMeta(extracted.metadata);
+      setVideoFrames(extracted.frames);
+      setSelectedFrameIdx(0);
+      setScanPosition(Math.floor(extracted.metadata.extractHeight / 2));
+      setRoiX(Math.floor(extracted.metadata.extractWidth / 2));
+      setRoiY(Math.floor(extracted.metadata.extractHeight / 2));
+      setInputSource('video');
+    } catch (err) {
+      URL.revokeObjectURL(url);
+      setVideoError(err instanceof Error ? err.message : 'Unable to decode video file.');
+    } finally {
+      setVideoProgress(null);
+    }
+  };
+
+  const handleLoadSampleVideo = () => {
+    const sample = generateSyntheticVideoFrames(160, 120, 12);
+    setIsSteppingFrames(false);
+    setVideoError(null);
+    setVideoObjectUrl(null);
+    setVideoMeta(sample.metadata);
+    setVideoFrames(sample.frames);
+    setSelectedFrameIdx(0);
+    setScanPosition(68);
+    setRoiX(80);
+    setRoiY(86);
+    setInputSource('video');
+  };
+
+  const activeFrame = videoFrames[Math.min(selectedFrameIdx, videoFrames.length - 1)] ?? videoFrames[0];
+
+  // Clamp scan position when orientation or frame changes
+  useEffect(() => {
+    if (!activeFrame || extractionMode === 'temporal-roi') return;
+    const maxPos = extractionMode === 'horizontal' ? activeFrame.height - 1 : activeFrame.width - 1;
+    if (scanPosition > maxPos) {
+      setScanPosition(Math.floor(maxPos / 2));
+    }
+  }, [activeFrame, extractionMode, scanPosition]);
+
   const testSummary = useMemo(() => {
     const passed = testReport.filter((r) => r.status === 'PASS').length;
     const failed = testReport.filter((r) => r.status === 'FAIL').length;
@@ -137,20 +297,152 @@ export function SignalGeneratorLab() {
     return { passed, failed, notTested, total: testReport.length };
   }, [testReport]);
 
-  const signalData = useMemo(() => {
-    void generationNonce;
-    return generateCTSignal(params, 1001);
-  }, [params, generationNonce]);
+  // Extracted Audio Interval & Overview
+  const audioInterval = useMemo(
+    () => extractAudioInterval(audioData, audioChannel, audioStartSec, audioIntervalSec, 1800),
+    [audioData, audioChannel, audioStartSec, audioIntervalSec]
+  );
 
-  const fourierData = useMemo(() => {
-    void generationNonce;
-    return computeContinuousFourierTransform(params, 1001, 401);
-  }, [params, generationNonce]);
+  const audioOverview = useMemo(() => {
+    const total = audioData.mono.length;
+    const stride = Math.max(1, Math.floor(total / 900));
+    const t: number[] = [];
+    const mono: number[] = [];
+    const left: number[] = [];
+    const right: number[] = [];
+    for (let i = 0; i < total; i += stride) {
+      t.push(i / audioData.sampleRate);
+      mono.push(audioData.mono[i]);
+      left.push(audioData.left[i]);
+      right.push(audioData.right[i]);
+    }
+    return { t, mono, left, right };
+  }, [audioData]);
 
-  const hilbertData = useMemo(() => {
+  // Extracted Video Scanline or Temporal ROI
+  const videoScan = useMemo(() => {
+    const mode = extractionMode === 'temporal-roi' ? 'horizontal' : extractionMode;
+    const raw = extractFrameScanline(activeFrame, mode, scanPosition, videoComponent, false);
+    if (!videoRemoveDc) return raw;
+    const mean = raw.signal.reduce((a, b) => a + b, 0) / Math.max(1, raw.signal.length);
+    return {
+      ...raw,
+      signal: raw.signal.map((v) => v - mean),
+    };
+  }, [activeFrame, extractionMode, scanPosition, videoComponent, videoRemoveDc]);
+
+  const videoTemporal = useMemo(() => {
+    const raw = extractTemporalVideoSignal(
+      videoFrames,
+      roiX,
+      roiY,
+      roiRadius,
+      videoComponent,
+      false
+    );
+    if (!videoRemoveDc) return raw;
+    const subtractMean = (arr: number[]) => {
+      const m = arr.reduce((a, b) => a + b, 0) / Math.max(1, arr.length);
+      return arr.map((v) => v - m);
+    };
+    return {
+      ...raw,
+      signal: subtractMean(raw.signal),
+      red: subtractMean(raw.red),
+      green: subtractMean(raw.green),
+      blue: subtractMean(raw.blue),
+      luminance: subtractMean(raw.luminance),
+    };
+  }, [videoFrames, roiX, roiY, roiRadius, videoComponent, videoRemoveDc]);
+
+  const signalData = useMemo<CTSignalData>(() => {
     void generationNonce;
-    return computeContinuousHilbert(params, 801);
-  }, [params, generationNonce]);
+    if (inputSource === 'math') {
+      return generateCTSignal(params, 1001);
+    }
+    const isTemporal = inputSource === 'video' && extractionMode === 'temporal-roi';
+    const t =
+      inputSource === 'audio'
+        ? audioInterval.t
+        : isTemporal
+          ? videoTemporal.timestampsSec
+          : videoScan.axis;
+    const x =
+      inputSource === 'audio'
+        ? audioInterval.x
+        : isTemporal
+          ? videoTemporal.signal
+          : videoScan.signal;
+    const N = x.length;
+    const dt = N > 1 ? Math.max(1e-7, (t[N - 1] - t[0]) / (N - 1)) : 1;
+    let energy = 0;
+    let sum = 0;
+    let pMax = -Infinity;
+    let pMin = Infinity;
+    for (let i = 0; i < N; i++) {
+      const v = x[i];
+      const w = i === 0 || i === N - 1 ? 0.5 : 1;
+      energy += w * v * v * dt;
+      sum += v;
+      if (v > pMax) pMax = v;
+      if (v < pMin) pMin = v;
+    }
+    return {
+      t,
+      x,
+      equationText:
+        inputSource === 'audio'
+          ? `Audio x(t) [${audioChannel.toUpperCase()}] over [${audioInterval.actualStartSec.toFixed(2)}, ${audioInterval.actualEndSec.toFixed(2)}] s`
+          : isTemporal
+            ? `Video Temporal ROI (${roiX}, ${roiY}) r=${roiRadius} across ${videoFrames.length} frames · ${videoComponent.toUpperCase()}`
+            : `Video Frame #${activeFrame.index + 1} · ${extractionMode === 'horizontal' ? `Row y=${scanPosition}` : `Col x=${scanPosition}`} · ${videoComponent.toUpperCase()}`,
+      energyEstimate: energy,
+      meanValue: sum / Math.max(1, N),
+      peakMax: pMax,
+      peakMin: pMin,
+    };
+  }, [
+    generationNonce,
+    inputSource,
+    params,
+    audioInterval,
+    audioChannel,
+    extractionMode,
+    videoTemporal,
+    videoScan,
+    roiX,
+    roiY,
+    roiRadius,
+    videoFrames.length,
+    activeFrame.index,
+    scanPosition,
+    videoComponent,
+  ]);
+
+  const activeMaxFreq =
+    inputSource === 'math'
+      ? params.maxFreqHz
+      : inputSource === 'audio'
+        ? audioMaxFreqHz
+        : extractionMode === 'temporal-roi'
+          ? videoTemporalMaxFreqHz
+          : videoMaxFreqCycles;
+
+  const fourierData = useMemo<CTFourierResult>(() => {
+    void generationNonce;
+    if (inputSource === 'math') {
+      return computeContinuousFourierTransform(params, 1001, 401);
+    }
+    return computeSampledArrayCTFT(signalData.x, signalData.t, activeMaxFreq, 401);
+  }, [generationNonce, inputSource, params, signalData, activeMaxFreq]);
+
+  const hilbertData = useMemo<CTHilbertResult>(() => {
+    void generationNonce;
+    if (inputSource === 'math') {
+      return computeContinuousHilbert(params, 801);
+    }
+    return computeSampledArrayHilbert(signalData.x, signalData.t);
+  }, [generationNonce, inputSource, params, signalData]);
 
   const updateParam = <K extends keyof CTSignalParams>(key: K, value: CTSignalParams[K]) => {
     setParams((prev) => ({ ...prev, [key]: value }));
@@ -174,23 +466,110 @@ export function SignalGeneratorLab() {
     params.signalType === 'sawtooth';
 
   // Time-domain Plot
-  const timeTraces = useMemo<Data[]>(
-    () => [
+  const timeTraces = useMemo<Data[]>(() => {
+    if (inputSource === 'video' && videoComponent === 'rgb') {
+      const isTemporal = extractionMode === 'temporal-roi';
+      const xAxis = isTemporal ? videoTemporal.timestampsSec : videoScan.axis;
+      const rArr = isTemporal ? videoTemporal.red : videoScan.red;
+      const gArr = isTemporal ? videoTemporal.green : videoScan.green;
+      const bArr = isTemporal ? videoTemporal.blue : videoScan.blue;
+      const yArr = isTemporal ? videoTemporal.luminance : videoScan.luminance;
+      return [
+        {
+          x: xAxis,
+          y: rArr,
+          type: 'scatter',
+          mode: isTemporal ? 'lines+markers' : 'lines',
+          name: 'Red (R)',
+          line: { color: '#dc2626', width: 1.8 },
+        },
+        {
+          x: xAxis,
+          y: gArr,
+          type: 'scatter',
+          mode: isTemporal ? 'lines+markers' : 'lines',
+          name: 'Green (G)',
+          line: { color: '#059669', width: 1.8 },
+        },
+        {
+          x: xAxis,
+          y: bArr,
+          type: 'scatter',
+          mode: isTemporal ? 'lines+markers' : 'lines',
+          name: 'Blue (B)',
+          line: { color: '#2563eb', width: 1.8 },
+        },
+        {
+          x: xAxis,
+          y: yArr,
+          type: 'scatter',
+          mode: isTemporal ? 'lines+markers' : 'lines',
+          name: 'Luminance (Y)',
+          line: { color: '#0f172a', width: 1.5, dash: 'dash' },
+        },
+      ];
+    }
+
+    return [
       {
         x: signalData.t,
         y: signalData.x,
         type: 'scatter',
-        mode: 'lines',
-        name: 'x(t)',
-        line: { color: '#2563eb', width: 2.2 },
-        hovertemplate: 't = %{x:.3f} s<br>x(t) = %{y:.3f} V<extra></extra>',
+        mode:
+          inputSource === 'video' && extractionMode === 'temporal-roi'
+            ? 'lines+markers'
+            : 'lines',
+        name:
+          inputSource === 'math'
+            ? 'x(t)'
+            : inputSource === 'audio'
+              ? `Audio (${audioChannel})`
+              : extractionMode === 'temporal-roi'
+                ? `Video Temporal ROI (${videoComponent})`
+                : `Video (${videoComponent})`,
+        line: { color: '#2563eb', width: 2.0 },
+        hovertemplate: 'x = %{x:.3f}<br>Amp = %{y:.3f} V<extra></extra>',
       },
-    ],
-    [signalData]
-  );
+    ];
+  }, [
+    inputSource,
+    extractionMode,
+    videoComponent,
+    videoScan,
+    videoTemporal,
+    signalData,
+    audioChannel,
+  ]);
 
-  const timeLayout = useMemo<Partial<Layout>>(
-    () => ({
+  const timeLayout = useMemo<Partial<Layout>>(() => {
+    if (inputSource === 'audio') {
+      return {
+        title: {
+          text: `Audio Interval Waveform (${audioChannel.toUpperCase()} · [${audioInterval.actualStartSec.toFixed(2)}, ${audioInterval.actualEndSec.toFixed(2)}] s)`,
+        },
+        xaxis: { title: { text: 'Time t (s)' } },
+        yaxis: { title: { text: 'Normalized Amplitude' } },
+      };
+    }
+    if (inputSource === 'video') {
+      if (extractionMode === 'temporal-roi') {
+        return {
+          title: {
+            text: `Video Temporal ROI Signal — Pixel/Box (${roiX}, ${roiY}) Across ${videoFrames.length} Frames`,
+          },
+          xaxis: { title: { text: 'Video Time t (s)' } },
+          yaxis: { title: { text: 'Normalized Intensity' } },
+        };
+      }
+      return {
+        title: {
+          text: `Video Scanline Waveform — Frame #${activeFrame.index + 1}, ${extractionMode === 'horizontal' ? `Row y=${scanPosition}` : `Col x=${scanPosition}`}`,
+        },
+        xaxis: { title: { text: 'Normalized Spatial Scan Coordinate u ∈ [0, 1]' } },
+        yaxis: { title: { text: 'Normalized Intensity (0–1)' } },
+      };
+    }
+    return {
       title: {
         text: `Continuous-Time Signal — ${
           SIGNAL_OPTIONS.find((s) => s.id === params.signalType)?.label
@@ -198,9 +577,19 @@ export function SignalGeneratorLab() {
       },
       xaxis: { title: { text: 'Time t (s)' } },
       yaxis: { title: { text: 'Amplitude x(t) (V)' } },
-    }),
-    [params.signalType]
-  );
+    };
+  }, [
+    inputSource,
+    audioChannel,
+    audioInterval,
+    extractionMode,
+    roiX,
+    roiY,
+    videoFrames.length,
+    activeFrame.index,
+    scanPosition,
+    params.signalType,
+  ]);
 
   // Fourier Magnitude & Phase Plots
   const fourierMagTraces = useMemo<Data[]>(
@@ -214,22 +603,27 @@ export function SignalGeneratorLab() {
         line: { color: '#0891b2', width: 2.2 },
         fill: 'tozeroy',
         fillcolor: 'rgba(8, 145, 178, 0.12)',
-        hovertemplate: 'f = %{x:.2f} Hz<br>|X(f)| = %{y:.4f} V·s<extra></extra>',
+        hovertemplate: 'f = %{x:.2f}<br>|X(f)| = %{y:.4f}<extra></extra>',
       },
     ],
     [fourierData]
   );
 
+  const freqUnitLabel =
+    inputSource === 'video' && extractionMode !== 'temporal-roi'
+      ? 'Spatial Freq (cycles/scan)'
+      : 'Frequency f (Hz)';
+
   const fourierMagLayout = useMemo<Partial<Layout>>(
     () => ({
       title: { text: 'Fourier Transform Magnitude Spectrum |X(f)| (Positive & Negative f)' },
       xaxis: {
-        title: { text: 'Frequency f (Hz)' },
-        range: [-params.maxFreqHz, params.maxFreqHz],
+        title: { text: freqUnitLabel },
+        range: [-activeMaxFreq, activeMaxFreq],
       },
-      yaxis: { title: { text: 'Magnitude |X(f)| (V·s)' } },
+      yaxis: { title: { text: 'Magnitude |X(f)|' } },
     }),
-    [params.maxFreqHz]
+    [activeMaxFreq, freqUnitLabel]
   );
 
   const fourierPhaseTraces = useMemo<Data[]>(
@@ -241,7 +635,7 @@ export function SignalGeneratorLab() {
         mode: 'lines',
         name: '∠X(f)',
         line: { color: '#d97706', width: 2 },
-        hovertemplate: 'f = %{x:.2f} Hz<br>∠X(f) = %{y:.1f}°<extra></extra>',
+        hovertemplate: 'f = %{x:.2f}<br>∠X(f) = %{y:.1f}°<extra></extra>',
       },
     ],
     [fourierData]
@@ -251,12 +645,12 @@ export function SignalGeneratorLab() {
     () => ({
       title: { text: 'Fourier Transform Phase Spectrum ∠X(f)' },
       xaxis: {
-        title: { text: 'Frequency f (Hz)' },
-        range: [-params.maxFreqHz, params.maxFreqHz],
+        title: { text: freqUnitLabel },
+        range: [-activeMaxFreq, activeMaxFreq],
       },
       yaxis: { title: { text: 'Phase (degrees)' }, range: [-190, 190] },
     }),
-    [params.maxFreqHz]
+    [activeMaxFreq, freqUnitLabel]
   );
 
   // Fourier Real & Imaginary Plots
@@ -288,12 +682,12 @@ export function SignalGeneratorLab() {
     () => ({
       title: { text: 'Fourier Transform Real & Imaginary Components' },
       xaxis: {
-        title: { text: 'Frequency f (Hz)' },
-        range: [-params.maxFreqHz, params.maxFreqHz],
+        title: { text: freqUnitLabel },
+        range: [-activeMaxFreq, activeMaxFreq],
       },
-      yaxis: { title: { text: 'Amplitude Density (V·s)' } },
+      yaxis: { title: { text: 'Amplitude Density' } },
     }),
-    [params.maxFreqHz]
+    [activeMaxFreq, freqUnitLabel]
   );
 
   // Hilbert Transform Plot: x(t) and x_hat(t) on same time axis
@@ -430,6 +824,8 @@ export function SignalGeneratorLab() {
       explanation:
         'By the Fourier frequency-scaling/modulation relation, cos(2πf₀t) ↔ ½[δ(f − f₀) + δ(f + f₀)]. Over a finite observation duration T, each Dirac impulse takes the shape of a sinc lobe centered at ±f₀.',
       apply: () => {
+        setIsSteppingFrames(false);
+        setInputSource('math');
         setParams({
           ...DEFAULT_CT_PARAMS,
           signalType: 'cosine',
@@ -458,6 +854,8 @@ export function SignalGeneratorLab() {
       explanation:
         'Discontinuous jumps in a square wave require high-frequency energy (1/n decay), whereas continuous slopes in a triangular wave converge rapidly (1/n²), and a pure cosine contains only one frequency.',
       apply: () => {
+        setIsSteppingFrames(false);
+        setInputSource('math');
         setParams({
           ...DEFAULT_CT_PARAMS,
           signalType: 'square',
@@ -486,6 +884,8 @@ export function SignalGeneratorLab() {
       explanation:
         'The time-frequency uncertainty principle states that faster decay in time (larger |a|) spreads energy across a wider band of frequencies. Switching to Real/Imaginary view confirms X(f) = A/(a + j2πf).',
       apply: () => {
+        setIsSteppingFrames(false);
+        setInputSource('math');
         setParams({
           ...DEFAULT_CT_PARAMS,
           signalType: 'exponential',
@@ -514,6 +914,8 @@ export function SignalGeneratorLab() {
       explanation:
         'In the frequency domain, the Hilbert Transform multiplies positive frequencies by −j (−90°) and negative frequencies by +j (+90°), transforming cos(ωt) into sin(ωt) and sin(ωt) into −cos(ωt).',
       apply: () => {
+        setIsSteppingFrames(false);
+        setInputSource('math');
         setParams({
           ...DEFAULT_CT_PARAMS,
           signalType: 'cosine',
@@ -540,6 +942,8 @@ export function SignalGeneratorLab() {
       explanation:
         'For a real bandpass signal, the analytic signal z(t) suppresses negative frequencies and isolates the true time-varying envelope |z(t)| = √(x² + x̂²) and instantaneous phase θ(t) = arg(z(t)).',
       apply: () => {
+        setIsSteppingFrames(false);
+        setInputSource('math');
         setParams({
           ...DEFAULT_CT_PARAMS,
           signalType: 'composite',
@@ -590,6 +994,8 @@ export function SignalGeneratorLab() {
       explanation:
         'Because the Fourier integral is linear, F{a x₁(t) + b x₂(t)} = a X₁(f) + b X₂(f). The even cosine component contributes purely real peaks and the odd sine component contributes purely imaginary peaks.',
       apply: () => {
+        setIsSteppingFrames(false);
+        setInputSource('math');
         setParams({
           ...DEFAULT_CT_PARAMS,
           signalType: 'composite',
@@ -801,6 +1207,8 @@ export function SignalGeneratorLab() {
           <button
             type="button"
             onClick={() => {
+              setIsSteppingFrames(false);
+              setInputSource('math');
               setParams(DEFAULT_CT_PARAMS);
               setActiveView('time');
               setComparisonMode(true);
@@ -817,39 +1225,148 @@ export function SignalGeneratorLab() {
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* Left Control Deck */}
         <aside className="space-y-5 rounded-lg border border-slate-200 bg-white p-5 lg:col-span-4">
+          {/* Input Source Mode Selector */}
           <div className="space-y-2">
-            <label
-              htmlFor="ct-signal-select"
-              className="text-xs font-semibold uppercase tracking-wider text-slate-500 block"
-            >
-              Continuous-Time Signal Type
-            </label>
-            <select
-              id="ct-signal-select"
-              value={params.signalType}
-              onChange={(e) => updateParam('signalType', e.target.value as CTSignalType)}
-              className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-900 focus:border-blue-600 focus:outline-none"
-            >
-              {SIGNAL_OPTIONS.map((opt) => (
-                <option key={opt.id} value={opt.id}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
+            <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              Signal Input Source
+            </div>
+            <InputSourceSelector
+              value={inputSource}
+              onChange={(src) => {
+                setIsSteppingFrames(false);
+                setInputSource(src);
+              }}
+              compact
+            />
           </div>
 
-          {/* Live Equation Card */}
-          <div className="rounded-md border border-slate-200 bg-slate-50 p-3.5">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-              Active Mathematical Equation
-            </div>
-            <div className="mt-1.5 font-mono text-xs font-semibold text-slate-900 break-words leading-relaxed">
-              {signalData.equationText}
-            </div>
-          </div>
+          {inputSource === 'math' && (
+            <>
+              <div className="space-y-2 border-t border-slate-100 pt-4">
+                <label
+                  htmlFor="ct-signal-select"
+                  className="text-xs font-semibold uppercase tracking-wider text-slate-500 block"
+                >
+                  Continuous-Time Signal Type
+                </label>
+                <select
+                  id="ct-signal-select"
+                  value={params.signalType}
+                  onChange={(e) => updateParam('signalType', e.target.value as CTSignalType)}
+                  className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-900 focus:border-blue-600 focus:outline-none"
+                >
+                  {SIGNAL_OPTIONS.map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-          {/* Signal Parameters */}
-          {params.signalType !== 'composite' ? (
+              {/* Live Equation Card */}
+              <div className="rounded-md border border-slate-200 bg-slate-50 p-3.5">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  Active Mathematical Equation
+                </div>
+                <div className="mt-1.5 font-mono text-xs font-semibold text-slate-900 break-words leading-relaxed">
+                  {signalData.equationText}
+                </div>
+              </div>
+            </>
+          )}
+
+          {inputSource === 'audio' && (
+            <div className="space-y-3">
+              <AudioSourceControls
+                audioData={audioData}
+                audioChannel={audioChannel}
+                onChannelChange={setAudioChannel}
+                audioStartSec={audioStartSec}
+                onStartSecChange={setAudioStartSec}
+                audioIntervalSec={audioIntervalSec}
+                onIntervalSecChange={setAudioIntervalSec}
+                maxIntervalSec={1.0}
+                onUploadFile={handleAudioUpload}
+                onLoadSample={handleLoadSampleAudio}
+                audioError={audioError}
+                origPlayUrl={audioPlayUrl}
+              />
+              <ControlSlider
+                label="Fourier Span (±fmax)"
+                value={audioMaxFreqHz}
+                min={200}
+                max={6000}
+                step={100}
+                unit="Hz"
+                decimals={0}
+                onChange={setAudioMaxFreqHz}
+              />
+            </div>
+          )}
+
+          {inputSource === 'video' && (
+            <div className="space-y-3">
+              <VideoSourceControls
+                videoMeta={videoMeta}
+                frames={videoFrames}
+                selectedFrameIdx={selectedFrameIdx}
+                onFrameIdxChange={setSelectedFrameIdx}
+                extractionMode={extractionMode}
+                onExtractionModeChange={setExtractionMode}
+                scanPosition={scanPosition}
+                onScanPositionChange={setScanPosition}
+                roiX={roiX}
+                onRoiXChange={setRoiX}
+                roiY={roiY}
+                onRoiYChange={setRoiY}
+                roiRadius={roiRadius}
+                onRoiRadiusChange={setRoiRadius}
+                videoComponent={videoComponent}
+                onVideoComponentChange={setVideoComponent}
+                onUploadFile={handleVideoUpload}
+                onLoadSample={handleLoadSampleVideo}
+                videoProgress={videoProgress}
+                videoError={videoError}
+              />
+
+              <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={videoRemoveDc}
+                  onChange={(e) => setVideoRemoveDc(e.target.checked)}
+                  className="rounded border-slate-300 text-blue-600"
+                />
+                <span>Subtract DC Mean (highlights AC harmonics)</span>
+              </label>
+
+              {extractionMode === 'temporal-roi' ? (
+                <ControlSlider
+                  label="Fourier Temporal Span (±fmax)"
+                  value={videoTemporalMaxFreqHz}
+                  min={2}
+                  max={25}
+                  step={1}
+                  unit="Hz"
+                  decimals={0}
+                  onChange={setVideoTemporalMaxFreqHz}
+                />
+              ) : (
+                <ControlSlider
+                  label="Fourier Spatial Span"
+                  value={videoMaxFreqCycles}
+                  min={6}
+                  max={50}
+                  step={2}
+                  unit="cyc/scan"
+                  decimals={0}
+                  onChange={setVideoMaxFreqCycles}
+                />
+              )}
+            </div>
+          )}
+
+          {/* Mathematical Signal Parameters (only shown in Math mode) */}
+          {inputSource === 'math' && params.signalType !== 'composite' ? (
             <div className="space-y-4 border-t border-slate-100 pt-4">
               <ControlSlider
                 label="Amplitude (A)"
@@ -963,7 +1480,7 @@ export function SignalGeneratorLab() {
                 onChange={(v) => updateParam('dcOffset', v)}
               />
             </div>
-          ) : (
+          ) : inputSource === 'math' ? (
             <div className="space-y-3 border-t border-slate-100 pt-4">
               {renderComponentEditor('comp1', 'Component 1 · x₁(t)', params.comp1, false)}
               {renderComponentEditor('comp2', 'Component 2 · x₂(t)', params.comp2, true)}
@@ -979,41 +1496,133 @@ export function SignalGeneratorLab() {
                 onChange={(v) => updateParam('dcOffset', v)}
               />
             </div>
-          )}
+          ) : null}
 
-          {/* Observation Window & Frequency Axis */}
-          <div className="space-y-4 border-t border-slate-100 pt-4">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-              Time &amp; Frequency Span
-            </span>
-            <ControlSlider
-              label="Signal Duration (T)"
-              value={params.durationSec}
-              min={0.5}
-              max={6.0}
-              step={0.5}
-              unit="s"
-              decimals={1}
-              helperText={`[−${(params.durationSec / 2).toFixed(1)}, +${(
-                params.durationSec / 2
-              ).toFixed(1)}] s`}
-              onChange={(v) => updateParam('durationSec', v)}
-            />
-            <ControlSlider
-              label="Fourier Frequency Span (±fmax)"
-              value={params.maxFreqHz}
-              min={4}
-              max={40}
-              step={2}
-              unit="Hz"
-              decimals={0}
-              onChange={(v) => updateParam('maxFreqHz', v)}
-            />
-          </div>
+          {/* Observation Window & Frequency Axis (Math mode) */}
+          {inputSource === 'math' && (
+            <div className="space-y-4 border-t border-slate-100 pt-4">
+              <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                Time &amp; Frequency Span
+              </span>
+              <ControlSlider
+                label="Signal Duration (T)"
+                value={params.durationSec}
+                min={0.5}
+                max={6.0}
+                step={0.5}
+                unit="s"
+                decimals={1}
+                helperText={`[−${(params.durationSec / 2).toFixed(1)}, +${(
+                  params.durationSec / 2
+                ).toFixed(1)}] s`}
+                onChange={(v) => updateParam('durationSec', v)}
+              />
+              <ControlSlider
+                label="Fourier Frequency Span (±fmax)"
+                value={params.maxFreqHz}
+                min={4}
+                max={40}
+                step={2}
+                unit="Hz"
+                decimals={0}
+                onChange={(v) => updateParam('maxFreqHz', v)}
+              />
+            </div>
+          )}
         </aside>
 
         {/* Right Interactive Visualization Stage */}
         <div className="space-y-5 lg:col-span-8">
+          {/* Audio Input Preview Card (Original Stereo/Mono Overview) */}
+          {inputSource === 'audio' && (
+            <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-semibold text-slate-900">
+                  Original Audio Waveform (Full Duration · Selected Interval Highlighted)
+                </span>
+                <span className="font-mono text-slate-500">
+                  Selected: [{audioInterval.actualStartSec.toFixed(2)}, {audioInterval.actualEndSec.toFixed(2)}] s ({audioInterval.rawSamples.length} samples)
+                </span>
+              </div>
+              <PlotlyChart
+                data={[
+                  {
+                    x: audioOverview.t,
+                    y: audioOverview.left,
+                    type: 'scatter',
+                    mode: 'lines',
+                    name: 'Left (Ch 1)',
+                    line: { color: '#2563eb', width: 1.1 },
+                    opacity: audioChannel === 'left' ? 1 : 0.35,
+                  },
+                  ...(audioData.channels > 1
+                    ? [
+                        {
+                          x: audioOverview.t,
+                          y: audioOverview.right,
+                          type: 'scatter' as const,
+                          mode: 'lines' as const,
+                          name: 'Right (Ch 2)',
+                          line: { color: '#059669', width: 1.1 },
+                          opacity: audioChannel === 'right' ? 1 : 0.35,
+                        },
+                      ]
+                    : []),
+                  {
+                    x: audioOverview.t,
+                    y: audioOverview.mono,
+                    type: 'scatter',
+                    mode: 'lines',
+                    name: 'Mono (L+R)/2',
+                    line: { color: '#0f172a', width: 1.2, dash: 'dot' as const },
+                    opacity: audioChannel === 'mono' ? 0.95 : 0.25,
+                  },
+                ]}
+                layout={{
+                  xaxis: { title: { text: 'Audio Time t (s)' } },
+                  yaxis: { title: { text: 'Amplitude' } },
+                  shapes: [
+                    {
+                      type: 'rect',
+                      x0: audioInterval.actualStartSec,
+                      x1: audioInterval.actualEndSec,
+                      y0: -1.05,
+                      y1: 1.05,
+                      fillcolor: 'rgba(37, 99, 235, 0.12)',
+                      line: { color: '#2563eb', width: 1 },
+                    },
+                  ],
+                }}
+                height={190}
+              />
+            </div>
+          )}
+
+          {/* Video Input Frame & HTML5 Playback Viewer Card */}
+          {inputSource === 'video' && activeFrame && (
+            <VideoTransmissionStageCard
+              title="Extracted Video Frame, HTML5 Playback & 1D Signal Source"
+              subtitle={
+                extractionMode === 'temporal-roi'
+                  ? `Tracks ROI (${roiX}, ${roiY}) r=${roiRadius} px across ${videoFrames.length} frames (${videoComponent.toUpperCase()}) for Fourier & Hilbert analysis. Range [${signalData.peakMin.toFixed(3)}, ${signalData.peakMax.toFixed(3)}] · Mean ${signalData.meanValue.toFixed(3)}`
+                  : `Slices 2D RGBA frame (${activeFrame.width}×${activeFrame.height} px) along ${extractionMode === 'horizontal' ? `row y=${scanPosition}` : `column x=${scanPosition}`} (${videoScan.sampleCount} samples, ${videoComponent.toUpperCase()}) for Fourier & Hilbert analysis.`
+              }
+              videoObjectUrl={videoObjectUrl}
+              activeFrame={activeFrame}
+              framesLength={videoFrames.length}
+              selectedFrameIdx={selectedFrameIdx}
+              onFrameIdxChange={setSelectedFrameIdx}
+              isSteppingFrames={isSteppingFrames}
+              onToggleStepping={() => setIsSteppingFrames((v) => !v)}
+              extractionMode={extractionMode}
+              scanPosition={scanPosition}
+              roiX={roiX}
+              roiY={roiY}
+              roiRadius={roiRadius}
+              videoComponent={videoComponent}
+            />
+          )}
+
           {/* Time Domain View (always visible in 'time' or when Comparison Mode is ON) */}
           {(activeView === 'time' || comparisonMode) && (
             <div className="space-y-4">
@@ -1278,7 +1887,7 @@ export function SignalGeneratorLab() {
               }`}
             >
               <ClipboardCheck className="h-3.5 w-3.5" />
-              Test Suite (12)
+              Test Suite ({testSummary.total})
             </button>
             <button
               type="button"
@@ -1373,7 +1982,7 @@ export function SignalGeneratorLab() {
                     className="flex items-center gap-1.5 rounded-md bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 transition-colors whitespace-nowrap"
                   >
                     <Play className="h-3.5 w-3.5" />
-                    Execute All 12 Tests
+                    Execute All {testSummary.total} Tests
                   </button>
                   <button
                     type="button"

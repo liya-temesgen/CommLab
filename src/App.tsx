@@ -2,7 +2,9 @@ import { useState } from 'react';
 import { AMModulationLab } from './labs/AMModulationLab';
 import { AudioTransmissionLab } from './labs/AudioTransmissionLab';
 import { DashboardView, type ActiveRoute } from './labs/DashboardView';
+import { DsbScLab } from './labs/DsbScLab';
 import { SignalGeneratorLab } from './labs/SignalGeneratorLab';
+import { SsbScLab } from './labs/SsbScLab';
 import { TheoryAndHelpView } from './labs/TheoryAndHelpView';
 import { VideoTransmissionLab } from './labs/VideoTransmissionLab';
 
@@ -10,6 +12,8 @@ const NAV_ITEMS: { id: ActiveRoute; label: string }[] = [
   { id: 'dashboard', label: 'Dashboard' },
   { id: 'signals', label: 'Signals & Transforms' },
   { id: 'am', label: 'AM Modulation' },
+  { id: 'dsb', label: 'DSB-SC' },
+  { id: 'ssb', label: 'SSB-SC' },
   { id: 'audio', label: 'Audio Transmission' },
   { id: 'video', label: 'Video Transmission' },
   { id: 'theory', label: 'Theory & Tests' },
@@ -75,6 +79,8 @@ export default function App() {
         {route === 'dashboard' && <DashboardView onNavigate={setRoute} />}
         {route === 'signals' && <SignalGeneratorLab />}
         {route === 'am' && <AMModulationLab />}
+        {route === 'dsb' && <DsbScLab />}
+        {route === 'ssb' && <SsbScLab />}
         {route === 'audio' && <AudioTransmissionLab />}
         {route === 'video' && <VideoTransmissionLab />}
         {route === 'theory' && <TheoryAndHelpView />}

@@ -8,12 +8,21 @@ import {
   Radio,
   Sliders,
   Volume2,
+  Waves,
   XCircle,
 } from 'lucide-react';
 import { runMathVerificationSuite } from '../dsp/verification';
 import type { VerificationResult } from '../dsp/types';
 
-export type ActiveRoute = 'dashboard' | 'signals' | 'am' | 'audio' | 'video' | 'theory';
+export type ActiveRoute =
+  | 'dashboard'
+  | 'signals'
+  | 'am'
+  | 'dsb'
+  | 'ssb'
+  | 'audio'
+  | 'video'
+  | 'theory';
 
 interface DashboardViewProps {
   onNavigate: (route: ActiveRoute) => void;
@@ -39,6 +48,24 @@ const ROADMAP_STAGES = [
       'Conventional DSB-FC AM, envelope tracking, diode-RC envelope detector, coherent synchronous product detector, sideband power & BAM = 2W.',
   },
   {
+    stage: 'Stage 3',
+    title: 'DSB-SC Modulation & Demodulation',
+    status: 'Active & Verified',
+    implemented: true,
+    route: 'dsb' as ActiveRoute,
+    summary:
+      'Product modulation, suppressed carrier spectrum (B = 2W), coherent detection, phase/frequency offset errors, squaring-loop and Costas-loop carrier recovery.',
+  },
+  {
+    stage: 'Stage 4',
+    title: 'SSB-SC Modulation & Demodulation',
+    status: 'Active & Verified',
+    implemented: true,
+    route: 'ssb' as ActiveRoute,
+    summary:
+      'USB/LSB generation via bandpass filtering and Hilbert phase-shift methods, 50% bandwidth savings (B = W), sideband suppression, and coherent frequency-shift analysis.',
+  },
+  {
     stage: 'Audio Lab',
     title: 'Audio Input, Modulation & AWGN Channel',
     status: 'Active & Verified',
@@ -55,15 +82,6 @@ const ROADMAP_STAGES = [
     route: 'video' as ActiveRoute,
     summary:
       'MP4/WebM (≤ 30 s) HTML5/Canvas frame extraction, simplified AM/FM scanline AWGN transmission, error maps, PSNR, and A/V synced playback.',
-  },
-  {
-    stage: 'Stage 3–4',
-    title: 'Standalone DSB-SC, SSB & FM Explorers',
-    status: 'Scheduled',
-    implemented: false,
-    route: null,
-    summary:
-      'Dedicated tone-level Bessel Jn(β) explorer, Carson’s rule analyzer, and standalone DSB-SC/SSB/FM waveform laboratories.',
   },
   {
     stage: 'Stage 5–6',
@@ -126,6 +144,22 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
             </button>
             <button
               type="button"
+              onClick={() => onNavigate('dsb')}
+              className="flex items-center gap-2 rounded-md border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
+            >
+              <Waves className="h-4 w-4 text-indigo-600" />
+              DSB-SC Lab
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('ssb')}
+              className="flex items-center gap-2 rounded-md border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
+            >
+              <Waves className="h-4 w-4 text-teal-600" />
+              SSB-SC Lab
+            </button>
+            <button
+              type="button"
               onClick={() => onNavigate('audio')}
               className="flex items-center gap-2 rounded-md border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
             >
@@ -150,10 +184,10 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
               Active Laboratories
             </div>
             <div className="font-mono text-2xl font-bold text-slate-900 tabular-nums">
-              4 Active Modules
+              6 Active Modules
             </div>
             <p className="text-xs text-slate-600">
-              Signals &amp; Transforms, Conventional AM, Audio Transmission (AM/DSB-SC/SSB/FM), and
+              Signals &amp; Transforms, Conventional AM, DSB-SC, SSB-SC, Audio Transmission, and
               Video Frame Transmission.
             </p>
           </div>
@@ -186,8 +220,8 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
             Simulator Curriculum &amp; Module Status
           </h2>
           <p className="text-xs text-slate-500">
-            Signals &amp; Transforms, AM Lab, Audio Transmission, and Video Transmission are active
-            and verified. Standalone Stage 3–6 labs remain scheduled.
+            Signals &amp; Transforms, AM, DSB-SC, SSB-SC, Audio Transmission, and Video Transmission
+            are active and verified. Standalone Stage 5–6 labs remain scheduled.
           </p>
         </div>
 

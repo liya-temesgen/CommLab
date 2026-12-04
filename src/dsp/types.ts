@@ -71,11 +71,21 @@ export interface AMParams {
   loPhaseErrorDeg: number; // Coherent detector LO phase error (deg)
   loFreqOffsetHz: number; // Coherent detector LO frequency offset (Hz)
   windowType: WindowType;
+  // Optional channel, filter & external audio/video message parameters
+  channelGain?: number; // g (default 1.0)
+  noiseEnabled?: boolean; // Enable AWGN channel (default false)
+  channelSnrDb?: number; // Target SNR in dB when noiseEnabled (default 25)
+  noiseSeed?: number; // Deterministic PRNG seed for reproducible tests
+  agcEnabled?: boolean; // Compensate channel gain g at receiver (default true when channelGain != 1)
+  lpfCutoffHz?: number; // Coherent detector LPF cutoff (Hz)
+  messageBandwidthHz?: number; // Conditioning LPF bandwidth W for external audio/video input (Hz)
+  rawMessageSamples?: Float64Array | Float32Array | null; // External numerical message samples
+  rawMessageSampleRate?: number; // Sampling rate of rawMessageSamples (Hz)
 }
 
 export interface AMMetrics {
   modulationRegime: 'Under-modulated' | 'Critical (100%)' | 'Over-modulated';
-  theoreticalBandwidthHz: number; // 2 * fm
+  theoreticalBandwidthHz: number; // 2 * fm (or 2 * W)
   measuredBandwidthHz: number; // Measured span containing significant sidebands
   carrierPowerW: number; // Ac^2 / 2
   sidebandPowerW: number; // Pc * mu^2 / 2 (single-tone)
@@ -92,14 +102,19 @@ export interface AMMetrics {
   coherentCorrelation: number;
   recommendedTauMs: number;
   nyquistCarrierValid: boolean;
+  channelMeasuredSnrDb: number;
+  lpfCutoffUsedHz: number;
 }
 
 export interface AMSimulationResult {
   t: Float64Array;
+  rawMessage: Float64Array;
   message: Float64Array;
   normalizedMessage: Float64Array;
   carrier: Float64Array;
   modulated: Float64Array;
+  received: Float64Array;
+  noise: Float64Array;
   idealEnvelopeUpper: Float64Array;
   idealEnvelopeLower: Float64Array;
   diodeEnvelopeRaw: Float64Array; // Rectified + RC output before DC removal
