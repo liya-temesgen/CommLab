@@ -116,8 +116,11 @@ export interface VerificationResult {
   id: string;
   name: string;
   category: string;
+  inputParams?: string;
   theoretical: string;
   measured: string;
   errorDesc: string;
+  acceptanceCriteria?: string;
+  status?: 'PASS' | 'FAIL' | 'NOT TESTED';
   passed: boolean;
 }

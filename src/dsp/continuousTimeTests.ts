@@ -1,0 +1,784 @@
+import {
+  computeContinuousFourierTransform,
+  computeContinuousHilbert,
+  generateCTSignal,
+  type CTSignalParams,
+} from './continuousTime';
+import type { VerificationResult } from './types';
+
+export interface CTTestReportRow extends VerificationResult {
+  inputParams: string;
+  acceptanceCriteria: string;
+  status: 'PASS' | 'FAIL' | 'NOT TESTED';
+}
+
+const BASE_CT_PARAMS: CTSignalParams = {
+  signalType: 'cosine',
+  amplitude: 1.0,
+  frequencyHz: 5.0,
+  phaseDeg: 0,
+  timeShiftSec: 0,
+  dcOffset: 0,
+  expRate: -2.0,
+  causalExponential: true,
+  durationSec: 2.0,
+  impulseWidthSec: 0.02,
+  pulseWidthSec: 0.2,
+  comp1: {
+    enabled: true,
+    type: 'cosine',
+    amplitude: 1.0,
+    frequencyHz: 5.0,
+    phaseDeg: 0,
+    timeShiftSec: 0,
+    expRate: -2.0,
+  },
+  comp2: {
+    enabled: true,
+    type: 'cosine',
+    amplitude: 0.5,
+    frequencyHz: 10.0,
+    phaseDeg: 0,
+    timeShiftSec: 0,
+    expRate: -2.0,
+  },
+  comp3: {
+    enabled: false,
+    type: 'cosine',
+    amplitude: 0,
+    frequencyHz: 1.0,
+    phaseDeg: 0,
+    timeShiftSec: 0,
+    expRate: -2.0,
+  },
+  maxFreqHz: 10.0,
+};
+
+function sinc(x: number): number {
+  if (Math.abs(x) < 1e-12) return 1.0;
+  return Math.sin(Math.PI * x) / (Math.PI * x);
+}
+
+export function createNotTestedCTReport(): CTTestReportRow[] {
+  const specs: Array<{
+    id: string;
+    name: string;
+    category: string;
+    inputParams: string;
+    theoretical: string;
+    acceptanceCriteria: string;
+  }> = [
+    {
+      id: 'CT-01',
+      name: 'Sinusoidal Signal Generation',
+      category: 'Signal Generation',
+      inputParams: 'A = 2 V, f = 5 Hz, φ = 0°, DC = 0 V, T = 2.0 s',
+      theoretical: 'x(t) = 2cos(2π·5t); A = 2.000 V, f = 5.00 Hz, φ = 0.0°',
+      acceptanceCriteria: 'ΔA < 1e-6 V, Δf < 0.05 Hz, Δφ < 0.5°, max|Δx| < 1e-12 V',
+    },
+    {
+      id: 'CT-02',
+      name: 'Exponential Signal Generation',
+      category: 'Signal Generation',
+      inputParams: 'x(t) = 3e^(−2t)u(t), T = 4.0 s',
+      theoretical: 'x(t<0) = 0, x(0) = 3.000 V, x(0.5) = 1.1036 V, x(1.0) = 0.4060 V',
+      acceptanceCriteria: 'x(t<0) = 0, |x(0)−3| < 1e-9 V, max|Δx| < 1e-12 V',
+    },
+    {
+      id: 'CT-03',
+      name: 'Unit Step Signal',
+      category: 'Signal Generation',
+      inputParams: 'x(t) = 2u(t−1), T = 4.0 s (t ∈ [−2, 2] s)',
+      theoretical: 'x(t<1) = 0 V, x(t>1) = 2.000 V, transition at t₀ = 1.000 s',
+      acceptanceCriteria: '|x(t<1)| = 0, |x(t>1)−2| < 1e-12 V, |t_trans−1| < 0.005 s',
+    },
+    {
+      id: 'CT-04',
+      name: 'Ramp Signal',
+      category: 'Signal Generation',
+      inputParams: 'x(t) = 3t·u(t), T = 4.0 s (t ∈ [−2, 2] s)',
+      theoretical: 'x(t≤0) = 0 V, linear for t ≥ 0 with slope 3.000 V/s',
+      acceptanceCriteria: 'max|x(t≤0)| = 0, |slope−3.0| < 1e-9 V/s, max|Δx| < 1e-12 V',
+    },
+    {
+      id: 'CT-05',
+      name: 'Composite Signal Generation',
+      category: 'Signal Generation',
+      inputParams: 'x(t) = cos(2π·5t) + 0.5cos(2π·10t), T = 2.0 s',
+      theoretical: 'Exact linear sum; x(0) = 1.500 V',
+      acceptanceCriteria: '|x(0)−1.5| < 1e-12 V, max|Δx| < 1e-12 V',
+    },
+    {
+      id: 'CT-06',
+      name: 'Fourier Transform of a Sinusoidal Signal',
+      category: 'Fourier Transform',
+      inputParams: 'x(t) = cos(2π·5t), T = 2.0 s, f ∈ [−10, 10] Hz',
+      theoretical: 'Peaks at ±5.00 Hz; finite-window |X(±5)| = A·T/2 = 1.000 V·s, Im ≈ 0',
+      acceptanceCriteria: '|f_peak± ± 5| < 0.05 Hz, ||X(±5)|−1.0| < 0.01 V·s, |Im| < 1e-4 V·s',
+    },
+    {
+      id: 'CT-07',
+      name: 'Fourier Transform of an Exponential Signal',
+      category: 'Fourier Transform',
+      inputParams: 'x(t) = e^(−2t)u(t), a = 2, T = 8.0 s, f ∈ [−10, 10] Hz',
+      theoretical: 'X(f) = 1/(2 + j2πf); |X(0)| = 0.5000 V·s',
+      acceptanceCriteria: 'max |X_num(f) − 1/(2+j2πf)| < 0.01 V·s (truncation + quadrature)',
+    },
+    {
+      id: 'CT-08',
+      name: 'Fourier Transform of a Rectangular Pulse',
+      category: 'Fourier Transform',
+      inputParams: 'A = 1 V, pulse width τ = 0.2 s centered at 0, T_win = 2.0 s',
+      theoretical: 'X(f) = 0.2 sinc(0.2f); |X(0)| = 0.2000 V·s, zeros at ±5 Hz, ±10 Hz',
+      acceptanceCriteria: 'max|Δ|X|| < 0.003 V·s, |X(±5)| < 0.002 V·s, |X(±10)| < 0.002 V·s',
+    },
+    {
+      id: 'CT-09',
+      name: 'Hilbert Transform of a Cosine Signal',
+      category: 'Hilbert Transform',
+      inputParams: 'x(t) = cos(2π·5t), T = 2.0 s, N = 801',
+      theoretical: 'H{x(t)} = sin(2π·5t); A = 1.000 V, f = 5.00 Hz, phase shift = −90.0°',
+      acceptanceCriteria: 'max|H_num − sin(2π·5t)| < 0.01 V, |Δφ + 90°| < 0.5°',
+    },
+    {
+      id: 'CT-10',
+      name: 'Analytic Signal Generation',
+      category: 'Analytic Signal',
+      inputParams: 'x(t) = cos(2π·5t), T = 2.0 s, N = 801',
+      theoretical: 'z(t) = cos(2π·5t) + j sin(2π·5t); |z(t)| = 1.000 V',
+      acceptanceCriteria: 'max|Re{z}−cos| < 1e-12 V, max|Im{z}−sin| < 0.01 V, max||z|−1| < 0.01 V',
+    },
+    {
+      id: 'CT-11',
+      name: 'Instantaneous Amplitude and Phase',
+      category: 'Analytic Signal',
+      inputParams: 'x(t) = 2cos(2π·5t), T = 2.0 s, N = 801',
+      theoretical: 'Envelope |z(t)| = 2.000 V; unwrapped phase 2π·5t (1800°/s, fi = 5.00 Hz)',
+      acceptanceCriteria: 'max||z|−2.0| < 0.01 V, max|Δθ_rel| < 0.5°, max|fi−5.0| < 0.05 Hz',
+    },
+    {
+      id: 'CT-12',
+      name: 'Hilbert Transform of a Composite Signal',
+      category: 'Hilbert Transform',
+      inputParams: 'x(t) = cos(2π·5t) + 0.5cos(2π·10t), T = 2.0 s, N = 801',
+      theoretical: 'H{x(t)} = sin(2π·5t) + 0.5sin(2π·10t)',
+      acceptanceCriteria: 'max|H_num − (sin(2π·5t) + 0.5sin(2π·10t))| < 0.015 V',
+    },
+  ];
+
+  return specs.map((spec) => ({
+    id: spec.id,
+    name: spec.name,
+    category: spec.category,
+    inputParams: spec.inputParams,
+    theoretical: spec.theoretical,
+    measured: 'Not yet executed',
+    errorDesc: '—',
+    acceptanceCriteria: spec.acceptanceCriteria,
+    status: 'NOT TESTED',
+    passed: false,
+  }));
+}
+
+export function runContinuousTimeTestSuite(): CTTestReportRow[] {
+  const results: CTTestReportRow[] = [];
+
+  // CT-01: Sinusoidal Signal Generation
+  {
+    const params: CTSignalParams = {
+      ...BASE_CT_PARAMS,
+      signalType: 'cosine',
+      amplitude: 2.0,
+      frequencyHz: 5.0,
+      phaseDeg: 0,
+      dcOffset: 0,
+      durationSec: 2.0,
+      maxFreqHz: 10.0,
+    };
+    const sig = generateCTSignal(params, 1001);
+    const ft = computeContinuousFourierTransform(params, 1001, 401);
+
+    let maxWaveErr = 0;
+    for (let i = 0; i < sig.t.length; i++) {
+      const expected = 2.0 * Math.cos(2 * Math.PI * 5.0 * sig.t[i]);
+      const e = Math.abs(sig.x[i] - expected);
+      if (e > maxWaveErr) maxWaveErr = e;
+    }
+
+    const posPeak = ft.dominantFrequencies.find((p) => p.frequencyHz > 0);
+    const measFreq = posPeak ? posPeak.frequencyHz : NaN;
+    const peakIdx = ft.f.findIndex((f) => Math.abs(f - 5.0) < 0.03);
+    const measPhaseDeg = peakIdx >= 0 ? ft.phaseDeg[peakIdx] : NaN;
+    const centerIdx = Math.floor(sig.t.length / 2);
+    const xAtZero = sig.x[centerIdx];
+
+    const ampErr = Math.abs(sig.peakMax - 2.0);
+    const freqErr = Math.abs(measFreq - 5.0);
+    const phaseErr = Math.abs(measPhaseDeg - 0);
+
+    const passed =
+      ampErr < 1e-6 &&
+      freqErr < 0.05 &&
+      phaseErr < 0.5 &&
+      maxWaveErr < 1e-12 &&
+      Math.abs(xAtZero - 2.0) < 1e-12;
+
+    results.push({
+      id: 'CT-01',
+      name: 'Sinusoidal Signal Generation',
+      category: 'Signal Generation',
+      inputParams: 'A = 2 V, f = 5 Hz, φ = 0°, DC = 0 V, T = 2.0 s',
+      theoretical: 'x(t) = 2cos(2π·5t); A = 2.000 V, f = 5.00 Hz, φ = 0.0°',
+      measured: `A = ${sig.peakMax.toFixed(3)} V, f = ${measFreq.toFixed(2)} Hz, φ = ${measPhaseDeg.toFixed(1)}°, x(0) = ${xAtZero.toFixed(3)} V`,
+      errorDesc: `max|Δx| = ${maxWaveErr.toExponential(2)} V, ΔA = ${ampErr.toExponential(1)} V, Δf = ${freqErr.toFixed(3)} Hz`,
+      acceptanceCriteria: 'ΔA < 1e-6 V, Δf < 0.05 Hz, Δφ < 0.5°, max|Δx| < 1e-12 V',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // CT-02: Exponential Signal Generation
+  {
+    const params: CTSignalParams = {
+      ...BASE_CT_PARAMS,
+      signalType: 'exponential',
+      amplitude: 3.0,
+      expRate: -2.0,
+      causalExponential: true,
+      timeShiftSec: 0,
+      dcOffset: 0,
+      durationSec: 4.0,
+    };
+    const sig = generateCTSignal(params, 1001); // dt = 0.004 s -> hits t=0, t=0.5, t=1.0 exactly
+    let maxNeg = 0;
+    let maxErr = 0;
+    let x0 = NaN;
+    let xHalf = NaN;
+    let xOne = NaN;
+
+    for (let i = 0; i < sig.t.length; i++) {
+      const ti = sig.t[i];
+      const xi = sig.x[i];
+      if (ti < -1e-9) {
+        if (Math.abs(xi) > maxNeg) maxNeg = Math.abs(xi);
+      }
+      if (Math.abs(ti) < 1e-9) x0 = xi;
+      if (Math.abs(ti - 0.5) < 1e-9) xHalf = xi;
+      if (Math.abs(ti - 1.0) < 1e-9) xOne = xi;
+      const expected = ti >= 0 ? 3.0 * Math.exp(-2.0 * ti) : 0;
+      const e = Math.abs(xi - expected);
+      if (e > maxErr) maxErr = e;
+    }
+
+    const initErr = Math.abs(x0 - 3.0);
+    const passed = maxNeg === 0 && initErr < 1e-9 && maxErr < 1e-12;
+
+    results.push({
+      id: 'CT-02',
+      name: 'Exponential Signal Generation',
+      category: 'Signal Generation',
+      inputParams: 'x(t) = 3e^(−2t)u(t), T = 4.0 s',
+      theoretical: 'x(t<0) = 0, x(0) = 3.000 V, x(0.5) = 1.1036 V, x(1.0) = 0.4060 V',
+      measured: `max|x(t<0)| = ${maxNeg.toFixed(1)}, x(0) = ${x0.toFixed(3)} V, x(0.5) = ${xHalf.toFixed(4)} V, x(1.0) = ${xOne.toFixed(4)} V`,
+      errorDesc: `max|Δx| = ${maxErr.toExponential(2)} V, Δx(0) = ${initErr.toExponential(1)} V`,
+      acceptanceCriteria: 'x(t<0) = 0, |x(0)−3| < 1e-9 V, max|Δx| < 1e-12 V',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // CT-03: Unit Step Signal
+  {
+    const params: CTSignalParams = {
+      ...BASE_CT_PARAMS,
+      signalType: 'step',
+      amplitude: 2.0,
+      timeShiftSec: 1.0,
+      dcOffset: 0,
+      durationSec: 4.0,
+    };
+    const sig = generateCTSignal(params, 1001); // dt = 0.004 s -> hits t = 1.000 s exactly at i = 750
+    let maxBefore = 0;
+    let maxAfterErr = 0;
+    let tTrans = NaN;
+    let xAtOne = NaN;
+
+    for (let i = 0; i < sig.t.length; i++) {
+      const ti = sig.t[i];
+      const xi = sig.x[i];
+      if (ti < 1.0 - 1e-9) {
+        if (Math.abs(xi) > maxBefore) maxBefore = Math.abs(xi);
+      } else if (ti > 1.0 + 1e-9) {
+        const e = Math.abs(xi - 2.0);
+        if (e > maxAfterErr) maxAfterErr = e;
+      } else {
+        xAtOne = xi;
+      }
+      if (Number.isNaN(tTrans) && xi >= 1.0) {
+        tTrans = ti;
+      }
+    }
+
+    const transErr = Math.abs(tTrans - 1.0);
+    const passed = maxBefore === 0 && maxAfterErr < 1e-12 && transErr < 0.005;
+
+    results.push({
+      id: 'CT-03',
+      name: 'Unit Step Signal',
+      category: 'Signal Generation',
+      inputParams: 'x(t) = 2u(t−1), T = 4.0 s (t ∈ [−2, 2] s)',
+      theoretical: 'x(t<1) = 0 V, x(t>1) = 2.000 V, transition at t₀ = 1.000 s',
+      measured: `x(t<1) = ${maxBefore.toFixed(3)} V, x(1.0) = ${xAtOne.toFixed(3)} V, x(t>1) = ${(2.0 - maxAfterErr).toFixed(3)} V, t_trans = ${tTrans.toFixed(3)} s`,
+      errorDesc: `Δt_trans = ${transErr.toFixed(4)} s, Δafter = ${maxAfterErr.toExponential(1)} V`,
+      acceptanceCriteria: '|x(t<1)| = 0, |x(t>1)−2| < 1e-12 V, |t_trans−1| < 0.005 s',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // CT-04: Ramp Signal
+  {
+    const params: CTSignalParams = {
+      ...BASE_CT_PARAMS,
+      signalType: 'ramp',
+      amplitude: 3.0,
+      timeShiftSec: 0,
+      dcOffset: 0,
+      durationSec: 4.0,
+    };
+    const sig = generateCTSignal(params, 1001);
+    let maxPre = 0;
+    let maxErr = 0;
+    let x0 = NaN;
+    let xEnd = NaN;
+
+    for (let i = 0; i < sig.t.length; i++) {
+      const ti = sig.t[i];
+      const xi = sig.x[i];
+      if (ti <= 1e-9) {
+        if (Math.abs(xi) > maxPre) maxPre = Math.abs(xi);
+      }
+      if (Math.abs(ti) < 1e-9) x0 = xi;
+      if (i === sig.t.length - 1) xEnd = xi;
+      const expected = ti > 0 ? 3.0 * ti : 0;
+      const e = Math.abs(xi - expected);
+      if (e > maxErr) maxErr = e;
+    }
+
+    const slopeMeasured = (xEnd - x0) / 2.0; // over [0, 2] s
+    const slopeErr = Math.abs(slopeMeasured - 3.0);
+    const passed = maxPre === 0 && slopeErr < 1e-9 && maxErr < 1e-12;
+
+    results.push({
+      id: 'CT-04',
+      name: 'Ramp Signal',
+      category: 'Signal Generation',
+      inputParams: 'x(t) = 3t·u(t), T = 4.0 s (t ∈ [−2, 2] s)',
+      theoretical: 'x(t≤0) = 0 V, linear for t ≥ 0 with slope 3.000 V/s',
+      measured: `max|x(t≤0)| = ${maxPre.toFixed(1)} V, x(0) = ${x0.toFixed(3)} V, slope = ${slopeMeasured.toFixed(4)} V/s`,
+      errorDesc: `Δslope = ${slopeErr.toExponential(2)} V/s, max|Δx| = ${maxErr.toExponential(2)} V`,
+      acceptanceCriteria: 'max|x(t≤0)| = 0, |slope−3.0| < 1e-9 V/s, max|Δx| < 1e-12 V',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // CT-05: Composite Signal Generation
+  {
+    const params: CTSignalParams = {
+      ...BASE_CT_PARAMS,
+      signalType: 'composite',
+      dcOffset: 0,
+      durationSec: 2.0,
+      comp1: {
+        enabled: true,
+        type: 'cosine',
+        amplitude: 1.0,
+        frequencyHz: 5.0,
+        phaseDeg: 0,
+        timeShiftSec: 0,
+        expRate: -2,
+      },
+      comp2: {
+        enabled: true,
+        type: 'cosine',
+        amplitude: 0.5,
+        frequencyHz: 10.0,
+        phaseDeg: 0,
+        timeShiftSec: 0,
+        expRate: -2,
+      },
+      comp3: {
+        enabled: false,
+        type: 'cosine',
+        amplitude: 0,
+        frequencyHz: 1.0,
+        phaseDeg: 0,
+        timeShiftSec: 0,
+        expRate: -2,
+      },
+    };
+    const sig = generateCTSignal(params, 1001);
+    let maxErr = 0;
+    for (let i = 0; i < sig.t.length; i++) {
+      const ti = sig.t[i];
+      const expected = Math.cos(2 * Math.PI * 5 * ti) + 0.5 * Math.cos(2 * Math.PI * 10 * ti);
+      const e = Math.abs(sig.x[i] - expected);
+      if (e > maxErr) maxErr = e;
+    }
+    const x0 = sig.x[Math.floor(sig.t.length / 2)];
+    const passed = Math.abs(x0 - 1.5) < 1e-12 && maxErr < 1e-12;
+
+    results.push({
+      id: 'CT-05',
+      name: 'Composite Signal Generation',
+      category: 'Signal Generation',
+      inputParams: 'x(t) = cos(2π·5t) + 0.5cos(2π·10t), T = 2.0 s',
+      theoretical: 'Exact linear sum; x(0) = 1.500 V',
+      measured: `x(0) = ${x0.toFixed(4)} V, peak range [${sig.peakMin.toFixed(3)}, ${sig.peakMax.toFixed(3)}] V`,
+      errorDesc: `max|Δx| = ${maxErr.toExponential(2)} V`,
+      acceptanceCriteria: '|x(0)−1.5| < 1e-12 V, max|Δx| < 1e-12 V',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // CT-06: Fourier Transform of a Sinusoidal Signal
+  {
+    const params: CTSignalParams = {
+      ...BASE_CT_PARAMS,
+      signalType: 'cosine',
+      amplitude: 1.0,
+      frequencyHz: 5.0,
+      phaseDeg: 0,
+      dcOffset: 0,
+      durationSec: 2.0,
+      maxFreqHz: 10.0,
+    };
+    const ft = computeContinuousFourierTransform(params, 1001, 401); // df = 0.05 Hz -> hits -5.00 and +5.00 exactly
+    const idxPos = ft.f.findIndex((f) => Math.abs(f - 5.0) < 1e-6);
+    const idxNeg = ft.f.findIndex((f) => Math.abs(f + 5.0) < 1e-6);
+    const posPeak = ft.dominantFrequencies.find((p) => p.frequencyHz > 0);
+    const negPeak = ft.dominantFrequencies.find((p) => p.frequencyHz < 0);
+
+    const expectedMag = (1.0 * 2.0) / 2; // A * T / 2 = 1.0 V*s under CTFT X(f)=∫x(t)e^-j2πft dt
+    const magPos = idxPos >= 0 ? ft.magnitude[idxPos] : NaN;
+    const magNeg = idxNeg >= 0 ? ft.magnitude[idxNeg] : NaN;
+    const imMax = Math.max(
+      idxPos >= 0 ? Math.abs(ft.imag[idxPos]) : Infinity,
+      idxNeg >= 0 ? Math.abs(ft.imag[idxNeg]) : Infinity
+    );
+    const magErr = Math.max(Math.abs(magPos - expectedMag), Math.abs(magNeg - expectedMag));
+    const freqErr =
+      posPeak && negPeak
+        ? Math.max(Math.abs(posPeak.frequencyHz - 5.0), Math.abs(negPeak.frequencyHz + 5.0))
+        : Infinity;
+
+    const passed = freqErr < 0.05 && magErr < 0.01 && imMax < 1e-4;
+
+    results.push({
+      id: 'CT-06',
+      name: 'Fourier Transform of a Sinusoidal Signal',
+      category: 'Fourier Transform',
+      inputParams: 'x(t) = cos(2π·5t), T = 2.0 s, f ∈ [−10, 10] Hz',
+      theoretical: 'Peaks at ±5.00 Hz; finite-window |X(±5)| = A·T/2 = 1.000 V·s, Im ≈ 0',
+      measured: `Peaks at ${negPeak?.frequencyHz.toFixed(2) ?? '?'} Hz (|X|=${magNeg.toFixed(4)}) & +${posPeak?.frequencyHz.toFixed(2) ?? '?'} Hz (|X|=${magPos.toFixed(4)})`,
+      errorDesc: `Δ|X| = ${magErr.toFixed(4)} V·s, Δf = ${freqErr.toFixed(3)} Hz, max|Im| = ${imMax.toExponential(1)}`,
+      acceptanceCriteria: '|f_peak± ± 5| < 0.05 Hz, ||X(±5)|−1.0| < 0.01 V·s, |Im| < 1e-4 V·s',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // CT-07: Fourier Transform of an Exponential Signal
+  {
+    const params: CTSignalParams = {
+      ...BASE_CT_PARAMS,
+      signalType: 'exponential',
+      amplitude: 1.0,
+      expRate: -2.0,
+      causalExponential: true,
+      timeShiftSec: 0,
+      dcOffset: 0,
+      durationSec: 8.0, // [-4, 4] s -> e^(-2*4) = 3.35e-4 tail truncation
+      maxFreqHz: 10.0,
+    };
+    const ft = computeContinuousFourierTransform(params, 1601, 401);
+    let maxComplexErr = 0;
+    let maxMagErr = 0;
+    const a = 2.0;
+
+    for (let k = 0; k < ft.f.length; k++) {
+      const w = 2 * Math.PI * ft.f[k];
+      const denom = a * a + w * w;
+      const theoRe = a / denom;
+      const theoIm = -w / denom;
+      const theoMag = 1.0 / Math.sqrt(denom);
+
+      const errComplex = Math.hypot(ft.real[k] - theoRe, ft.imag[k] - theoIm);
+      const errMag = Math.abs(ft.magnitude[k] - theoMag);
+      if (errComplex > maxComplexErr) maxComplexErr = errComplex;
+      if (errMag > maxMagErr) maxMagErr = errMag;
+    }
+
+    const dcIdx = Math.floor(ft.f.length / 2);
+    const passed = maxComplexErr < 0.01;
+
+    results.push({
+      id: 'CT-07',
+      name: 'Fourier Transform of an Exponential Signal',
+      category: 'Fourier Transform',
+      inputParams: 'x(t) = e^(−2t)u(t), a = 2, T = 8.0 s, f ∈ [−10, 10] Hz',
+      theoretical: 'X(f) = 1/(2 + j2πf); |X(0)| = 0.5000 V·s',
+      measured: `|X(0)| = ${ft.magnitude[dcIdx].toFixed(4)} V·s, |X(1)| = ${ft.magnitude[dcIdx + 20].toFixed(4)} V·s (theory ${(1 / Math.hypot(2, 2 * Math.PI)).toFixed(4)})`,
+      errorDesc: `max|X_num − X_theo| = ${maxComplexErr.toFixed(5)} V·s, maxΔ|X| = ${maxMagErr.toFixed(5)} V·s`,
+      acceptanceCriteria: 'max |X_num(f) − 1/(2+j2πf)| < 0.01 V·s (truncation + quadrature)',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // CT-08: Fourier Transform of a Rectangular Pulse
+  {
+    const tau = 0.2;
+    const params: CTSignalParams = {
+      ...BASE_CT_PARAMS,
+      signalType: 'rect',
+      amplitude: 1.0,
+      pulseWidthSec: tau,
+      timeShiftSec: 0,
+      dcOffset: 0,
+      durationSec: 2.0,
+      maxFreqHz: 15.0,
+    };
+    const ft = computeContinuousFourierTransform(params, 1001, 601); // df = 0.05 Hz
+    let maxMagErr = 0;
+    for (let k = 0; k < ft.f.length; k++) {
+      const theoMag = Math.abs(tau * sinc(ft.f[k] * tau));
+      const err = Math.abs(ft.magnitude[k] - theoMag);
+      if (err > maxMagErr) maxMagErr = err;
+    }
+
+    const dcIdx = Math.floor(ft.f.length / 2);
+    const z5Pos = ft.f.findIndex((f) => Math.abs(f - 5.0) < 1e-6);
+    const z5Neg = ft.f.findIndex((f) => Math.abs(f + 5.0) < 1e-6);
+    const z10Pos = ft.f.findIndex((f) => Math.abs(f - 10.0) < 1e-6);
+    const z10Neg = ft.f.findIndex((f) => Math.abs(f + 10.0) < 1e-6);
+
+    const dcErr = Math.abs(ft.magnitude[dcIdx] - 0.2);
+    const zero5 = Math.max(ft.magnitude[z5Pos], ft.magnitude[z5Neg]);
+    const zero10 = Math.max(ft.magnitude[z10Pos], ft.magnitude[z10Neg]);
+    const passed = dcErr < 0.002 && maxMagErr < 0.003 && zero5 < 0.002 && zero10 < 0.002;
+
+    results.push({
+      id: 'CT-08',
+      name: 'Fourier Transform of a Rectangular Pulse',
+      category: 'Fourier Transform',
+      inputParams: 'A = 1 V, pulse width τ = 0.2 s centered at 0, T_win = 2.0 s',
+      theoretical: 'X(f) = 0.2 sinc(0.2f); |X(0)| = 0.2000 V·s, zeros at ±5 Hz, ±10 Hz',
+      measured: `|X(0)| = ${ft.magnitude[dcIdx].toFixed(4)} V·s, |X(±5)| = ${zero5.toFixed(5)} V·s, |X(±10)| = ${zero10.toFixed(5)} V·s`,
+      errorDesc: `max|Δ|X|| = ${maxMagErr.toFixed(5)} V·s, ΔDC = ${dcErr.toExponential(1)} V·s`,
+      acceptanceCriteria: 'max|Δ|X|| < 0.003 V·s, |X(±5)| < 0.002 V·s, |X(±10)| < 0.002 V·s',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // CT-09: Hilbert Transform of a Cosine Signal
+  {
+    const params: CTSignalParams = {
+      ...BASE_CT_PARAMS,
+      signalType: 'cosine',
+      amplitude: 1.0,
+      frequencyHz: 5.0,
+      phaseDeg: 0,
+      dcOffset: 0,
+      durationSec: 2.0,
+    };
+    const h = computeContinuousHilbert(params, 801);
+    let maxErr = 0;
+    let peakH = 0;
+    for (let i = 0; i < h.t.length; i++) {
+      const expected = Math.sin(2 * Math.PI * 5.0 * h.t[i]);
+      const e = Math.abs(h.hilbert[i] - expected);
+      if (e > maxErr) maxErr = e;
+      if (Math.abs(h.hilbert[i]) > peakH) peakH = Math.abs(h.hilbert[i]);
+    }
+    const phaseShift = h.measuredPhaseShiftDeg ?? NaN;
+    const phaseErr = Math.abs(phaseShift + 90.0);
+    const passed = maxErr < 0.01 && phaseErr < 0.5;
+
+    results.push({
+      id: 'CT-09',
+      name: 'Hilbert Transform of a Cosine Signal',
+      category: 'Hilbert Transform',
+      inputParams: 'x(t) = cos(2π·5t), T = 2.0 s, N = 801',
+      theoretical: 'H{x(t)} = sin(2π·5t); A = 1.000 V, f = 5.00 Hz, phase shift = −90.0°',
+      measured: `Peak |H{x}| = ${peakH.toFixed(4)} V, quadrature phase shift = ${phaseShift.toFixed(2)}°`,
+      errorDesc: `max|H_num − sin| = ${maxErr.toExponential(2)} V, Δφ = ${phaseErr.toFixed(3)}°`,
+      acceptanceCriteria: 'max|H_num − sin(2π·5t)| < 0.01 V, |Δφ + 90°| < 0.5°',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // CT-10: Analytic Signal Generation
+  {
+    const params: CTSignalParams = {
+      ...BASE_CT_PARAMS,
+      signalType: 'cosine',
+      amplitude: 1.0,
+      frequencyHz: 5.0,
+      phaseDeg: 0,
+      dcOffset: 0,
+      durationSec: 2.0,
+    };
+    const h = computeContinuousHilbert(params, 801);
+    let maxReErr = 0;
+    let maxImErr = 0;
+    let maxMagErr = 0;
+    for (let i = 0; i < h.t.length; i++) {
+      const cosExpected = Math.cos(2 * Math.PI * 5.0 * h.t[i]);
+      const sinExpected = Math.sin(2 * Math.PI * 5.0 * h.t[i]);
+      const mag = Math.hypot(h.analyticReal[i], h.analyticImag[i]);
+
+      const er = Math.abs(h.analyticReal[i] - cosExpected);
+      const ei = Math.abs(h.analyticImag[i] - sinExpected);
+      const em = Math.abs(mag - 1.0);
+      if (er > maxReErr) maxReErr = er;
+      if (ei > maxImErr) maxImErr = ei;
+      if (em > maxMagErr) maxMagErr = em;
+    }
+
+    const passed = maxReErr < 1e-12 && maxImErr < 0.01 && maxMagErr < 0.01;
+
+    results.push({
+      id: 'CT-10',
+      name: 'Analytic Signal Generation',
+      category: 'Analytic Signal',
+      inputParams: 'x(t) = cos(2π·5t), T = 2.0 s, N = 801',
+      theoretical: 'z(t) = cos(2π·5t) + j sin(2π·5t); |z(t)| = 1.000 V',
+      measured: `max|ΔRe{z}| = ${maxReErr.toExponential(1)} V, max|ΔIm{z}| = ${maxImErr.toExponential(2)} V, |z| = 1.000 ± ${maxMagErr.toExponential(1)} V`,
+      errorDesc: `max|Δ|z|| = ${maxMagErr.toExponential(2)} V`,
+      acceptanceCriteria: 'max|Re{z}−cos| < 1e-12 V, max|Im{z}−sin| < 0.01 V, max||z|−1| < 0.01 V',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // CT-11: Instantaneous Amplitude and Phase
+  {
+    const params: CTSignalParams = {
+      ...BASE_CT_PARAMS,
+      signalType: 'cosine',
+      amplitude: 2.0,
+      frequencyHz: 5.0,
+      phaseDeg: 0,
+      dcOffset: 0,
+      durationSec: 2.0,
+    };
+    const h = computeContinuousHilbert(params, 801);
+    const t0 = h.t[0];
+    const phase0Deg = h.instantaneousPhaseDeg[0];
+
+    let maxEnvErr = 0;
+    let maxPhaseRelErrDeg = 0;
+    let maxFreqErr = 0;
+    let meanInstFreq = 0;
+
+    for (let i = 0; i < h.t.length; i++) {
+      const envErr = Math.abs(h.instantaneousAmplitude[i] - 2.0);
+      if (envErr > maxEnvErr) maxEnvErr = envErr;
+
+      // Relative unwrapped phase from tStart: Δθ(t) = 2π·5·(t - t0) in degrees = 1800 * (t - t0)
+      const measRelPhase = h.instantaneousPhaseDeg[i] - phase0Deg;
+      const theoRelPhase = 360 * 5.0 * (h.t[i] - t0);
+      const pErr = Math.abs(measRelPhase - theoRelPhase);
+      if (pErr > maxPhaseRelErrDeg) maxPhaseRelErrDeg = pErr;
+
+      const fErr = Math.abs(h.instantaneousFreqHz[i] - 5.0);
+      if (fErr > maxFreqErr) maxFreqErr = fErr;
+      meanInstFreq += h.instantaneousFreqHz[i];
+    }
+    meanInstFreq /= h.t.length;
+
+    const passed = maxEnvErr < 0.01 && maxPhaseRelErrDeg < 0.5 && maxFreqErr < 0.05;
+
+    results.push({
+      id: 'CT-11',
+      name: 'Instantaneous Amplitude and Phase',
+      category: 'Analytic Signal',
+      inputParams: 'x(t) = 2cos(2π·5t), T = 2.0 s, N = 801',
+      theoretical: 'Envelope |z(t)| = 2.000 V; unwrapped phase 2π·5t (1800°/s, fi = 5.00 Hz)',
+      measured: `|z| = 2.000 ± ${maxEnvErr.toExponential(1)} V, mean fi = ${meanInstFreq.toFixed(4)} Hz, Δθ_end = ${(h.instantaneousPhaseDeg[h.t.length - 1] - phase0Deg).toFixed(2)}°`,
+      errorDesc: `max|Δ|z|| = ${maxEnvErr.toExponential(2)} V, max|Δθ_rel| = ${maxPhaseRelErrDeg.toFixed(3)}°, max|Δfi| = ${maxFreqErr.toFixed(4)} Hz`,
+      acceptanceCriteria: 'max||z|−2.0| < 0.01 V, max|Δθ_rel| < 0.5°, max|fi−5.0| < 0.05 Hz',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // CT-12: Hilbert Transform of a Composite Signal
+  {
+    const params: CTSignalParams = {
+      ...BASE_CT_PARAMS,
+      signalType: 'composite',
+      dcOffset: 0,
+      durationSec: 2.0,
+      comp1: {
+        enabled: true,
+        type: 'cosine',
+        amplitude: 1.0,
+        frequencyHz: 5.0,
+        phaseDeg: 0,
+        timeShiftSec: 0,
+        expRate: -2,
+      },
+      comp2: {
+        enabled: true,
+        type: 'cosine',
+        amplitude: 0.5,
+        frequencyHz: 10.0,
+        phaseDeg: 0,
+        timeShiftSec: 0,
+        expRate: -2,
+      },
+      comp3: {
+        enabled: false,
+        type: 'cosine',
+        amplitude: 0,
+        frequencyHz: 1.0,
+        phaseDeg: 0,
+        timeShiftSec: 0,
+        expRate: -2,
+      },
+    };
+    const h = computeContinuousHilbert(params, 801);
+    let maxErr = 0;
+    let rmsErrSum = 0;
+    for (let i = 0; i < h.t.length; i++) {
+      const ti = h.t[i];
+      const expected = Math.sin(2 * Math.PI * 5 * ti) + 0.5 * Math.sin(2 * Math.PI * 10 * ti);
+      const e = Math.abs(h.hilbert[i] - expected);
+      if (e > maxErr) maxErr = e;
+      rmsErrSum += e * e;
+    }
+    const rmsErr = Math.sqrt(rmsErrSum / h.t.length);
+    const passed = maxErr < 0.015;
+
+    results.push({
+      id: 'CT-12',
+      name: 'Hilbert Transform of a Composite Signal',
+      category: 'Hilbert Transform',
+      inputParams: 'x(t) = cos(2π·5t) + 0.5cos(2π·10t), T = 2.0 s, N = 801',
+      theoretical: 'H{x(t)} = sin(2π·5t) + 0.5sin(2π·10t)',
+      measured: `RMSE = ${rmsErr.toExponential(2)} V, max |H_num − H_theo| = ${maxErr.toExponential(2)} V`,
+      errorDesc: `max|ΔH| = ${maxErr.toExponential(2)} V`,
+      acceptanceCriteria: 'max|H_num − (sin(2π·5t) + 0.5sin(2π·10t))| < 0.015 V',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  return results;
+}

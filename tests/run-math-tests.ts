@@ -4,11 +4,17 @@ const results = runMathVerificationSuite();
 let failures = 0;
 
 for (const item of results) {
-  const badge = item.passed ? 'PASS' : 'FAIL';
-  console.log(`[${badge}] ${item.category} — ${item.name}`);
+  const badge = item.status ?? (item.passed ? 'PASS' : 'FAIL');
+  console.log(`[${badge}] ${item.id} | ${item.category} — ${item.name}`);
+  if (item.inputParams) {
+    console.log(`       Input:       ${item.inputParams}`);
+  }
   console.log(`       Theoretical: ${item.theoretical}`);
   console.log(`       Measured:    ${item.measured}`);
   console.log(`       Error:       ${item.errorDesc}`);
+  if (item.acceptanceCriteria) {
+    console.log(`       Acceptance:  ${item.acceptanceCriteria}`);
+  }
   if (!item.passed) failures++;
 }
 

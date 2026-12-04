@@ -1,138 +1,14 @@
 import { simulateAM } from './am';
 import { processAudioTransmission } from './audioTx';
 import { applyAWGNChannel } from './channel';
-import { computeFFT, computeIFFT, computeSpectrum, findDominantPeak } from './fft';
+import { runContinuousTimeTestSuite } from './continuousTimeTests';
+import { computeSpectrum } from './fft';
 import { computeHilbertTransform } from './hilbert';
-import { computeAliasFrequency, generateSignal } from './signals';
 import { transmitAndReconstructVideoFrames, type ExtractedFrame } from './videoTx';
 import type { VerificationResult } from './types';
 
 export function runMathVerificationSuite(): VerificationResult[] {
-  const results: VerificationResult[] = [];
-
-  // 1. Sinusoidal signal generation & RMS / Power
-  {
-    const { signal, spectrum } = generateSignal({
-      waveform: 'sinusoid',
-      amplitude: 4.0,
-      frequency: 50,
-      phaseDeg: 30,
-      dcOffset: 1.5,
-      samplingRate: 2000,
-      duration: 0.2,
-      dutyCycle: 0.25,
-      windowType: 'hann',
-    });
-    const peak = findDominantPeak(spectrum, 0, Infinity, true);
-    const ampErr = Math.abs(peak.amplitudeV - 4.0);
-    const freqErr = Math.abs(peak.frequencyHz - 50);
-    const dcErr = Math.abs(spectrum.ampSingle[0] - 1.5);
-    const rmsErr = Math.abs(signal.metrics.measuredRmsV - signal.metrics.theoreticalRmsV);
-
-    results.push({
-      id: 'sig-sinusoid',
-      name: 'Sinusoidal Signal & FFT Normalization',
-      category: 'Signal Generator',
-      theoretical: 'f = 50.00 Hz, A = 4.000 V, DC = 1.500 V',
-      measured: `f = ${peak.frequencyHz.toFixed(2)} Hz, A = ${peak.amplitudeV.toFixed(3)} V, DC = ${spectrum.ampSingle[0].toFixed(3)} V`,
-      errorDesc: `Δf=${freqErr.toFixed(3)} Hz, ΔA=${ampErr.toFixed(4)} V, ΔRMS=${rmsErr.toFixed(4)} V`,
-      passed: ampErr < 0.02 && freqErr < 0.15 && dcErr < 0.02 && rmsErr < 0.01,
-    });
-  }
-
-  // 2. Square wave Fourier harmonics (4A/pi for fundamental)
-  {
-    const A = 2.0;
-    const { spectrum } = generateSignal({
-      waveform: 'square',
-      amplitude: A,
-      frequency: 25,
-      phaseDeg: 0,
-      dcOffset: 0,
-      samplingRate: 2048,
-      duration: 0.5,
-      dutyCycle: 0.5,
-      windowType: 'hann',
-    });
-    const expectedFund = (4 * A) / Math.PI;
-    const expected3rd = expectedFund / 3;
-    const p1 = findDominantPeak(spectrum, 20, 30, true);
-    const p3 = findDominantPeak(spectrum, 70, 80, true);
-    const err1 = Math.abs(p1.amplitudeV - expectedFund);
-    const err3 = Math.abs(p3.amplitudeV - expected3rd);
-
-    results.push({
-      id: 'sig-square-harmonics',
-      name: 'Square Wave Harmonic Amplitudes',
-      category: 'FFT & Spectrum',
-      theoretical: `1st=${expectedFund.toFixed(3)} V, 3rd=${expected3rd.toFixed(3)} V`,
-      measured: `1st=${p1.amplitudeV.toFixed(3)} V, 3rd=${p3.amplitudeV.toFixed(3)} V`,
-      errorDesc: `Δ1st=${err1.toFixed(4)} V, Δ3rd=${err3.toFixed(4)} V`,
-      passed: err1 < 0.03 && err3 < 0.03,
-    });
-  }
-
-  // 3. FFT -> IFFT Exact Round-Trip Reconstruction
-  {
-    const { signal } = generateSignal({
-      waveform: 'triangle',
-      amplitude: 3.0,
-      frequency: 40,
-      phaseDeg: 45,
-      dcOffset: -0.5,
-      samplingRate: 1024,
-      duration: 0.25,
-      dutyCycle: 0.5,
-      windowType: 'rectangular',
-    });
-    const { re, im } = computeFFT(signal.x, 'rectangular', 0);
-    const reconstructed = computeIFFT(re, im, signal.x.length);
-    let maxErr = 0;
-    for (let i = 0; i < signal.x.length; i++) {
-      const e = Math.abs(reconstructed[i] - signal.x[i]);
-      if (e > maxErr) maxErr = e;
-    }
-
-    results.push({
-      id: 'fft-ifft-roundtrip',
-      name: 'FFT / Inverse FFT Reconstruction',
-      category: 'FFT & Spectrum',
-      theoretical: 'Max |x_rec[n] - x[n]| < 1e-10 V',
-      measured: `Max Error = ${maxErr.toExponential(2)} V`,
-      errorDesc: `${signal.x.length} samples round-trip`,
-      passed: maxErr < 1e-10,
-    });
-  }
-
-  // 4. Nyquist & Aliasing Prediction
-  {
-    const f = 85;
-    const fs = 100;
-    const expectedAlias = computeAliasFrequency(f, fs);
-    const { signal, spectrum } = generateSignal({
-      waveform: 'sinusoid',
-      amplitude: 1.0,
-      frequency: f,
-      phaseDeg: 0,
-      dcOffset: 0,
-      samplingRate: fs,
-      duration: 1.0,
-      dutyCycle: 0.5,
-      windowType: 'hann',
-    });
-    const peak = findDominantPeak(spectrum, 0, Infinity, true);
-    const err = Math.abs(peak.frequencyHz - expectedAlias);
-
-    results.push({
-      id: 'nyquist-aliasing',
-      name: 'Nyquist Violation & Alias Frequency',
-      category: 'Sampling Theory',
-      theoretical: `fs=100 Hz < 2×85 Hz → f_alias=${expectedAlias.toFixed(2)} Hz`,
-      measured: `Nyquist=${signal.metrics.isNyquistSatisfied}, FFT peak=${peak.frequencyHz.toFixed(2)} Hz`,
-      errorDesc: `Δf_alias=${err.toFixed(3)} Hz`,
-      passed: !signal.metrics.isNyquistSatisfied && err < 0.2,
-    });
-  }
+  const results: VerificationResult[] = [...runContinuousTimeTestSuite()];
 
   // 5. AM Sideband Amplitudes, Power, and Bandwidth (50% Modulation)
   {

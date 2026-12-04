@@ -22,12 +22,12 @@ interface DashboardViewProps {
 const ROADMAP_STAGES = [
   {
     stage: 'Stage 1',
-    title: 'Signal Generation & FFT Spectrum',
+    title: 'Continuous-Time Signals & Transforms',
     status: 'Active & Verified',
     implemented: true,
     route: 'signals' as ActiveRoute,
     summary:
-      'Sinusoidal, triangle, square, and pulse generators; Radix-2 Cooley-Tukey FFT & IFFT; Nyquist validation and alias frequency visualization.',
+      'Sinusoidal, exponential, step, impulse, ramp, square, triangle, sawtooth, and composite signals; Continuous-Time Fourier Transform X(f) and Hilbert Transform H{x(t)}.',
   },
   {
     stage: 'Stage 2',
@@ -99,9 +99,10 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
               CommLab Studio: Interactive Waveform, Spectrum &amp; Media Transmission Lab
             </h1>
             <p className="max-w-2xl text-sm leading-relaxed text-slate-600">
-              Generate real sampled signals, inspect normalized Radix-2 FFT spectra, simulate
-              conventional AM modulation and detectors, and transmit real uploaded audio and video
-              streams through AM, DSB-SC, SSB, and FM AWGN channels directly in the browser.
+              Generate continuous-time signals and analyze their Fourier and Hilbert transforms,
+              simulate conventional AM modulation and detectors, and transmit real uploaded audio
+              and video streams through AM, DSB-SC, SSB, and FM AWGN channels directly in the
+              browser.
             </p>
           </div>
 
@@ -112,7 +113,7 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
               className="flex items-center gap-2 rounded-md bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0"
             >
               <Activity className="h-4 w-4" />
-              Signal &amp; FFT
+              Signals &amp; Transforms
               <ArrowRight className="h-3.5 w-3.5" />
             </button>
             <button
@@ -152,8 +153,8 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
               4 Active Modules
             </div>
             <p className="text-xs text-slate-600">
-              Signals &amp; FFT, Conventional AM, Audio Transmission (AM/DSB-SC/SSB/FM), and Video
-              Frame Transmission.
+              Signals &amp; Transforms, Conventional AM, Audio Transmission (AM/DSB-SC/SSB/FM), and
+              Video Frame Transmission.
             </p>
           </div>
 
@@ -185,8 +186,8 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
             Simulator Curriculum &amp; Module Status
           </h2>
           <p className="text-xs text-slate-500">
-            Signal Generator, AM Lab, Audio Transmission, and Video Transmission are active and
-            verified. Standalone Stage 3–6 labs remain scheduled.
+            Signals &amp; Transforms, AM Lab, Audio Transmission, and Video Transmission are active
+            and verified. Standalone Stage 3–6 labs remain scheduled.
           </p>
         </div>
 

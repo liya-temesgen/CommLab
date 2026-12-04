@@ -8,7 +8,7 @@ import { VideoTransmissionLab } from './labs/VideoTransmissionLab';
 
 const NAV_ITEMS: { id: ActiveRoute; label: string }[] = [
   { id: 'dashboard', label: 'Dashboard' },
-  { id: 'signals', label: 'Signal & FFT' },
+  { id: 'signals', label: 'Signals & Transforms' },
   { id: 'am', label: 'AM Modulation' },
   { id: 'audio', label: 'Audio Transmission' },
   { id: 'video', label: 'Video Transmission' },

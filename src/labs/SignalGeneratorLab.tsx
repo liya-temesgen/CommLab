@@ -1,654 +1,1556 @@
-import { useMemo, useState } from 'react';
-import { RotateCcw } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  Activity,
+  BookOpen,
+  CheckCircle2,
+  ClipboardCheck,
+  Clock,
+  Columns2,
+  FlaskConical,
+  HelpCircle,
+  Play,
+  RotateCcw,
+  Sparkles,
+  Waves,
+  XCircle,
+} from 'lucide-react';
 import type { Data, Layout } from 'plotly.js';
 import { ControlSlider } from '../components/ControlSlider';
-import { LabEducationalPanel } from '../components/LabEducationalPanel';
 import { PlotlyChart } from '../components/PlotlyChart';
-import { generateSignal } from '../dsp/signals';
-import type { SignalParams, WaveformType, WindowType } from '../dsp/types';
+import {
+  computeContinuousFourierTransform,
+  computeContinuousHilbert,
+  generateCTSignal,
+  type CTComponentType,
+  type CTCompositeComponent,
+  type CTSignalParams,
+  type CTSignalType,
+} from '../dsp/continuousTime';
+import {
+  createNotTestedCTReport,
+  runContinuousTimeTestSuite,
+  type CTTestReportRow,
+} from '../dsp/continuousTimeTests';
 
-export const DEFAULT_SIGNAL_PARAMS: SignalParams = {
-  waveform: 'sinusoid',
+export const DEFAULT_CT_PARAMS: CTSignalParams = {
+  signalType: 'cosine',
   amplitude: 2.0,
-  frequency: 50,
+  frequencyHz: 4.0,
   phaseDeg: 0,
+  timeShiftSec: 0,
   dcOffset: 0,
-  samplingRate: 1000,
-  duration: 0.1,
-  dutyCycle: 0.25,
-  windowType: 'hann',
+  expRate: -2.0,
+  causalExponential: true,
+  durationSec: 2.0,
+  impulseWidthSec: 0.02,
+  pulseWidthSec: 0.2,
+  comp1: {
+    enabled: true,
+    type: 'cosine',
+    amplitude: 2.0,
+    frequencyHz: 3.0,
+    phaseDeg: 0,
+    timeShiftSec: 0,
+    expRate: -2.0,
+  },
+  comp2: {
+    enabled: true,
+    type: 'sine',
+    amplitude: 1.2,
+    frequencyHz: 7.0,
+    phaseDeg: 0,
+    timeShiftSec: 0,
+    expRate: -2.0,
+  },
+  comp3: {
+    enabled: false,
+    type: 'cosine',
+    amplitude: 0.8,
+    frequencyHz: 11.0,
+    phaseDeg: 0,
+    timeShiftSec: 0,
+    expRate: -2.0,
+  },
+  maxFreqHz: 15,
 };
 
-const WAVEFORM_OPTIONS: { id: WaveformType; label: string }[] = [
-  { id: 'sinusoid', label: 'Sinusoidal' },
-  { id: 'triangle', label: 'Triangular' },
+const SIGNAL_OPTIONS: { id: CTSignalType; label: string }[] = [
+  { id: 'sine', label: 'Sinusoidal' },
+  { id: 'cosine', label: 'Cosine' },
+  { id: 'exponential', label: 'Exponential' },
+  { id: 'step', label: 'Unit Step' },
+  { id: 'impulse', label: 'Unit Impulse' },
+  { id: 'rect', label: 'Rectangular Pulse' },
+  { id: 'ramp', label: 'Ramp' },
   { id: 'square', label: 'Square Wave' },
-  { id: 'pulse', label: 'Pulse Train' },
+  { id: 'triangle', label: 'Triangular Wave' },
+  { id: 'sawtooth', label: 'Sawtooth Wave' },
+  { id: 'composite', label: 'Composite Signal' },
 ];
 
+const COMPONENT_TYPE_OPTIONS: { id: CTComponentType; label: string }[] = [
+  { id: 'cosine', label: 'Cosine' },
+  { id: 'sine', label: 'Sine' },
+  { id: 'square', label: 'Square' },
+  { id: 'triangle', label: 'Triangle' },
+  { id: 'sawtooth', label: 'Sawtooth' },
+  { id: 'exponential', label: 'Exponential' },
+  { id: 'step', label: 'Unit Step' },
+];
+
+interface GuidedExperiment {
+  id: string;
+  title: string;
+  objective: string;
+  instructions: string;
+  expectedObservation: string;
+  explanation: string;
+  apply: () => void;
+}
+
 export function SignalGeneratorLab() {
-  const [params, setParams] = useState<SignalParams>(DEFAULT_SIGNAL_PARAMS);
-  const [spectrumMode, setSpectrumMode] = useState<'single' | 'double'>('single');
-  const [magnitudeScale, setMagnitudeScale] = useState<'linear' | 'db'>('linear');
-  const [showContinuousRef, setShowContinuousRef] = useState(true);
-  const [showAliasOverlay, setShowAliasOverlay] = useState(true);
+  const [params, setParams] = useState<CTSignalParams>(DEFAULT_CT_PARAMS);
+  const [activeView, setActiveView] = useState<'time' | 'fourier' | 'hilbert'>('time');
+  const [comparisonMode, setComparisonMode] = useState(true);
+  const [fourierSubTab, setFourierSubTab] = useState<'mag-phase' | 'real-imag'>('mag-phase');
+  const [hilbertSubTab, setHilbertSubTab] = useState<'pair-analytic' | 'instantaneous'>(
+    'pair-analytic'
+  );
+  const [eduTab, setEduTab] = useState<'experiments' | 'tests' | 'theory' | 'guide'>(
+    'experiments'
+  );
+  const [generationNonce, setGenerationNonce] = useState(0);
+  const [testReport, setTestReport] = useState<CTTestReportRow[]>(() => createNotTestedCTReport());
 
-  const { signal, spectrum } = useMemo(() => generateSignal(params), [params]);
-  const { metrics } = signal;
+  const executeTestSuite = () => {
+    setTestReport(runContinuousTimeTestSuite());
+  };
 
-  const updateParam = <K extends keyof SignalParams>(key: K, value: SignalParams[K]) => {
+  useEffect(() => {
+    setTestReport(runContinuousTimeTestSuite());
+  }, []);
+
+  const testSummary = useMemo(() => {
+    const passed = testReport.filter((r) => r.status === 'PASS').length;
+    const failed = testReport.filter((r) => r.status === 'FAIL').length;
+    const notTested = testReport.filter((r) => r.status === 'NOT TESTED').length;
+    return { passed, failed, notTested, total: testReport.length };
+  }, [testReport]);
+
+  const signalData = useMemo(() => {
+    void generationNonce;
+    return generateCTSignal(params, 1001);
+  }, [params, generationNonce]);
+
+  const fourierData = useMemo(() => {
+    void generationNonce;
+    return computeContinuousFourierTransform(params, 1001, 401);
+  }, [params, generationNonce]);
+
+  const hilbertData = useMemo(() => {
+    void generationNonce;
+    return computeContinuousHilbert(params, 801);
+  }, [params, generationNonce]);
+
+  const updateParam = <K extends keyof CTSignalParams>(key: K, value: CTSignalParams[K]) => {
     setParams((prev) => ({ ...prev, [key]: value }));
   };
 
-  // Construct reconstructed alias sinusoid when Nyquist is violated (for sinusoid)
-  const timeTraces = useMemo<Data[]>(() => {
-    const traces: Data[] = [];
-    const tMs = Array.from(signal.t, (v) => v * 1000);
-    const tContMs = Array.from(signal.tContinuous, (v) => v * 1000);
+  const updateComponent = (
+    compKey: 'comp1' | 'comp2' | 'comp3',
+    patch: Partial<CTCompositeComponent>
+  ) => {
+    setParams((prev) => ({
+      ...prev,
+      [compKey]: { ...prev[compKey], ...patch },
+    }));
+  };
 
-    if (showContinuousRef) {
-      traces.push({
-        x: tContMs,
-        y: Array.from(signal.xContinuous),
+  const hasFrequency =
+    params.signalType === 'sine' ||
+    params.signalType === 'cosine' ||
+    params.signalType === 'square' ||
+    params.signalType === 'triangle' ||
+    params.signalType === 'sawtooth';
+
+  // Time-domain Plot
+  const timeTraces = useMemo<Data[]>(
+    () => [
+      {
+        x: signalData.t,
+        y: signalData.x,
         type: 'scatter',
         mode: 'lines',
-        name: 'Continuous Reference x(t)',
-        line: { color: '#94a3b8', width: 1.5, dash: 'dot' },
-        hovertemplate: 't = %{x:.2f} ms<br>x(t) = %{y:.3f} V<extra></extra>',
-      });
-    }
-
-    if (!metrics.isNyquistSatisfied && showAliasOverlay && params.waveform === 'sinusoid') {
-      const fAlias = metrics.aliasFrequencyHz;
-      const phiRad = (params.phaseDeg * Math.PI) / 180;
-      const k = Math.round(params.frequency / params.samplingRate);
-      // Determine effective sign of folded phase
-      const sign = params.frequency - k * params.samplingRate >= 0 ? 1 : -1;
-      const yAlias = Array.from(signal.tContinuous, (tc) =>
-        params.amplitude * Math.cos(2 * Math.PI * fAlias * tc + sign * phiRad) + params.dcOffset
-      );
-      traces.push({
-        x: tContMs,
-        y: yAlias,
-        type: 'scatter',
-        mode: 'lines',
-        name: `Reconstructed Alias (${fAlias.toFixed(1)} Hz)`,
-        line: { color: '#dc2626', width: 2, dash: 'dash' },
-        hovertemplate: 't = %{x:.2f} ms<br>Alias = %{y:.3f} V<extra></extra>',
-      });
-    }
-
-    traces.push({
-      x: tMs,
-      y: Array.from(signal.x),
-      type: 'scatter',
-      mode: signal.t.length <= 220 ? 'lines+markers' : 'lines',
-      name: `Sampled x[n] (fs = ${params.samplingRate} Hz)`,
-      line: { color: '#2563eb', width: 2 },
-      marker: { color: '#1d4ed8', size: 5 },
-      hovertemplate: 't = %{x:.3f} ms<br>x[n] = %{y:.4f} V<extra></extra>',
-    });
-
-    return traces;
-  }, [signal, params, metrics, showContinuousRef, showAliasOverlay]);
+        name: 'x(t)',
+        line: { color: '#2563eb', width: 2.2 },
+        hovertemplate: 't = %{x:.3f} s<br>x(t) = %{y:.3f} V<extra></extra>',
+      },
+    ],
+    [signalData]
+  );
 
   const timeLayout = useMemo<Partial<Layout>>(
     () => ({
       title: {
-        text: `Time-Domain Waveform — ${WAVEFORM_OPTIONS.find((w) => w.id === params.waveform)?.label}`,
+        text: `Continuous-Time Signal — ${
+          SIGNAL_OPTIONS.find((s) => s.id === params.signalType)?.label
+        }`,
       },
-      xaxis: { title: { text: 'Time t (ms)' } },
+      xaxis: { title: { text: 'Time t (s)' } },
       yaxis: { title: { text: 'Amplitude x(t) (V)' } },
     }),
-    [params.waveform]
+    [params.signalType]
   );
 
-  const spectrumTraces = useMemo<Data[]>(() => {
-    if (spectrumMode === 'single') {
-      const xVals = Array.from(spectrum.freqsSingle);
-      const yVals =
-        magnitudeScale === 'linear'
-          ? Array.from(spectrum.ampSingle)
-          : Array.from(spectrum.dbSingle);
-      return [
-        {
-          x: xVals,
-          y: yVals,
-          type: 'scatter',
-          mode: 'lines',
-          name: magnitudeScale === 'linear' ? '|X(f)| Single-Sided (V)' : '|X(f)| (dBV)',
-          line: { color: '#0891b2', width: 2 },
-          fill: magnitudeScale === 'linear' ? 'tozeroy' : undefined,
-          fillcolor: 'rgba(8, 145, 178, 0.12)',
-          hovertemplate:
-            magnitudeScale === 'linear'
-              ? 'f = %{x:.2f} Hz<br>|X(f)| = %{y:.4f} V<extra></extra>'
-              : 'f = %{x:.2f} Hz<br>Mag = %{y:.2f} dBV<extra></extra>',
-        },
-      ];
-    } else {
-      const xVals = Array.from(spectrum.freqsDouble);
-      const yVals =
-        magnitudeScale === 'linear'
-          ? Array.from(spectrum.ampDouble)
-          : Array.from(spectrum.ampDouble, (a) => 20 * Math.log10(Math.max(a, 1e-12)));
-      return [
-        {
-          x: xVals,
-          y: yVals,
-          type: 'scatter',
-          mode: 'lines',
-          name: magnitudeScale === 'linear' ? '|X(f)| Double-Sided (V)' : '|X(f)| (dBV)',
-          line: { color: '#2563eb', width: 2 },
-          fill: magnitudeScale === 'linear' ? 'tozeroy' : undefined,
-          fillcolor: 'rgba(37, 99, 235, 0.10)',
-          hovertemplate:
-            magnitudeScale === 'linear'
-              ? 'f = %{x:.2f} Hz<br>|X(f)| = %{y:.4f} V<extra></extra>'
-              : 'f = %{x:.2f} Hz<br>Mag = %{y:.2f} dBV<extra></extra>',
-        },
-      ];
-    }
-  }, [spectrum, spectrumMode, magnitudeScale]);
-
-  const spectrumLayout = useMemo<Partial<Layout>>(() => {
-    const nyquistLimit = params.samplingRate / 2;
-    const isSingle = spectrumMode === 'single';
-    return {
-      title: {
-        text: `FFT Frequency Spectrum (${spectrum.fftSize}-pt Radix-2, ${
-          params.windowType === 'hann' ? 'Hann Window' : 'Rectangular Window'
-        })`,
+  // Fourier Magnitude & Phase Plots
+  const fourierMagTraces = useMemo<Data[]>(
+    () => [
+      {
+        x: fourierData.f,
+        y: fourierData.magnitude,
+        type: 'scatter',
+        mode: 'lines',
+        name: '|X(f)|',
+        line: { color: '#0891b2', width: 2.2 },
+        fill: 'tozeroy',
+        fillcolor: 'rgba(8, 145, 178, 0.12)',
+        hovertemplate: 'f = %{x:.2f} Hz<br>|X(f)| = %{y:.4f} V·s<extra></extra>',
       },
+    ],
+    [fourierData]
+  );
+
+  const fourierMagLayout = useMemo<Partial<Layout>>(
+    () => ({
+      title: { text: 'Fourier Transform Magnitude Spectrum |X(f)| (Positive & Negative f)' },
       xaxis: {
         title: { text: 'Frequency f (Hz)' },
-        range: isSingle ? [0, nyquistLimit] : [-nyquistLimit, nyquistLimit],
+        range: [-params.maxFreqHz, params.maxFreqHz],
       },
-      yaxis: {
-        title: { text: magnitudeScale === 'linear' ? 'Amplitude |X(f)| (V)' : 'Magnitude (dBV)' },
-        range: magnitudeScale === 'db' ? [-90, 20] : undefined,
+      yaxis: { title: { text: 'Magnitude |X(f)| (V·s)' } },
+    }),
+    [params.maxFreqHz]
+  );
+
+  const fourierPhaseTraces = useMemo<Data[]>(
+    () => [
+      {
+        x: fourierData.f,
+        y: fourierData.phaseDeg,
+        type: 'scatter',
+        mode: 'lines',
+        name: '∠X(f)',
+        line: { color: '#d97706', width: 2 },
+        hovertemplate: 'f = %{x:.2f} Hz<br>∠X(f) = %{y:.1f}°<extra></extra>',
       },
-      annotations: isSingle
-        ? [
-            {
-              x: metrics.measuredPeakFreqHz,
-              y:
-                magnitudeScale === 'linear'
-                  ? metrics.measuredPeakAmpV
-                  : 20 * Math.log10(Math.max(metrics.measuredPeakAmpV, 1e-12)),
-              text: `Peak: ${metrics.measuredPeakFreqHz.toFixed(2)} Hz (${metrics.measuredPeakAmpV.toFixed(3)} V)`,
-              showarrow: true,
-              arrowhead: 2,
-              ax: 36,
-              ay: -28,
-              font: { family: 'IBM Plex Mono, monospace', size: 11, color: '#0f172a' },
-              bgcolor: '#ffffff',
-              bordercolor: '#cbd5e1',
-              borderpad: 4,
-            },
-          ]
-        : [],
-    };
-  }, [params.samplingRate, params.windowType, spectrum.fftSize, spectrumMode, magnitudeScale, metrics]);
+    ],
+    [fourierData]
+  );
+
+  const fourierPhaseLayout = useMemo<Partial<Layout>>(
+    () => ({
+      title: { text: 'Fourier Transform Phase Spectrum ∠X(f)' },
+      xaxis: {
+        title: { text: 'Frequency f (Hz)' },
+        range: [-params.maxFreqHz, params.maxFreqHz],
+      },
+      yaxis: { title: { text: 'Phase (degrees)' }, range: [-190, 190] },
+    }),
+    [params.maxFreqHz]
+  );
+
+  // Fourier Real & Imaginary Plots
+  const fourierRealImagTraces = useMemo<Data[]>(
+    () => [
+      {
+        x: fourierData.f,
+        y: fourierData.real,
+        type: 'scatter',
+        mode: 'lines',
+        name: 'Re{X(f)}',
+        line: { color: '#2563eb', width: 2.1 },
+        hovertemplate: 'f = %{x:.2f} Hz<br>Re = %{y:.4f} V·s<extra></extra>',
+      },
+      {
+        x: fourierData.f,
+        y: fourierData.imag,
+        type: 'scatter',
+        mode: 'lines',
+        name: 'Im{X(f)}',
+        line: { color: '#dc2626', width: 2.1, dash: 'dash' },
+        hovertemplate: 'f = %{x:.2f} Hz<br>Im = %{y:.4f} V·s<extra></extra>',
+      },
+    ],
+    [fourierData]
+  );
+
+  const fourierRealImagLayout = useMemo<Partial<Layout>>(
+    () => ({
+      title: { text: 'Fourier Transform Real & Imaginary Components' },
+      xaxis: {
+        title: { text: 'Frequency f (Hz)' },
+        range: [-params.maxFreqHz, params.maxFreqHz],
+      },
+      yaxis: { title: { text: 'Amplitude Density (V·s)' } },
+    }),
+    [params.maxFreqHz]
+  );
+
+  // Hilbert Transform Plot: x(t) and x_hat(t) on same time axis
+  const hilbertPairTraces = useMemo<Data[]>(
+    () => [
+      {
+        x: hilbertData.t,
+        y: hilbertData.x,
+        type: 'scatter',
+        mode: 'lines',
+        name: 'Original x(t)',
+        line: { color: '#2563eb', width: 2.2 },
+        hovertemplate: 't = %{x:.3f} s<br>x(t) = %{y:.3f} V<extra></extra>',
+      },
+      {
+        x: hilbertData.t,
+        y: hilbertData.hilbert,
+        type: 'scatter',
+        mode: 'lines',
+        name: 'Hilbert Transform x̂(t) = H{x(t)}',
+        line: { color: '#059669', width: 2.2, dash: 'dash' },
+        hovertemplate: 't = %{x:.3f} s<br>x̂(t) = %{y:.3f} V<extra></extra>',
+      },
+    ],
+    [hilbertData]
+  );
+
+  const hilbertPairLayout = useMemo<Partial<Layout>>(
+    () => ({
+      title: { text: 'Original Signal x(t) and Hilbert Transform x̂(t) on Same Time Axis' },
+      xaxis: { title: { text: 'Time t (s)' } },
+      yaxis: { title: { text: 'Amplitude (V)' } },
+    }),
+    []
+  );
+
+  // Analytic Signal Real & Imaginary + Envelope
+  const analyticTraces = useMemo<Data[]>(
+    () => [
+      {
+        x: hilbertData.t,
+        y: hilbertData.analyticReal,
+        type: 'scatter',
+        mode: 'lines',
+        name: 'Re{z(t)} = x(t)',
+        line: { color: '#2563eb', width: 1.8 },
+      },
+      {
+        x: hilbertData.t,
+        y: hilbertData.analyticImag,
+        type: 'scatter',
+        mode: 'lines',
+        name: 'Im{z(t)} = H{x(t)}',
+        line: { color: '#059669', width: 1.8, dash: 'dot' },
+      },
+      {
+        x: hilbertData.t,
+        y: hilbertData.instantaneousAmplitude,
+        type: 'scatter',
+        mode: 'lines',
+        name: 'Envelope |z(t)|',
+        line: { color: '#dc2626', width: 2.3 },
+      },
+    ],
+    [hilbertData]
+  );
+
+  const analyticLayout = useMemo<Partial<Layout>>(
+    () => ({
+      title: { text: 'Analytic Signal z(t) = x(t) + jH{x(t)} & Instantaneous Envelope |z(t)|' },
+      xaxis: { title: { text: 'Time t (s)' } },
+      yaxis: { title: { text: 'Amplitude (V)' } },
+    }),
+    []
+  );
+
+  // Instantaneous Phase & Frequency
+  const instPhaseTraces = useMemo<Data[]>(
+    () => [
+      {
+        x: hilbertData.t,
+        y: hilbertData.instantaneousPhaseDeg,
+        type: 'scatter',
+        mode: 'lines',
+        name: 'θ(t) = arg(z(t))',
+        line: { color: '#d97706', width: 2.1 },
+      },
+    ],
+    [hilbertData]
+  );
+
+  const instPhaseLayout = useMemo<Partial<Layout>>(
+    () => ({
+      title: { text: 'Instantaneous Phase θ(t) (Unwrapped)' },
+      xaxis: { title: { text: 'Time t (s)' } },
+      yaxis: { title: { text: 'Phase θ(t) (deg)' } },
+    }),
+    []
+  );
+
+  const instFreqTraces = useMemo<Data[]>(
+    () => [
+      {
+        x: hilbertData.t,
+        y: hilbertData.instantaneousFreqHz,
+        type: 'scatter',
+        mode: 'lines',
+        name: 'f_i(t) = (1/2π) dθ/dt',
+        line: { color: '#0891b2', width: 2.1 },
+      },
+    ],
+    [hilbertData]
+  );
+
+  const instFreqLayout = useMemo<Partial<Layout>>(
+    () => ({
+      title: { text: 'Instantaneous Frequency f_i(t)' },
+      xaxis: { title: { text: 'Time t (s)' } },
+      yaxis: { title: { text: 'Frequency (Hz)' } },
+    }),
+    []
+  );
+
+  const guidedExperiments: GuidedExperiment[] = [
+    {
+      id: 'exp-freq-shift',
+      title: '1. Sinusoidal Frequency & Its Fourier Transform',
+      objective:
+        'Observe how changing the frequency f₀ of a continuous-time cosine signal shifts its spectral peaks in |X(f)|.',
+      instructions:
+        'Load this experiment (f = 4 Hz), view |X(f)|, then increase the Frequency slider to 8 Hz and 12 Hz.',
+      expectedObservation:
+        'Symmetric spectral peaks appear at −f₀ and +f₀ and move outward symmetrically as f₀ increases, while peak height stays A·T/2.',
+      explanation:
+        'By the Fourier frequency-scaling/modulation relation, cos(2πf₀t) ↔ ½[δ(f − f₀) + δ(f + f₀)]. Over a finite observation duration T, each Dirac impulse takes the shape of a sinc lobe centered at ±f₀.',
+      apply: () => {
+        setParams({
+          ...DEFAULT_CT_PARAMS,
+          signalType: 'cosine',
+          amplitude: 2.0,
+          frequencyHz: 4.0,
+          phaseDeg: 0,
+          timeShiftSec: 0,
+          dcOffset: 0,
+          durationSec: 2.0,
+          maxFreqHz: 16,
+        });
+        setActiveView('fourier');
+        setComparisonMode(true);
+        setFourierSubTab('mag-phase');
+      },
+    },
+    {
+      id: 'exp-waveform-compare',
+      title: '2. Compare Cosine, Square & Triangular Spectra',
+      objective:
+        'Compare the Fourier Transform harmonic structure of sinusoidal, square, and triangular waveforms at the same fundamental frequency.',
+      instructions:
+        'Start with Square Wave (f = 3 Hz) to observe odd harmonics (3, 9, 15 Hz), then switch the Signal Type dropdown to Triangular and Cosine.',
+      expectedObservation:
+        'Cosine has a single pair of lobes at ±3 Hz; Square shows strong 1/n odd harmonics (3, 9, 15 Hz); Triangular odd harmonics decay much faster (1/n²).',
+      explanation:
+        'Discontinuous jumps in a square wave require high-frequency energy (1/n decay), whereas continuous slopes in a triangular wave converge rapidly (1/n²), and a pure cosine contains only one frequency.',
+      apply: () => {
+        setParams({
+          ...DEFAULT_CT_PARAMS,
+          signalType: 'square',
+          amplitude: 2.0,
+          frequencyHz: 3.0,
+          phaseDeg: 0,
+          timeShiftSec: 0,
+          dcOffset: 0,
+          durationSec: 2.0,
+          maxFreqHz: 18,
+        });
+        setActiveView('fourier');
+        setComparisonMode(true);
+        setFourierSubTab('mag-phase');
+      },
+    },
+    {
+      id: 'exp-exponential',
+      title: '3. Fourier Transform of Exponential Signals',
+      objective:
+        'Investigate the continuous-time magnitude, phase, real, and imaginary parts of a causal decaying exponential x(t) = A e^(−at) u(t).',
+      instructions:
+        'Load this experiment (a = −3 s⁻¹), inspect |X(f)| and ∠X(f), then vary the Exponential Rate toward −1 s⁻¹ and −6 s⁻¹.',
+      expectedObservation:
+        '|X(f)| forms a smooth low-pass Lorentzian curve peaking at f = 0 Hz with height A/a, while ∠X(f) follows −arctan(2πf/a). Faster decay widens the spectrum.',
+      explanation:
+        'The time-frequency uncertainty principle states that faster decay in time (larger |a|) spreads energy across a wider band of frequencies. Switching to Real/Imaginary view confirms X(f) = A/(a + j2πf).',
+      apply: () => {
+        setParams({
+          ...DEFAULT_CT_PARAMS,
+          signalType: 'exponential',
+          amplitude: 3.0,
+          expRate: -3.0,
+          causalExponential: true,
+          timeShiftSec: 0,
+          dcOffset: 0,
+          durationSec: 3.0,
+          maxFreqHz: 6,
+        });
+        setActiveView('fourier');
+        setComparisonMode(true);
+        setFourierSubTab('mag-phase');
+      },
+    },
+    {
+      id: 'exp-hilbert-phase',
+      title: '4. Phase Relationship in the Hilbert Transform',
+      objective:
+        'Observe the exact −90° quadrature phase shift between a cosine signal x(t) and its Hilbert transform x̂(t).',
+      instructions:
+        'Load this experiment and inspect x(t) (solid blue) alongside H{x(t)} (dashed green) on the same time axis.',
+      expectedObservation:
+        'For x(t) = A cos(2πft), x̂(t) equals A sin(2πft) — identical amplitude and frequency, delayed by one-quarter period (−90°).',
+      explanation:
+        'In the frequency domain, the Hilbert Transform multiplies positive frequencies by −j (−90°) and negative frequencies by +j (+90°), transforming cos(ωt) into sin(ωt) and sin(ωt) into −cos(ωt).',
+      apply: () => {
+        setParams({
+          ...DEFAULT_CT_PARAMS,
+          signalType: 'cosine',
+          amplitude: 2.0,
+          frequencyHz: 3.0,
+          phaseDeg: 0,
+          timeShiftSec: 0,
+          dcOffset: 0,
+          durationSec: 1.5,
+        });
+        setActiveView('hilbert');
+        setHilbertSubTab('pair-analytic');
+      },
+    },
+    {
+      id: 'exp-analytic-inst',
+      title: '5. Analytic Signal, Instantaneous Amplitude & Phase',
+      objective:
+        'Generate z(t) = x(t) + jH{x(t)} and examine its instantaneous envelope |z(t)|, phase θ(t), and frequency f_i(t).',
+      instructions:
+        'Load this experiment (composite of 4 Hz + 5.5 Hz cosines, creating a beating envelope) and view both Analytic Signal and Instantaneous Parameters.',
+      expectedObservation:
+        'The red envelope |z(t)| smoothly traces the outer boundary of the beating waveform, while θ(t) increases monotonically and f_i(t) tracks the effective instantaneous frequency.',
+      explanation:
+        'For a real bandpass signal, the analytic signal z(t) suppresses negative frequencies and isolates the true time-varying envelope |z(t)| = √(x² + x̂²) and instantaneous phase θ(t) = arg(z(t)).',
+      apply: () => {
+        setParams({
+          ...DEFAULT_CT_PARAMS,
+          signalType: 'composite',
+          dcOffset: 0,
+          durationSec: 2.0,
+          maxFreqHz: 12,
+          comp1: {
+            enabled: true,
+            type: 'cosine',
+            amplitude: 1.5,
+            frequencyHz: 4.0,
+            phaseDeg: 0,
+            timeShiftSec: 0,
+            expRate: -2,
+          },
+          comp2: {
+            enabled: true,
+            type: 'cosine',
+            amplitude: 1.5,
+            frequencyHz: 5.5,
+            phaseDeg: 0,
+            timeShiftSec: 0,
+            expRate: -2,
+          },
+          comp3: {
+            enabled: false,
+            type: 'cosine',
+            amplitude: 0,
+            frequencyHz: 1,
+            phaseDeg: 0,
+            timeShiftSec: 0,
+            expRate: -2,
+          },
+        });
+        setActiveView('hilbert');
+        setHilbertSubTab('instantaneous');
+      },
+    },
+    {
+      id: 'exp-composite-ft',
+      title: '6. Linearity: Composite Signal Fourier Transform',
+      objective:
+        'Combine two sinusoidal signals of different frequencies and amplitudes and verify linearity in X(f).',
+      instructions:
+        'Load this experiment (3 Hz Cosine, A=2 V + 7 Hz Sine, A=1.2 V) and switch between Magnitude/Phase and Real/Imaginary views.',
+      expectedObservation:
+        '|X(f)| shows two distinct pairs of peaks at ±3 Hz and ±7 Hz proportional to each component’s amplitude. In Real/Imaginary view, ±3 Hz appears in Re{X(f)} while ±7 Hz appears in Im{X(f)}.',
+      explanation:
+        'Because the Fourier integral is linear, F{a x₁(t) + b x₂(t)} = a X₁(f) + b X₂(f). The even cosine component contributes purely real peaks and the odd sine component contributes purely imaginary peaks.',
+      apply: () => {
+        setParams({
+          ...DEFAULT_CT_PARAMS,
+          signalType: 'composite',
+          dcOffset: 0,
+          durationSec: 2.0,
+          maxFreqHz: 12,
+          comp1: {
+            enabled: true,
+            type: 'cosine',
+            amplitude: 2.0,
+            frequencyHz: 3.0,
+            phaseDeg: 0,
+            timeShiftSec: 0,
+            expRate: -2,
+          },
+          comp2: {
+            enabled: true,
+            type: 'sine',
+            amplitude: 1.2,
+            frequencyHz: 7.0,
+            phaseDeg: 0,
+            timeShiftSec: 0,
+            expRate: -2,
+          },
+          comp3: {
+            enabled: false,
+            type: 'cosine',
+            amplitude: 0.5,
+            frequencyHz: 10.0,
+            phaseDeg: 0,
+            timeShiftSec: 0,
+            expRate: -2,
+          },
+        });
+        setActiveView('fourier');
+        setComparisonMode(true);
+        setFourierSubTab('real-imag');
+      },
+    },
+  ];
+
+  const renderComponentEditor = (
+    compKey: 'comp1' | 'comp2' | 'comp3',
+    label: string,
+    comp: CTCompositeComponent,
+    allowDisable: boolean
+  ) => (
+    <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-semibold text-slate-800">{label}</span>
+        <div className="flex items-center gap-2">
+          <select
+            value={comp.type}
+            disabled={!comp.enabled}
+            onChange={(e) =>
+              updateComponent(compKey, { type: e.target.value as CTComponentType })
+            }
+            className="rounded border border-slate-200 bg-white px-2 py-0.5 text-xs text-slate-800 disabled:opacity-50"
+          >
+            {COMPONENT_TYPE_OPTIONS.map((opt) => (
+              <option key={opt.id} value={opt.id}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+          {allowDisable && (
+            <label className="flex items-center gap-1 text-[11px] text-slate-600 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={comp.enabled}
+                onChange={(e) => updateComponent(compKey, { enabled: e.target.checked })}
+                className="rounded border-slate-300 text-blue-600"
+              />
+              <span>On</span>
+            </label>
+          )}
+        </div>
+      </div>
+
+      {comp.enabled && (
+        <div className="space-y-3 pt-1">
+          <ControlSlider
+            label="Amplitude"
+            value={comp.amplitude}
+            min={0.1}
+            max={5.0}
+            step={0.1}
+            unit="V"
+            decimals={1}
+            onChange={(v) => updateComponent(compKey, { amplitude: v })}
+          />
+          {comp.type !== 'exponential' && comp.type !== 'step' && (
+            <>
+              <ControlSlider
+                label="Frequency"
+                value={comp.frequencyHz}
+                min={0.5}
+                max={20}
+                step={0.5}
+                unit="Hz"
+                decimals={1}
+                onChange={(v) => updateComponent(compKey, { frequencyHz: v })}
+              />
+              <ControlSlider
+                label="Phase"
+                value={comp.phaseDeg}
+                min={-180}
+                max={180}
+                step={15}
+                unit="deg"
+                decimals={0}
+                onChange={(v) => updateComponent(compKey, { phaseDeg: v })}
+              />
+            </>
+          )}
+          {comp.type === 'exponential' && (
+            <ControlSlider
+              label="Rate a"
+              value={comp.expRate}
+              min={-8}
+              max={4}
+              step={0.5}
+              unit="1/s"
+              decimals={1}
+              onChange={(v) => updateComponent(compKey, { expRate: v })}
+            />
+          )}
+        </div>
+      )}
+    </div>
+  );
 
   return (
     <div className="space-y-6">
-      {/* Lab Header & Nyquist Telemetry Banner */}
+      {/* Lab Header & Primary Transform Actions */}
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-slate-200 bg-white px-5 py-4">
         <div>
           <h1 className="text-xl font-bold text-slate-900">
-            Signal Generator &amp; FFT Spectrum Analyzer
+            Continuous-Time Signal Generation &amp; Transformation
           </h1>
           <p className="mt-0.5 text-xs text-slate-600">
-            Generate real sampled waveforms, measure normalized FFT spectra, and test the Nyquist
-            sampling theorem.
+            Generate continuous-time signals, evaluate the Fourier Transform X(f), and investigate the
+            Hilbert Transform H&#123;x(t)&#125; and analytic signal z(t).
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-4">
-          <div
-            className={`rounded-md border px-3 py-1.5 text-xs font-medium ${
-              metrics.isNyquistSatisfied
-                ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                : 'border-amber-300 bg-amber-50 text-amber-900'
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setGenerationNonce((n) => n + 1);
+              setActiveView('time');
+            }}
+            className={`flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
+              activeView === 'time'
+                ? 'border-blue-600 bg-blue-600 text-white'
+                : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
             }`}
           >
-            {metrics.isNyquistSatisfied ? (
-              <span>
-                ● Nominal · Nyquist Satisfied (f<sub>s</sub> = {params.samplingRate} Hz &gt; 2f ={' '}
-                {metrics.nyquistRateHz} Hz)
-              </span>
-            ) : (
-              <span>
-                ▲ Aliasing Active · f<sub>s</sub> ({params.samplingRate} Hz) ≤ 2f (
-                {metrics.nyquistRateHz} Hz) → f<sub>alias</sub> ={' '}
-                {metrics.aliasFrequencyHz.toFixed(2)} Hz
-              </span>
-            )}
-          </div>
+            <Activity className="h-3.5 w-3.5" />
+            Generate Signal
+          </button>
 
           <button
             type="button"
-            onClick={() => setParams(DEFAULT_SIGNAL_PARAMS)}
-            className="flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
+            onClick={() => {
+              setGenerationNonce((n) => n + 1);
+              setActiveView('fourier');
+            }}
+            className={`flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
+              activeView === 'fourier'
+                ? 'border-cyan-700 bg-cyan-700 text-white'
+                : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            <Waves className="h-3.5 w-3.5" />
+            Apply Fourier Transform
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setGenerationNonce((n) => n + 1);
+              setActiveView('hilbert');
+            }}
+            className={`flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
+              activeView === 'hilbert'
+                ? 'border-emerald-700 bg-emerald-700 text-white'
+                : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            Apply Hilbert Transform
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setComparisonMode((c) => !c)}
+            className={`flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
+              comparisonMode
+                ? 'border-slate-900 bg-slate-900 text-white'
+                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            <Columns2 className="h-3.5 w-3.5" />
+            Comparison Mode
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setParams(DEFAULT_CT_PARAMS);
+              setActiveView('time');
+              setComparisonMode(true);
+            }}
+            className="flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
           >
             <RotateCcw className="h-3.5 w-3.5" />
-            Reset Defaults
+            Reset
           </button>
         </div>
       </div>
 
-      {/* Main Two-Column Laboratory Split */}
+      {/* Main Split Console */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* Left Control Console */}
+        {/* Left Control Deck */}
         <aside className="space-y-5 rounded-lg border border-slate-200 bg-white p-5 lg:col-span-4">
-          <div>
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-              Waveform Shape
-            </span>
-            <div className="mt-2 grid grid-cols-2 gap-1.5 rounded-md bg-slate-100 p-1">
-              {WAVEFORM_OPTIONS.map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => updateParam('waveform', opt.id)}
-                  className={`rounded px-2.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
-                    params.waveform === opt.id
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
+          <div className="space-y-2">
+            <label
+              htmlFor="ct-signal-select"
+              className="text-xs font-semibold uppercase tracking-wider text-slate-500 block"
+            >
+              Continuous-Time Signal Type
+            </label>
+            <select
+              id="ct-signal-select"
+              value={params.signalType}
+              onChange={(e) => updateParam('signalType', e.target.value as CTSignalType)}
+              className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-900 focus:border-blue-600 focus:outline-none"
+            >
+              {SIGNAL_OPTIONS.map((opt) => (
+                <option key={opt.id} value={opt.id}>
                   {opt.label}
-                </button>
+                </option>
               ))}
+            </select>
+          </div>
+
+          {/* Live Equation Card */}
+          <div className="rounded-md border border-slate-200 bg-slate-50 p-3.5">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              Active Mathematical Equation
+            </div>
+            <div className="mt-1.5 font-mono text-xs font-semibold text-slate-900 break-words leading-relaxed">
+              {signalData.equationText}
             </div>
           </div>
 
-          <div className="space-y-4 border-t border-slate-100 pt-4">
-            <ControlSlider
-              label="Amplitude (A)"
-              value={params.amplitude}
-              min={0.1}
-              max={10}
-              step={0.1}
-              unit="V"
-              decimals={2}
-              onChange={(v) => updateParam('amplitude', v)}
-            />
-            <ControlSlider
-              label="Signal Frequency (f)"
-              value={params.frequency}
-              min={1}
-              max={1000}
-              step={1}
-              unit="Hz"
-              decimals={0}
-              onChange={(v) => updateParam('frequency', v)}
-            />
-            <ControlSlider
-              label="Phase Shift (φ)"
-              value={params.phaseDeg}
-              min={-180}
-              max={180}
-              step={5}
-              unit="deg"
-              decimals={0}
-              onChange={(v) => updateParam('phaseDeg', v)}
-            />
-            <ControlSlider
-              label="DC Offset (C)"
-              value={params.dcOffset}
-              min={-5}
-              max={5}
-              step={0.1}
-              unit="V"
-              decimals={2}
-              onChange={(v) => updateParam('dcOffset', v)}
-            />
-            {params.waveform === 'pulse' && (
+          {/* Signal Parameters */}
+          {params.signalType !== 'composite' ? (
+            <div className="space-y-4 border-t border-slate-100 pt-4">
               <ControlSlider
-                label="Pulse Duty Cycle (D)"
-                value={params.dutyCycle * 100}
-                min={5}
-                max={95}
-                step={5}
-                unit="%"
-                decimals={0}
-                onChange={(v) => updateParam('dutyCycle', v / 100)}
+                label="Amplitude (A)"
+                value={params.amplitude}
+                min={0.2}
+                max={5.0}
+                step={0.1}
+                unit="V"
+                decimals={2}
+                onChange={(v) => updateParam('amplitude', v)}
               />
-            )}
-          </div>
 
+              {hasFrequency && (
+                <>
+                  <ControlSlider
+                    label="Frequency (f)"
+                    value={params.frequencyHz}
+                    min={0.5}
+                    max={20}
+                    step={0.5}
+                    unit="Hz"
+                    decimals={1}
+                    onChange={(v) => updateParam('frequencyHz', v)}
+                  />
+                  <ControlSlider
+                    label="Phase Shift (φ)"
+                    value={params.phaseDeg}
+                    min={-180}
+                    max={180}
+                    step={15}
+                    unit="deg"
+                    decimals={0}
+                    onChange={(v) => updateParam('phaseDeg', v)}
+                  />
+                </>
+              )}
+
+              {params.signalType === 'exponential' && (
+                <div className="space-y-3">
+                  <ControlSlider
+                    label="Growth / Decay Rate (a)"
+                    value={params.expRate}
+                    min={-8.0}
+                    max={4.0}
+                    step={0.25}
+                    unit="1/s"
+                    decimals={2}
+                    helperText={params.expRate < 0 ? 'Decaying (a < 0)' : params.expRate > 0 ? 'Growing (a > 0)' : 'Constant'}
+                    onChange={(v) => updateParam('expRate', v)}
+                  />
+                  <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={params.causalExponential}
+                      onChange={(e) => updateParam('causalExponential', e.target.checked)}
+                      className="rounded border-slate-300 text-blue-600"
+                    />
+                    <span>Causal u(t − t₀) (unchecked = two-sided e^(−|a||t − t₀|))</span>
+                  </label>
+                </div>
+              )}
+
+              {params.signalType === 'impulse' && (
+                <ControlSlider
+                  label="Numerical Pulse Width (ε)"
+                  value={params.impulseWidthSec}
+                  min={0.01}
+                  max={0.08}
+                  step={0.005}
+                  unit="s"
+                  decimals={3}
+                  helperText="Unit-area approximation"
+                  onChange={(v) => updateParam('impulseWidthSec', v)}
+                />
+              )}
+
+              {params.signalType === 'rect' && (
+                <ControlSlider
+                  label="Pulse Duration (τ)"
+                  value={params.pulseWidthSec}
+                  min={0.05}
+                  max={1.0}
+                  step={0.05}
+                  unit="s"
+                  decimals={2}
+                  helperText={`Zeros at ±${(1 / Math.max(0.05, params.pulseWidthSec)).toFixed(1)} Hz`}
+                  onChange={(v) => updateParam('pulseWidthSec', v)}
+                />
+              )}
+
+              <ControlSlider
+                label="Time Shift (t₀)"
+                value={params.timeShiftSec}
+                min={-1.0}
+                max={1.0}
+                step={0.05}
+                unit="s"
+                decimals={2}
+                helperText="x(t − t₀)"
+                onChange={(v) => updateParam('timeShiftSec', v)}
+              />
+
+              <ControlSlider
+                label="DC Offset (C)"
+                value={params.dcOffset}
+                min={-3.0}
+                max={3.0}
+                step={0.1}
+                unit="V"
+                decimals={2}
+                onChange={(v) => updateParam('dcOffset', v)}
+              />
+            </div>
+          ) : (
+            <div className="space-y-3 border-t border-slate-100 pt-4">
+              {renderComponentEditor('comp1', 'Component 1 · x₁(t)', params.comp1, false)}
+              {renderComponentEditor('comp2', 'Component 2 · x₂(t)', params.comp2, true)}
+              {renderComponentEditor('comp3', 'Component 3 · x₃(t)', params.comp3, true)}
+              <ControlSlider
+                label="DC Offset (C)"
+                value={params.dcOffset}
+                min={-3.0}
+                max={3.0}
+                step={0.1}
+                unit="V"
+                decimals={2}
+                onChange={(v) => updateParam('dcOffset', v)}
+              />
+            </div>
+          )}
+
+          {/* Observation Window & Frequency Axis */}
           <div className="space-y-4 border-t border-slate-100 pt-4">
             <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-              Sampling &amp; FFT Configuration
+              Time &amp; Frequency Span
             </span>
             <ControlSlider
-              label="Sampling Frequency (fs)"
-              value={params.samplingRate}
-              min={50}
-              max={5000}
-              step={10}
-              unit="Hz"
-              decimals={0}
-              helperText={`Nyquist = ${metrics.nyquistLimitHz.toFixed(0)} Hz`}
-              onChange={(v) => updateParam('samplingRate', v)}
+              label="Signal Duration (T)"
+              value={params.durationSec}
+              min={0.5}
+              max={6.0}
+              step={0.5}
+              unit="s"
+              decimals={1}
+              helperText={`[−${(params.durationSec / 2).toFixed(1)}, +${(
+                params.durationSec / 2
+              ).toFixed(1)}] s`}
+              onChange={(v) => updateParam('durationSec', v)}
             />
             <ControlSlider
-              label="Capture Duration (T)"
-              value={params.duration}
-              min={0.02}
-              max={1.0}
-              step={0.01}
-              unit="s"
-              decimals={2}
-              helperText={`${metrics.sampleCount} samples`}
-              onChange={(v) => updateParam('duration', v)}
+              label="Fourier Frequency Span (±fmax)"
+              value={params.maxFreqHz}
+              min={4}
+              max={40}
+              step={2}
+              unit="Hz"
+              decimals={0}
+              onChange={(v) => updateParam('maxFreqHz', v)}
             />
-
-            <div className="space-y-1.5">
-              <div className="text-xs font-medium text-slate-700">FFT Window Function</div>
-              <div className="grid grid-cols-2 gap-1 rounded-md bg-slate-100 p-1">
-                {(['hann', 'rectangular'] as WindowType[]).map((w) => (
-                  <button
-                    key={w}
-                    type="button"
-                    onClick={() => updateParam('windowType', w)}
-                    className={`rounded px-2.5 py-1 text-xs font-medium capitalize transition-colors ${
-                      params.windowType === w
-                        ? 'bg-white text-slate-900 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    {w}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="space-y-2 pt-1 text-xs text-slate-700">
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={showContinuousRef}
-                  onChange={(e) => setShowContinuousRef(e.target.checked)}
-                  className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                />
-                <span>Overlay continuous-time reference x(t)</span>
-              </label>
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={showAliasOverlay}
-                  onChange={(e) => setShowAliasOverlay(e.target.checked)}
-                  className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                />
-                <span>Overlay reconstructed alias wave when f<sub>s</sub> ≤ 2f</span>
-              </label>
-            </div>
           </div>
         </aside>
 
-        {/* Right Interactive Plots & Measurements */}
+        {/* Right Interactive Visualization Stage */}
         <div className="space-y-5 lg:col-span-8">
-          <PlotlyChart data={timeTraces} layout={timeLayout} height={330} />
+          {/* Time Domain View (always visible in 'time' or when Comparison Mode is ON) */}
+          {(activeView === 'time' || comparisonMode) && (
+            <div className="space-y-4">
+              <PlotlyChart data={timeTraces} layout={timeLayout} height={300} />
 
-          {/* Spectrum Toolbar + Plot */}
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-4 py-2">
-              <div className="flex items-center gap-2 text-xs text-slate-600">
-                <span className="font-semibold text-slate-900">Spectrum View</span>
-                <span aria-hidden="true">·</span>
-                <span className="font-mono tabular-nums">
-                  Δf = {spectrum.df.toFixed(3)} Hz
-                </span>
-                <span aria-hidden="true">·</span>
-                <span className="font-mono tabular-nums">N_fft = {spectrum.fftSize}</span>
-              </div>
+              {activeView === 'time' && (
+                <div className="grid grid-cols-2 gap-4 rounded-lg border border-slate-200 bg-white p-4 sm:grid-cols-4">
+                  <div className="rounded-md bg-slate-50 p-3">
+                    <div className="text-[11px] uppercase tracking-wider text-slate-500">
+                      Peak Maximum
+                    </div>
+                    <div className="mt-1 font-mono text-lg font-semibold text-slate-900 tabular-nums">
+                      {signalData.peakMax.toFixed(3)}{' '}
+                      <span className="text-xs font-normal text-slate-500">V</span>
+                    </div>
+                  </div>
+                  <div className="rounded-md bg-slate-50 p-3">
+                    <div className="text-[11px] uppercase tracking-wider text-slate-500">
+                      Peak Minimum
+                    </div>
+                    <div className="mt-1 font-mono text-lg font-semibold text-slate-900 tabular-nums">
+                      {signalData.peakMin.toFixed(3)}{' '}
+                      <span className="text-xs font-normal text-slate-500">V</span>
+                    </div>
+                  </div>
+                  <div className="rounded-md bg-slate-50 p-3">
+                    <div className="text-[11px] uppercase tracking-wider text-slate-500">
+                      Time-Window Mean
+                    </div>
+                    <div className="mt-1 font-mono text-lg font-semibold text-slate-900 tabular-nums">
+                      {signalData.meanValue.toFixed(3)}{' '}
+                      <span className="text-xs font-normal text-slate-500">V</span>
+                    </div>
+                  </div>
+                  <div className="rounded-md bg-slate-50 p-3">
+                    <div className="text-[11px] uppercase tracking-wider text-slate-500">
+                      Signal Energy (∫x²dt)
+                    </div>
+                    <div className="mt-1 font-mono text-lg font-semibold text-slate-900 tabular-nums">
+                      {signalData.energyEstimate.toFixed(3)}{' '}
+                      <span className="text-xs font-normal text-slate-500">V²·s</span>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
 
-              <div className="flex flex-wrap items-center gap-2">
+          {/* Fourier Transform View */}
+          {activeView === 'fourier' && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-4 py-2.5">
+                <div className="text-xs text-slate-700">
+                  <span className="font-semibold text-slate-900">Continuous-Time Fourier Transform: </span>
+                  <span className="font-mono">X(f) = ∫ x(t) e^(−j2πft) dt</span>
+                </div>
+
                 <div className="flex items-center gap-1 rounded-md bg-slate-100 p-0.5">
                   <button
                     type="button"
-                    onClick={() => setSpectrumMode('single')}
+                    onClick={() => setFourierSubTab('mag-phase')}
                     className={`rounded px-2.5 py-1 text-xs font-medium whitespace-nowrap ${
-                      spectrumMode === 'single'
+                      fourierSubTab === 'mag-phase'
                         ? 'bg-white text-slate-900 shadow-xs'
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    Single-Sided (0..fs/2)
+                    Magnitude &amp; Phase
                   </button>
                   <button
                     type="button"
-                    onClick={() => setSpectrumMode('double')}
+                    onClick={() => setFourierSubTab('real-imag')}
                     className={`rounded px-2.5 py-1 text-xs font-medium whitespace-nowrap ${
-                      spectrumMode === 'double'
+                      fourierSubTab === 'real-imag'
                         ? 'bg-white text-slate-900 shadow-xs'
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    Double-Sided (-fs/2..+fs/2)
+                    Real &amp; Imaginary
                   </button>
+                </div>
+              </div>
+
+              {fourierSubTab === 'mag-phase' ? (
+                <div className="space-y-4">
+                  <PlotlyChart data={fourierMagTraces} layout={fourierMagLayout} height={300} />
+                  <PlotlyChart
+                    data={fourierPhaseTraces}
+                    layout={fourierPhaseLayout}
+                    height={250}
+                  />
+                </div>
+              ) : (
+                <PlotlyChart
+                  data={fourierRealImagTraces}
+                  layout={fourierRealImagLayout}
+                  height={360}
+                />
+              )}
+
+              {/* Dominant Components & Theoretical Interpretation */}
+              <div className="rounded-lg border border-slate-200 bg-white p-5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-sm font-semibold text-slate-900">
+                    Dominant Frequency Components &amp; Spectrum Analysis
+                  </h2>
+                  <span className="text-xs text-slate-500">
+                    Window [−{(params.durationSec / 2).toFixed(1)}, +
+                    {(params.durationSec / 2).toFixed(1)}] s
+                  </span>
+                </div>
+
+                <p className="text-xs leading-relaxed text-slate-700">
+                  {fourierData.theoreticalSummary}
+                </p>
+
+                {fourierData.dominantFrequencies.length > 0 && (
+                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 pt-1">
+                    {fourierData.dominantFrequencies.map((pk, idx) => (
+                      <div
+                        key={`${pk.frequencyHz}-${idx}`}
+                        className="rounded border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs tabular-nums"
+                      >
+                        <div className="text-[11px] text-slate-500">Peak {idx + 1}</div>
+                        <div className="font-semibold text-slate-900">
+                          {pk.frequencyHz.toFixed(2)} Hz · {pk.magnitude.toFixed(3)} V·s
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="rounded-md border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-600 leading-relaxed">
+                  <span className="font-semibold text-slate-800">Magnitude &amp; Phase Notes: </span>
+                  Magnitude |X(f)| = √(Re² + Im²) measures spectral strength at both positive and
+                  negative frequencies. Phase ∠X(f) = arctan2(Im, Re) encodes waveform symmetry and
+                  time shifts (delaying by t₀ adds a linear phase slope −2πft₀ without changing
+                  |X(f)|). Because integration runs over a finite interval T rather than (−∞, ∞),
+                  pure sinusoids appear as finite-height sinc lobes instead of infinitely tall Dirac
+                  impulses.
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Hilbert Transform View */}
+          {activeView === 'hilbert' && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-4 py-2.5">
+                <div className="text-xs text-slate-700">
+                  <span className="font-semibold text-slate-900">Hilbert &amp; Analytic Signal: </span>
+                  <span className="font-mono">z(t) = x(t) + jH&#123;x(t)&#125;</span>
                 </div>
 
                 <div className="flex items-center gap-1 rounded-md bg-slate-100 p-0.5">
                   <button
                     type="button"
-                    onClick={() => setMagnitudeScale('linear')}
+                    onClick={() => setHilbertSubTab('pair-analytic')}
                     className={`rounded px-2.5 py-1 text-xs font-medium whitespace-nowrap ${
-                      magnitudeScale === 'linear'
+                      hilbertSubTab === 'pair-analytic'
                         ? 'bg-white text-slate-900 shadow-xs'
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    Linear (V)
+                    Hilbert Pair &amp; Analytic z(t)
                   </button>
                   <button
                     type="button"
-                    onClick={() => setMagnitudeScale('db')}
+                    onClick={() => setHilbertSubTab('instantaneous')}
                     className={`rounded px-2.5 py-1 text-xs font-medium whitespace-nowrap ${
-                      magnitudeScale === 'db'
+                      hilbertSubTab === 'instantaneous'
                         ? 'bg-white text-slate-900 shadow-xs'
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    Log (dBV)
+                    Instantaneous Amplitude, Phase &amp; Freq
                   </button>
                 </div>
               </div>
-            </div>
 
-            <PlotlyChart data={spectrumTraces} layout={spectrumLayout} height={330} />
-          </div>
+              {hilbertSubTab === 'pair-analytic' ? (
+                <div className="space-y-4">
+                  <PlotlyChart
+                    data={hilbertPairTraces}
+                    layout={hilbertPairLayout}
+                    height={300}
+                  />
+                  <PlotlyChart data={analyticTraces} layout={analyticLayout} height={300} />
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  <PlotlyChart data={analyticTraces} layout={analyticLayout} height={270} />
+                  <PlotlyChart data={instPhaseTraces} layout={instPhaseLayout} height={240} />
+                  <PlotlyChart data={instFreqTraces} layout={instFreqLayout} height={240} />
+                </div>
+              )}
 
-          {/* Numerical Comparison Readout Table */}
-          <div className="rounded-lg border border-slate-200 bg-white p-5">
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
-              <h2 className="text-sm font-semibold text-slate-900">
-                Measured Simulation vs. Theoretical Parameters
-              </h2>
-              <span className="text-xs text-slate-500 font-mono tabular-nums">
-                L = {metrics.sampleCount} samples · fs = {params.samplingRate} Hz · T ={' '}
-                {params.duration.toFixed(2)} s
-              </span>
-            </div>
+              <div className="rounded-lg border border-slate-200 bg-white p-5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-sm font-semibold text-slate-900">
+                    Hilbert Transform &amp; Analytic Signal Interpretation
+                  </h2>
+                  {hilbertData.measuredPhaseShiftDeg !== null && (
+                    <span className="font-mono text-xs font-semibold text-emerald-700 tabular-nums">
+                      Measured Quadrature Shift: {hilbertData.measuredPhaseShiftDeg.toFixed(2)}°
+                    </span>
+                  )}
+                </div>
 
-            <div className="mt-3 grid grid-cols-2 gap-4 sm:grid-cols-4">
-              <div className="rounded-md bg-slate-50 p-3">
-                <div className="text-[11px] uppercase tracking-wider text-slate-500">
-                  Measured FFT Peak
-                </div>
-                <div className="mt-1 font-mono text-lg font-semibold text-slate-900 tabular-nums">
-                  {metrics.measuredPeakFreqHz.toFixed(2)}{' '}
-                  <span className="text-xs font-normal text-slate-500">Hz</span>
-                </div>
-                <div className="mt-0.5 font-mono text-[11px] text-slate-500 tabular-nums">
-                  Amp: {metrics.measuredPeakAmpV.toFixed(3)} V
-                </div>
-              </div>
+                <p className="text-xs leading-relaxed text-slate-700">
+                  {hilbertData.theoreticalRelationship}
+                </p>
 
-              <div className="rounded-md bg-slate-50 p-3">
-                <div className="text-[11px] uppercase tracking-wider text-slate-500">
-                  RMS Voltage
-                </div>
-                <div className="mt-1 font-mono text-lg font-semibold text-slate-900 tabular-nums">
-                  {metrics.measuredRmsV.toFixed(3)}{' '}
-                  <span className="text-xs font-normal text-slate-500">V</span>
-                </div>
-                <div className="mt-0.5 font-mono text-[11px] text-slate-500 tabular-nums">
-                  Theory: {metrics.theoreticalRmsV.toFixed(3)} V
-                </div>
-              </div>
-
-              <div className="rounded-md bg-slate-50 p-3">
-                <div className="text-[11px] uppercase tracking-wider text-slate-500">
-                  Average Power (1Ω)
-                </div>
-                <div className="mt-1 font-mono text-lg font-semibold text-slate-900 tabular-nums">
-                  {metrics.measuredPowerW.toFixed(3)}{' '}
-                  <span className="text-xs font-normal text-slate-500">W</span>
-                </div>
-                <div className="mt-0.5 font-mono text-[11px] text-slate-500 tabular-nums">
-                  Theory: {metrics.theoreticalPowerW.toFixed(3)} W
-                </div>
-              </div>
-
-              <div className="rounded-md bg-slate-50 p-3">
-                <div className="text-[11px] uppercase tracking-wider text-slate-500">
-                  DC Mean / Range
-                </div>
-                <div className="mt-1 font-mono text-lg font-semibold text-slate-900 tabular-nums">
-                  {metrics.measuredMeanV.toFixed(3)}{' '}
-                  <span className="text-xs font-normal text-slate-500">V</span>
-                </div>
-                <div className="mt-0.5 font-mono text-[11px] text-slate-500 tabular-nums">
-                  Theory: {metrics.theoreticalMeanV.toFixed(3)} V
+                <div className="rounded-md border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-600 leading-relaxed">
+                  <span className="font-semibold text-slate-800">Mathematical Definition &amp; Numerical Note: </span>
+                  The continuous-time Hilbert transform is defined by the Cauchy principal value
+                  integral{' '}
+                  <span className="font-mono">
+                    H&#123;x(t)&#125; = (1/π) P.V. ∫ x(τ)/(t − τ) dτ
+                  </span>
+                  . Numerically, it is evaluated over an extended symmetric domain using quadrature
+                  phase-shift filtering (with DC removed since H&#123;C&#125; = 0) so boundary edges
+                  remain accurate inside [−T/2, T/2]. For discontinuous signals such as Square or
+                  Unit Step, ideal Hilbert transforms diverge logarithmically at step discontinuities,
+                  producing tall spikes at transitions.
                 </div>
               </div>
             </div>
-
-            {!metrics.isNyquistSatisfied && (
-              <div className="mt-4 rounded-md border border-amber-200 bg-amber-50 p-3.5 text-xs leading-relaxed text-amber-950">
-                <span className="font-semibold">Aliasing Explanation: </span>
-                Because the sampling frequency f<sub>s</sub> = {params.samplingRate} Hz is not
-                greater than twice the signal frequency (2f = {metrics.nyquistRateHz} Hz), high
-                frequencies fold back into the baseband [0, f<sub>s</sub>/2]. Your {params.frequency}{' '}
-                Hz tone is indistinguishable from a continuous sinusoid at{' '}
-                <span className="font-mono font-semibold">
-                  f<sub>alias</sub> = |f − round(f/f<sub>s</sub>)·f<sub>s</sub>| ={' '}
-                  {metrics.aliasFrequencyHz.toFixed(2)} Hz
-                </span>
-                , which matches the red dashed alias curve and the FFT spectrum peak.
-              </div>
-            )}
-          </div>
+          )}
         </div>
       </div>
 
-      {/* Educational Theory, Equations & Experiments */}
-      <LabEducationalPanel
-        title="Signal Generation, Sampling & Fourier Spectrum"
-        summary="Continuous-time signals x(t) are sampled every Ts = 1/fs seconds to produce discrete sequence x[n] = x(nTs). To uniquely represent a bandlimited signal of maximum frequency fmax without spectral folding (aliasing), the Nyquist sampling condition fs > 2fmax must hold. The Fast Fourier Transform (FFT) computes discrete frequency bins spaced by Δf = fs / N_fft."
-        equations={[
-          {
-            label: 'Sinusoidal Signal Equation',
-            formula: 'x(t) = A cos(2πft + φ) + C',
-            description:
-              'A = peak amplitude (V), f = frequency (Hz), φ = phase (rad), C = DC offset (V).',
-          },
-          {
-            label: 'Nyquist Sampling Criterion & Aliasing',
-            formula: 'fs > 2 fmax   |   f_alias = |f − k·fs|,  k = round(f / fs)',
-            description:
-              'When fs ≤ 2f, components above fs/2 fold down into [0, fs/2] at f_alias.',
-          },
-          {
-            label: 'Discrete Fourier Transform & Single-Sided Normalization',
-            formula: 'X[k] = Σ x[n]·w[n]·e^(−j2πkn/N),   |X_1s[k]| = 2|X[k]| / Σw[n]  (0 < k < N/2)',
-            description:
-              'Dividing by the coherent window sum Σw[n] recovers true peak voltage A in Volts.',
-          },
-        ]}
-        parameterNotes={[
-          { name: 'Amplitude (A)', unit: 'V', role: 'Peak excursion above/below the DC offset C.' },
-          { name: 'Frequency (f)', unit: 'Hz', role: 'Fundamental repetition rate in cycles per second.' },
-          { name: 'Phase (φ)', unit: 'deg', role: 'Initial angle offset at t = 0 s.' },
-          { name: 'Sampling Rate (fs)', unit: 'Hz', role: 'Samples captured per second; Nyquist limit is fs/2.' },
-          { name: 'Window (w[n])', unit: '—', role: 'Hann suppresses spectral sidelobes; Rectangular maximizes frequency resolution.' },
-        ]}
-        experiments={[
-          {
-            title: '1. Nyquist Violation & Aliasing',
-            goal: 'Sample an 85 Hz sinusoid at fs = 100 Hz (below the 170 Hz Nyquist rate).',
-            expectedObservation:
-              'The sampled points follow the red dashed 15 Hz alias wave, and the FFT spectrum peaks at 15.0 Hz instead of 85 Hz.',
-            onApply: () => {
-              setParams({
-                waveform: 'sinusoid',
-                amplitude: 2.0,
-                frequency: 85,
-                phaseDeg: 0,
-                dcOffset: 0,
-                samplingRate: 100,
-                duration: 0.25,
-                dutyCycle: 0.25,
-                windowType: 'hann',
-              });
-              setSpectrumMode('single');
-              setMagnitudeScale('linear');
-            },
-          },
-          {
-            title: '2. Square Wave Odd Harmonics',
-            goal: 'Inspect the Fourier series of a 40 Hz, 2.0 V square wave.',
-            expectedObservation:
-              'Spectrum shows odd harmonics at 40 Hz (4A/π ≈ 2.55 V), 120 Hz (≈ 0.85 V), 200 Hz (≈ 0.51 V), verifying 1/n harmonic decay.',
-            onApply: () => {
-              setParams({
-                waveform: 'square',
-                amplitude: 2.0,
-                frequency: 40,
-                phaseDeg: 0,
-                dcOffset: 0,
-                samplingRate: 2000,
-                duration: 0.2,
-                dutyCycle: 0.5,
-                windowType: 'hann',
-              });
-              setSpectrumMode('single');
-              setMagnitudeScale('linear');
-            },
-          },
-          {
-            title: '3. Spectral Leakage Comparison',
-            goal: 'Observe non-integer cycle leakage using a 53 Hz tone with Rectangular vs Hann window.',
-            expectedObservation:
-              'Switch to dBV scale and toggle between Rectangular and Hann windows to see sidelobe suppression drop from −13 dB to below −31 dB.',
-            onApply: () => {
-              setParams({
-                waveform: 'sinusoid',
-                amplitude: 1.0,
-                frequency: 53,
-                phaseDeg: 0,
-                dcOffset: 0,
-                samplingRate: 1000,
-                duration: 0.1,
-                dutyCycle: 0.25,
-                windowType: 'rectangular',
-              });
-              setSpectrumMode('single');
-              setMagnitudeScale('db');
-            },
-          },
-        ]}
-        helpSteps={[
-          'Select a waveform (Sinusoidal, Triangular, Square, or Pulse) in the left console.',
-          'Adjust Amplitude, Frequency, Phase, and DC Offset and observe real-time changes in both time and frequency domains.',
-          'Lower the Sampling Frequency (fs) below 2×f to trigger aliasing and watch the discrete samples trace the lower-frequency alias.',
-          'Toggle Single-Sided vs Double-Sided and Linear (V) vs Log (dBV) to inspect negative-frequency symmetry and harmonic roll-off.',
-        ]}
-      />
+      {/* Educational Experiments, Equations & Guide */}
+      <section className="rounded-lg border border-slate-200 bg-white">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 px-5 py-3">
+          <div className="flex items-center gap-3">
+            <h2 className="text-sm font-semibold text-slate-900">
+              Continuous-Time Theory &amp; Guided Experiments
+            </h2>
+          </div>
+
+          <div className="flex items-center gap-1 rounded-md bg-slate-100 p-1">
+            <button
+              type="button"
+              onClick={() => setEduTab('experiments')}
+              className={`flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium whitespace-nowrap ${
+                eduTab === 'experiments'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <FlaskConical className="h-3.5 w-3.5" />
+              Guided Experiments (6)
+            </button>
+            <button
+              type="button"
+              onClick={() => setEduTab('tests')}
+              className={`flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium whitespace-nowrap ${
+                eduTab === 'tests'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <ClipboardCheck className="h-3.5 w-3.5" />
+              Test Suite (12)
+            </button>
+            <button
+              type="button"
+              onClick={() => setEduTab('theory')}
+              className={`flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium whitespace-nowrap ${
+                eduTab === 'theory'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <BookOpen className="h-3.5 w-3.5" />
+              Equations &amp; Parameters
+            </button>
+            <button
+              type="button"
+              onClick={() => setEduTab('guide')}
+              className={`flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium whitespace-nowrap ${
+                eduTab === 'guide'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <HelpCircle className="h-3.5 w-3.5" />
+              Lab Guide &amp; Limitations
+            </button>
+          </div>
+        </div>
+
+        <div className="p-5">
+          {eduTab === 'experiments' && (
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+              {guidedExperiments.map((exp) => (
+                <div
+                  key={exp.id}
+                  className="flex flex-col justify-between rounded-md border border-slate-200 bg-slate-50/70 p-4"
+                >
+                  <div className="space-y-2 text-xs leading-relaxed">
+                    <h3 className="text-sm font-semibold text-slate-900">{exp.title}</h3>
+                    <p className="text-slate-700">
+                      <span className="font-semibold text-slate-900">Objective: </span>
+                      {exp.objective}
+                    </p>
+                    <p className="text-slate-600">
+                      <span className="font-semibold text-slate-900">Instructions: </span>
+                      {exp.instructions}
+                    </p>
+                    <p className="text-slate-700">
+                      <span className="font-semibold text-slate-900">Expected Observation: </span>
+                      {exp.expectedObservation}
+                    </p>
+                    <p className="text-slate-600">
+                      <span className="font-semibold text-slate-900">Explanation: </span>
+                      {exp.explanation}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={exp.apply}
+                    className="mt-4 w-full rounded-md border border-blue-600 bg-white px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-50 transition-colors whitespace-nowrap"
+                  >
+                    Load Experiment
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {eduTab === 'tests' && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-4 rounded-md border border-slate-200 bg-slate-50 px-4 py-3">
+                <div className="space-y-0.5">
+                  <div className="text-xs font-semibold text-slate-900">
+                    Continuous-Time Verification Test Report ({testSummary.total} Test Cases)
+                  </div>
+                  <div className="flex flex-wrap items-center gap-4 text-xs text-slate-600 font-mono tabular-nums">
+                    <span className="text-emerald-700 font-semibold">
+                      PASS: {testSummary.passed}
+                    </span>
+                    <span className="text-rose-700 font-semibold">
+                      FAIL: {testSummary.failed}
+                    </span>
+                    <span className="text-slate-600 font-semibold">
+                      NOT TESTED: {testSummary.notTested}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={executeTestSuite}
+                    className="flex items-center gap-1.5 rounded-md bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 transition-colors whitespace-nowrap"
+                  >
+                    <Play className="h-3.5 w-3.5" />
+                    Execute All 12 Tests
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTestReport(createNotTestedCTReport())}
+                    className="flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors whitespace-nowrap"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    Clear (NOT TESTED)
+                  </button>
+                </div>
+              </div>
+
+              <div className="overflow-x-auto rounded-md border border-slate-200">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-slate-200 bg-slate-50 text-[11px] uppercase tracking-wider text-slate-500">
+                    <tr>
+                      <th className="px-3 py-2.5 font-semibold whitespace-nowrap">ID</th>
+                      <th className="px-3 py-2.5 font-semibold">Test Case Name</th>
+                      <th className="px-3 py-2.5 font-semibold whitespace-nowrap">Category</th>
+                      <th className="px-3 py-2.5 font-semibold">Input Parameters</th>
+                      <th className="px-3 py-2.5 font-semibold">Theoretical Result</th>
+                      <th className="px-3 py-2.5 font-semibold">Measured Result</th>
+                      <th className="px-3 py-2.5 font-semibold">Error / Deviation</th>
+                      <th className="px-3 py-2.5 font-semibold">Acceptance Criteria</th>
+                      <th className="px-3 py-2.5 font-semibold text-right whitespace-nowrap">
+                        Status
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 bg-white">
+                    {testReport.map((row) => (
+                      <tr key={row.id} className="hover:bg-slate-50/70 align-top">
+                        <td className="px-3 py-2.5 font-mono font-semibold text-slate-900 whitespace-nowrap">
+                          {row.id}
+                        </td>
+                        <td className="px-3 py-2.5 font-medium text-slate-900 min-w-[160px]">
+                          {row.name}
+                        </td>
+                        <td className="px-3 py-2.5 text-slate-600 whitespace-nowrap">
+                          {row.category}
+                        </td>
+                        <td className="px-3 py-2.5 font-mono text-[11px] text-slate-700 min-w-[180px]">
+                          {row.inputParams}
+                        </td>
+                        <td className="px-3 py-2.5 font-mono text-[11px] text-slate-700 min-w-[180px]">
+                          {row.theoretical}
+                        </td>
+                        <td className="px-3 py-2.5 font-mono text-[11px] text-slate-900 min-w-[190px]">
+                          {row.measured}
+                        </td>
+                        <td className="px-3 py-2.5 font-mono text-[11px] text-slate-600 min-w-[150px]">
+                          {row.errorDesc}
+                        </td>
+                        <td className="px-3 py-2.5 font-mono text-[11px] text-slate-600 min-w-[170px]">
+                          {row.acceptanceCriteria}
+                        </td>
+                        <td className="px-3 py-2.5 text-right whitespace-nowrap">
+                          {row.status === 'PASS' ? (
+                            <span className="inline-flex items-center gap-1 font-mono font-semibold text-emerald-700">
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              PASS
+                            </span>
+                          ) : row.status === 'FAIL' ? (
+                            <span className="inline-flex items-center gap-1 font-mono font-semibold text-rose-700">
+                              <XCircle className="h-3.5 w-3.5" />
+                              FAIL
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 font-mono font-semibold text-slate-500">
+                              <Clock className="h-3.5 w-3.5" />
+                              NOT TESTED
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {eduTab === 'theory' && (
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+              <div className="space-y-3 lg:col-span-7">
+                <div className="rounded-md border border-slate-200 bg-slate-50 p-4">
+                  <div className="text-xs font-semibold text-slate-500">
+                    Continuous-Time Fourier Transform (CTFT)
+                  </div>
+                  <div className="mt-1 font-mono text-sm font-semibold text-slate-900">
+                    X(f) = ∫ x(t) e^(−j2πft) dt
+                  </div>
+                  <p className="mt-1 text-xs text-slate-600 leading-relaxed">
+                    Decomposes a continuous-time signal into complex exponentials across both
+                    positive and negative frequencies f. Magnitude |X(f)| gives spectral strength;
+                    phase ∠X(f) captures alignment and time shifts.
+                  </p>
+                </div>
+
+                <div className="rounded-md border border-slate-200 bg-slate-50 p-4">
+                  <div className="text-xs font-semibold text-slate-500">
+                    Continuous-Time Hilbert Transform &amp; Analytic Signal
+                  </div>
+                  <div className="mt-1 font-mono text-sm font-semibold text-slate-900">
+                    H&#123;x(t)&#125; = (1/π) P.V. ∫ x(τ)/(t − τ) dτ   |   z(t) = x(t) + jH&#123;x(t)&#125;
+                  </div>
+                  <p className="mt-1 text-xs text-slate-600 leading-relaxed">
+                    Shifts positive frequencies by −90° and negative frequencies by +90°. Combining
+                    x(t) and jH&#123;x(t)&#125; forms the complex analytic signal z(t), from which
+                    instantaneous envelope |z(t)|, phase θ(t), and frequency f_i(t) = (1/2π)dθ/dt
+                    are directly extracted.
+                  </p>
+                </div>
+              </div>
+
+              <div className="lg:col-span-5">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  Signal Parameter Roles
+                </h3>
+                <div className="mt-2 divide-y divide-slate-200 rounded-md border border-slate-200 text-xs">
+                  <div className="px-3.5 py-2">
+                    <span className="font-semibold text-slate-900">Amplitude (A, V): </span>
+                    <span className="text-slate-600">Scales signal height and spectral magnitude proportionally.</span>
+                  </div>
+                  <div className="px-3.5 py-2">
+                    <span className="font-semibold text-slate-900">Frequency (f, Hz): </span>
+                    <span className="text-slate-600">Sets oscillation rate and locates spectral peaks at ±f.</span>
+                  </div>
+                  <div className="px-3.5 py-2">
+                    <span className="font-semibold text-slate-900">Phase (φ, deg): </span>
+                    <span className="text-slate-600">Rotates the complex spectrum between Real and Imaginary axes.</span>
+                  </div>
+                  <div className="px-3.5 py-2">
+                    <span className="font-semibold text-slate-900">Time Shift (t₀, s): </span>
+                    <span className="text-slate-600">Shifts x(t−t₀) in time and adds linear phase −2πft₀ in frequency.</span>
+                  </div>
+                  <div className="px-3.5 py-2">
+                    <span className="font-semibold text-slate-900">Exponential Rate (a, 1/s): </span>
+                    <span className="text-slate-600">Controls decay (a &lt; 0) or growth (a &gt; 0) speed and bandwidth.</span>
+                  </div>
+                  <div className="px-3.5 py-2">
+                    <span className="font-semibold text-slate-900">DC Offset (C, V): </span>
+                    <span className="text-slate-600">Adds vertical bias in time and a spectral component at f = 0 Hz.</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {eduTab === 'guide' && (
+            <div className="grid grid-cols-1 gap-6 md:grid-cols-2 text-xs leading-relaxed text-slate-700">
+              <div className="space-y-2">
+                <h3 className="font-semibold text-slate-900">How to Use This Laboratory</h3>
+                <ol className="space-y-1.5 list-decimal list-inside">
+                  <li>Choose any of the 10 continuous-time signals from the signal menu.</li>
+                  <li>Adjust Amplitude, Frequency, Phase, Time Shift, DC Offset, Exponential Rate, or Duration.</li>
+                  <li>Click <strong>Generate Signal</strong>, <strong>Apply Fourier Transform</strong>, or <strong>Apply Hilbert Transform</strong> to inspect each representation.</li>
+                  <li>Enable <strong>Comparison Mode</strong> to view the time-domain signal alongside its Fourier or Hilbert transform.</li>
+                </ol>
+              </div>
+              <div className="rounded-md border border-slate-200 bg-slate-50 p-4 space-y-2">
+                <h3 className="font-semibold text-slate-900">Numerical Method Limitations</h3>
+                <p>
+                  Because computers evaluate integrals over a finite observation window [−T/2, T/2],
+                  the numerical CTFT of infinite-duration periodic waveforms shows sinc-shaped lobes
+                  of width proportional to 1/T rather than zero-width Dirac impulses.
+                </p>
+                <p>
+                  Similarly, an ideal unit impulse δ(t) is approximated by a smooth unit-area
+                  Gaussian pulse of width ε, and discontinuous signals (Step, Square) exhibit
+                  logarithmic overshoot peaks in their numerical Hilbert transforms at jump points.
+                </p>
+              </div>
+            </div>
+          )}
+        </div>
+      </section>
     </div>
   );
 }
