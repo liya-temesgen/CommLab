@@ -5,6 +5,12 @@ import {
   type DsbScParams,
 } from './dsbSc';
 import {
+  DEFAULT_CT_MESSAGE_CONFIG,
+  generateCtMessageSamples,
+} from './ctMessageAdapter';
+import {
+  computeSampledArrayCTFT,
+  computeSampledArrayHilbert,
   extractAudioInterval,
   extractFrameScanline,
   extractTemporalVideoSignal,
@@ -882,6 +888,103 @@ export function runDsbScTestSuite(): LabTestReportRow[] {
       measured: `ρ_audio=${rAudio.metrics.correlation.toFixed(3)}, ρ_video=${rVideo.metrics.correlation.toFixed(3)}, ΔMath=${maxDiff.toExponential(1)}`,
       errorDesc: allFinite ? 'All pipeline metrics finite' : 'Non-finite metric detected',
       acceptanceCriteria: 'All metrics finite, Math baseline exact before & after switching',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // DSB-21: Extended Continuous-Time Signals (Sawtooth & Exponential)
+  {
+    const saw = generateCtMessageSamples(
+      { ...DEFAULT_CT_MESSAGE_CONFIG, signalType: 'sawtooth', frequencyHz: 25, amplitude: 1.5 },
+      10000,
+      0.16
+    );
+    const exp = generateCtMessageSamples(
+      { ...DEFAULT_CT_MESSAGE_CONFIG, signalType: 'exponential', expRate: -12, amplitude: 1.5 },
+      10000,
+      0.16
+    );
+    const simSaw = simulateDsbSc({
+      ...BASE_DSB_TEST_PARAMS,
+      lpfCutoffHz: 220,
+      rawMessageSamples: saw.samples,
+      rawMessageSampleRate: 10000,
+      messageBandwidthHz: saw.bandwidthHz,
+    });
+    const simExp = simulateDsbSc({
+      ...BASE_DSB_TEST_PARAMS,
+      lpfCutoffHz: 220,
+      rawMessageSamples: exp.samples,
+      rawMessageSampleRate: 10000,
+      messageBandwidthHz: exp.bandwidthHz,
+    });
+    const passed =
+      simSaw.metrics.correlation > 0.96 &&
+      simExp.metrics.correlation > 0.96 &&
+      simSaw.metrics.carrierSuppressionDb > 30;
+    results.push({
+      id: 'DSB-21',
+      name: 'Extended Continuous-Time Signals (Sawtooth & Exponential)',
+      category: 'Media Input · CT Signals',
+      inputParams: 'Sawtooth (25 Hz) & Causal Exponential (a=-12) via DSB-SC fc=500 Hz',
+      theoretical: 'Coherent ρ > 0.96 & suppressed carrier (>30 dB) for arbitrary CT messages',
+      measured: `ρ_saw=${simSaw.metrics.correlation.toFixed(4)}, ρ_exp=${simExp.metrics.correlation.toFixed(4)}, supp=${simSaw.metrics.carrierSuppressionDb.toFixed(1)} dB`,
+      errorDesc: `MSE_saw=${simSaw.metrics.mseV2.toExponential(2)} V²`,
+      acceptanceCriteria: 'ρ > 0.96 for sawtooth/exponential and carrier suppression > 30 dB',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // DSB-22: DSB-SC Signal CTFT & Hilbert Analytic Envelope
+  {
+    const simBase = simulateDsbSc(BASE_DSB_TEST_PARAMS);
+    const ctft = computeSampledArrayCTFT(simBase.transmitted, simBase.t, 650, 301);
+    const hilb = computeSampledArrayHilbert(simBase.transmitted, simBase.t);
+
+    // Sidebands should dominate at +475 Hz and +525 Hz in the positive spectrum
+    const posPeaks = ctft.dominantFrequencies.filter((p) => p.frequencyHz > 0);
+    const f1 = posPeaks[0]?.frequencyHz ?? 0;
+    const f2 = posPeaks[1]?.frequencyHz ?? 0;
+    const nearUsbOrLsb =
+      (Math.abs(f1 - 475) <= 6 || Math.abs(f1 - 525) <= 6) &&
+      (Math.abs(f2 - 475) <= 6 || Math.abs(f2 - 525) <= 6);
+
+    // Analytic envelope |z(t)| should correlate strongly with Ac * |m(t)|
+    const skip = Math.round(hilb.instantaneousAmplitude.length * 0.08);
+    const end = hilb.instantaneousAmplitude.length - skip;
+    let mA = 0;
+    let mB = 0;
+    const n = Math.max(1, end - skip);
+    for (let i = skip; i < end; i++) {
+      mA += hilb.instantaneousAmplitude[i];
+      mB += Math.abs(2.0 * simBase.message[i]);
+    }
+    mA /= n;
+    mB /= n;
+    let cov = 0;
+    let va = 0;
+    let vb = 0;
+    for (let i = skip; i < end; i++) {
+      const da = hilb.instantaneousAmplitude[i] - mA;
+      const db = Math.abs(2.0 * simBase.message[i]) - mB;
+      cov += da * db;
+      va += da * da;
+      vb += db * db;
+    }
+    const envCorr = va > 1e-12 && vb > 1e-12 ? cov / Math.sqrt(va * vb) : 0;
+    const passed = nearUsbOrLsb && envCorr > 0.96;
+
+    results.push({
+      id: 'DSB-22',
+      name: 'DSB-SC CTFT Sideband Peaks & Hilbert Envelope |z(t)|',
+      category: 'Transforms · FT & Hilbert',
+      inputParams: 'Sine 25 Hz DSB-SC at fc=500 Hz → CTFT & Analytic Signal z(t)',
+      theoretical: 'CTFT peaks at 475 & 525 Hz; Analytic |z(t)| tracks Ac|m(t)| (ρ > 0.96)',
+      measured: `Peaks=${f1.toFixed(1)} & ${f2.toFixed(1)} Hz, |z(t)| ρ=${envCorr.toFixed(4)}`,
+      errorDesc: `Env tracking error = ${(1 - envCorr).toFixed(4)}`,
+      acceptanceCriteria: 'Sideband peaks within ±6 Hz & analytic envelope ρ > 0.96',
       status: passed ? 'PASS' : 'FAIL',
       passed,
     });

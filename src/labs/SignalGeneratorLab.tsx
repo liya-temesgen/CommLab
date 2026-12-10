@@ -9,6 +9,7 @@ import {
   FlaskConical,
   HelpCircle,
   Play,
+  Radio,
   RotateCcw,
   Sparkles,
   Waves,
@@ -17,6 +18,7 @@ import {
 import type { Data, Layout } from 'plotly.js';
 import { ControlSlider } from '../components/ControlSlider';
 import {
+  AudioPlaybackComparisonCard,
   AudioSourceControls,
   InputSourceSelector,
   VideoSourceControls,
@@ -24,6 +26,10 @@ import {
   type LabInputSource,
 } from '../components/MediaInputPanel';
 import { PlotlyChart } from '../components/PlotlyChart';
+import {
+  simulateCtTransmissionStage,
+  type CtLinkModulationMode,
+} from '../dsp/ctMessageAdapter';
 import {
   computeContinuousFourierTransform,
   computeContinuousHilbert,
@@ -142,7 +148,7 @@ interface GuidedExperiment {
 export function SignalGeneratorLab() {
   const [inputSource, setInputSource] = useState<CTInputSource>('math');
   const [params, setParams] = useState<CTSignalParams>(DEFAULT_CT_PARAMS);
-  const [activeView, setActiveView] = useState<'time' | 'fourier' | 'hilbert'>('time');
+  const [activeView, setActiveView] = useState<'time' | 'fourier' | 'hilbert' | 'channel'>('time');
   const [comparisonMode, setComparisonMode] = useState(true);
   const [fourierSubTab, setFourierSubTab] = useState<'mag-phase' | 'real-imag'>('mag-phase');
   const [hilbertSubTab, setHilbertSubTab] = useState<'pair-analytic' | 'instantaneous'>(
@@ -153,6 +159,16 @@ export function SignalGeneratorLab() {
   );
   const [generationNonce, setGenerationNonce] = useState(0);
   const [testReport, setTestReport] = useState<CTTestReportRow[]>(() => createNotTestedCTReport());
+
+  // Concept 3 & 4: Transmitter -> Channel -> Receiver link controls
+  const [linkMode, setLinkMode] = useState<CtLinkModulationMode>('am');
+  const [linkCarrierHz, setLinkCarrierHz] = useState(90);
+  const [linkModIndex, setLinkModIndex] = useState(0.75);
+  const [linkGain, setLinkGain] = useState(0.8);
+  const [linkNoiseEnabled, setLinkNoiseEnabled] = useState(true);
+  const [linkSnrDb, setLinkSnrDb] = useState(20);
+  const [linkAgcEnabled, setLinkAgcEnabled] = useState(true);
+  const [linkLpfHz, setLinkLpfHz] = useState(24);
 
   // Audio Input State
   const [audioData, setAudioData] = useState<MultiChannelAudioData>(() =>
@@ -443,6 +459,56 @@ export function SignalGeneratorLab() {
     }
     return computeSampledArrayHilbert(signalData.x, signalData.t);
   }, [generationNonce, inputSource, params, signalData]);
+
+  // Concept 3 & 4: Continuous-Time / Audio / Video End-to-End TX -> Channel -> RX Simulation
+  const effectiveLinkCarrierHz =
+    inputSource === 'audio' ? Math.max(2500, linkCarrierHz) : linkCarrierHz;
+  const effectiveLinkLpfHz =
+    inputSource === 'audio' ? Math.max(800, linkLpfHz) : linkLpfHz;
+
+  const linkStageResult = useMemo(
+    () =>
+      simulateCtTransmissionStage(signalData.t, signalData.x, {
+        modulationMode: linkMode,
+        carrierFrequencyHz: effectiveLinkCarrierHz,
+        carrierAmplitude: 2.0,
+        modulationIndex: linkModIndex,
+        channelGain: linkGain,
+        noiseEnabled: linkNoiseEnabled,
+        channelSnrDb: linkSnrDb,
+        agcEnabled: linkAgcEnabled,
+        rxLpfCutoffHz: effectiveLinkLpfHz,
+        noiseSeed: 77,
+      }),
+    [
+      signalData,
+      linkMode,
+      effectiveLinkCarrierHz,
+      linkModIndex,
+      linkGain,
+      linkNoiseEnabled,
+      linkSnrDb,
+      linkAgcEnabled,
+      effectiveLinkLpfHz,
+    ]
+  );
+
+  // Also synthesize playable recovered WAV when in Audio mode on Channel tab
+  const [recAudioPlayUrl, setRecAudioPlayUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (inputSource !== 'audio' || activeView !== 'channel') {
+      setRecAudioPlayUrl(null);
+      return;
+    }
+    const f32 = Float32Array.from(linkStageResult.recoveredRx.map((v) => Math.max(-1, Math.min(1, v))));
+    const fsRec = Math.max(4000, Math.round(audioInterval.effectiveFs));
+    const blob = createWavBlobFromMono(f32, fsRec);
+    const url = URL.createObjectURL(blob);
+    setRecAudioPlayUrl(url);
+    return () => {
+      URL.revokeObjectURL(url);
+    };
+  }, [inputSource, activeView, linkStageResult.recoveredRx, audioInterval.effectiveFs]);
 
   const updateParam = <K extends keyof CTSignalParams>(key: K, value: CTSignalParams[K]) => {
     setParams((prev) => ({ ...prev, [key]: value }));
@@ -1193,6 +1259,22 @@ export function SignalGeneratorLab() {
 
           <button
             type="button"
+            onClick={() => {
+              setGenerationNonce((n) => n + 1);
+              setActiveView('channel');
+            }}
+            className={`flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
+              activeView === 'channel'
+                ? 'border-indigo-700 bg-indigo-700 text-white'
+                : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            <Radio className="h-3.5 w-3.5" />
+            TX → Channel → RX
+          </button>
+
+          <button
+            type="button"
             onClick={() => setComparisonMode((c) => !c)}
             className={`flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
               comparisonMode
@@ -1235,6 +1317,13 @@ export function SignalGeneratorLab() {
               onChange={(src) => {
                 setIsSteppingFrames(false);
                 setInputSource(src);
+                if (src === 'audio') {
+                  setLinkCarrierHz(4000);
+                  setLinkLpfHz(1500);
+                } else {
+                  setLinkCarrierHz(90);
+                  setLinkLpfHz(24);
+                }
               }}
               compact
             />
@@ -1529,6 +1618,121 @@ export function SignalGeneratorLab() {
               />
             </div>
           )}
+
+          {/* Concept 3: Transmitter, AWGN Channel & Receiver Controls */}
+          <div className="space-y-3 border-t border-slate-100 pt-4">
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 block">
+              Transmitter · Channel · Receiver Stage
+            </span>
+
+            <div className="grid grid-cols-2 gap-1 rounded-md bg-slate-100 p-1">
+              {(
+                [
+                  ['direct', 'Baseband TX'],
+                  ['am', 'AM Carrier'],
+                  ['dsb-sc', 'DSB-SC TX'],
+                  ['ssb-usb', 'SSB-USB TX'],
+                ] as const
+              ).map(([mId, mLabel]) => (
+                <button
+                  key={mId}
+                  type="button"
+                  onClick={() => {
+                    setLinkMode(mId);
+                    setActiveView('channel');
+                  }}
+                  className={`rounded px-2 py-1 text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                    linkMode === mId
+                      ? 'bg-white text-indigo-700 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {mLabel}
+                </button>
+              ))}
+            </div>
+
+            {linkMode !== 'direct' && (
+              <ControlSlider
+                label="Carrier Frequency (fc)"
+                value={effectiveLinkCarrierHz}
+                min={inputSource === 'audio' ? 2500 : 30}
+                max={inputSource === 'audio' ? 8000 : 250}
+                step={inputSource === 'audio' ? 250 : 10}
+                unit="Hz"
+                decimals={0}
+                onChange={setLinkCarrierHz}
+              />
+            )}
+
+            {linkMode === 'am' && (
+              <ControlSlider
+                label="AM Modulation Index (μ)"
+                value={linkModIndex}
+                min={0.2}
+                max={1.2}
+                step={0.05}
+                unit="—"
+                decimals={2}
+                onChange={setLinkModIndex}
+              />
+            )}
+
+            <ControlSlider
+              label="Channel Gain (g)"
+              value={linkGain}
+              min={0.1}
+              max={1.5}
+              step={0.05}
+              unit="×"
+              decimals={2}
+              onChange={setLinkGain}
+            />
+
+            <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={linkNoiseEnabled}
+                onChange={(e) => setLinkNoiseEnabled(e.target.checked)}
+                className="rounded border-slate-300 text-indigo-600"
+              />
+              <span>Enable Channel AWGN Noise</span>
+            </label>
+
+            {linkNoiseEnabled && (
+              <ControlSlider
+                label="Channel SNR"
+                value={linkSnrDb}
+                min={0}
+                max={40}
+                step={1}
+                unit="dB"
+                decimals={0}
+                onChange={setLinkSnrDb}
+              />
+            )}
+
+            <ControlSlider
+              label="Receiver LPF Cutoff"
+              value={effectiveLinkLpfHz}
+              min={inputSource === 'audio' ? 800 : 5}
+              max={inputSource === 'audio' ? 4000 : 80}
+              step={inputSource === 'audio' ? 100 : 1}
+              unit="Hz"
+              decimals={0}
+              onChange={setLinkLpfHz}
+            />
+
+            <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={linkAgcEnabled}
+                onChange={(e) => setLinkAgcEnabled(e.target.checked)}
+                className="rounded border-slate-300 text-indigo-600"
+              />
+              <span>Enable Receiver AGC (1/g Compensation)</span>
+            </label>
+          </div>
         </aside>
 
         {/* Right Interactive Visualization Stage */}
@@ -1848,6 +2052,128 @@ export function SignalGeneratorLab() {
                   remain accurate inside [−T/2, T/2]. For discontinuous signals such as Square or
                   Unit Step, ideal Hilbert transforms diverge logarithmically at step discontinuities,
                   producing tall spikes at transitions.
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* TX -> Communication Channel -> RX Stage View */}
+          {activeView === 'channel' && (
+            <div className="space-y-4">
+              {inputSource === 'audio' && (
+                <AudioPlaybackComparisonCard
+                  title="CT Link Audio Playback (Original vs Recovered Receiver Output)"
+                  subtitle={`Selected interval transmitted via ${linkMode.toUpperCase()} through AWGN channel (SNR = ${linkNoiseEnabled ? `${linkSnrDb} dB` : 'Noise Off'})`}
+                  channelLabel={audioChannel.toUpperCase()}
+                  recoveredLabel={`Recovered (${linkMode.toUpperCase()})`}
+                  origUrl={audioPlayUrl}
+                  recUrl={recAudioPlayUrl}
+                  correlation={linkStageResult.correlation}
+                  outputSnrDb={linkStageResult.outputSnrDb}
+                  rmse={linkStageResult.rmse}
+                />
+              )}
+
+              <PlotlyChart
+                data={[
+                  {
+                    x: linkStageResult.t,
+                    y: linkStageResult.modulatedTx,
+                    type: 'scatter',
+                    mode: 'lines',
+                    name: `Transmitter Output s(t) [${linkMode.toUpperCase()}]`,
+                    line: { color: '#2563eb', width: 1.6 },
+                  },
+                  {
+                    x: linkStageResult.t,
+                    y: linkStageResult.receivedChannel,
+                    type: 'scatter',
+                    mode: 'lines',
+                    name: 'Channel Output r(t) = g·s(t) + n(t)',
+                    line: { color: '#7c3aed', width: 1.4 },
+                    opacity: 0.85,
+                  },
+                ]}
+                layout={{
+                  title: {
+                    text: `Transmitter & AWGN Channel Stage (${linkMode.toUpperCase()}, g=${linkGain.toFixed(2)}, ${linkNoiseEnabled ? `SNR=${linkSnrDb} dB` : 'Clean'})`,
+                  },
+                  xaxis: { title: { text: 'Time / Scan Axis' } },
+                  yaxis: { title: { text: 'Amplitude (V)' } },
+                }}
+                height={300}
+              />
+
+              <PlotlyChart
+                data={[
+                  {
+                    x: linkStageResult.t,
+                    y: linkStageResult.basebandTx,
+                    type: 'scatter',
+                    mode: 'lines',
+                    name: 'Original Input Signal x(t)',
+                    line: { color: '#0f172a', width: 2, dash: 'dash' },
+                  },
+                  {
+                    x: linkStageResult.t,
+                    y: linkStageResult.recoveredRx,
+                    type: 'scatter',
+                    mode: 'lines',
+                    name: 'Receiver Demodulated Output x̂(t)',
+                    line: { color: '#059669', width: 2 },
+                  },
+                ]}
+                layout={{
+                  title: { text: 'Receiver Output vs Original Continuous-Time Input Signal' },
+                  xaxis: { title: { text: 'Time / Scan Axis' } },
+                  yaxis: { title: { text: 'Amplitude (V)' } },
+                }}
+                height={300}
+              />
+
+              <div className="grid grid-cols-2 gap-4 rounded-lg border border-slate-200 bg-white p-4 sm:grid-cols-5">
+                <div className="rounded-md bg-slate-50 p-3">
+                  <div className="text-[11px] uppercase tracking-wider text-slate-500">
+                    Correlation (ρ)
+                  </div>
+                  <div className="mt-1 font-mono text-lg font-semibold text-emerald-700 tabular-nums">
+                    {linkStageResult.correlation.toFixed(4)}
+                  </div>
+                </div>
+                <div className="rounded-md bg-slate-50 p-3">
+                  <div className="text-[11px] uppercase tracking-wider text-slate-500">
+                    Output SNR
+                  </div>
+                  <div className="mt-1 font-mono text-lg font-semibold text-slate-900 tabular-nums">
+                    {linkStageResult.outputSnrDb.toFixed(1)}{' '}
+                    <span className="text-xs font-normal text-slate-500">dB</span>
+                  </div>
+                </div>
+                <div className="rounded-md bg-slate-50 p-3">
+                  <div className="text-[11px] uppercase tracking-wider text-slate-500">
+                    MSE / RMSE
+                  </div>
+                  <div className="mt-1 font-mono text-sm font-semibold text-slate-900 tabular-nums">
+                    {linkStageResult.mse.toFixed(4)} / {linkStageResult.rmse.toFixed(3)}
+                  </div>
+                </div>
+                <div className="rounded-md bg-slate-50 p-3">
+                  <div className="text-[11px] uppercase tracking-wider text-slate-500">
+                    TX / RX Power
+                  </div>
+                  <div className="mt-1 font-mono text-sm font-semibold text-slate-900 tabular-nums">
+                    {linkStageResult.txPowerW.toFixed(2)} / {linkStageResult.rxPowerW.toFixed(2)} W
+                  </div>
+                </div>
+                <div className="rounded-md bg-slate-50 p-3">
+                  <div className="text-[11px] uppercase tracking-wider text-slate-500">
+                    Channel SNR
+                  </div>
+                  <div className="mt-1 font-mono text-lg font-semibold text-slate-900 tabular-nums">
+                    {Number.isFinite(linkStageResult.measuredChannelSnrDb)
+                      ? `${linkStageResult.measuredChannelSnrDb.toFixed(1)} dB`
+                      : '∞ (Clean)'}
+                  </div>
                 </div>
               </div>
             </div>

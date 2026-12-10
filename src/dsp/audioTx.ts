@@ -62,7 +62,7 @@ export interface AudioTxResult {
  * Designs a 2nd-order Butterworth low-pass biquad filter.
  */
 function createBiquadLPF(fs: number, cutoffHz: number) {
-  const fc = Math.min(0.45 * fs, Math.max(10, cutoffHz));
+  const fc = Math.min(0.45 * fs, Math.max(0.001 * fs, cutoffHz));
   const w0 = (2 * Math.PI * fc) / fs;
   const cosW0 = Math.cos(w0);
   const sinW0 = Math.sin(w0);

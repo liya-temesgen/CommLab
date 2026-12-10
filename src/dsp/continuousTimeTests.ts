@@ -4,6 +4,7 @@ import {
   generateCTSignal,
   type CTSignalParams,
 } from './continuousTime';
+import { simulateCtTransmissionStage } from './ctMessageAdapter';
 import {
   computeSampledArrayCTFT,
   computeSampledArrayHilbert,
@@ -203,6 +204,22 @@ export function createNotTestedCTReport(): CTTestReportRow[] {
       inputParams: 'Horizontal luminance scanline over spatial grating row y=80 (4 cycles/scan)',
       theoretical: 'CTFT peaks near ±4.0 cycles/scan; Hilbert envelope |z(u)| smooth',
       acceptanceCriteria: 'Dominant spatial peaks at ±4.0 ± 0.5 cycles/scan, |z(u)| ≥ |x(u)|',
+    },
+    {
+      id: 'CT-17',
+      name: 'CT TX → AWGN Channel → RX Link Recovery',
+      category: 'Channel & Link',
+      inputParams: 'x(t)=2cos(2π·5t) via Baseband, AM, DSB-SC & SSB-USB (fc=80Hz, SNR=30dB)',
+      theoretical: 'AGC + LPF recovery achieves ρ ≥ 0.96 & Output SNR ≥ 16 dB across all 4 modes',
+      acceptanceCriteria: 'All 4 TX modes achieve ρ ≥ 0.96 and Output SNR ≥ 16 dB',
+    },
+    {
+      id: 'CT-18',
+      name: 'CT Channel SNR & MSE Degradation Sensitivity',
+      category: 'Performance Metrics',
+      inputParams: 'DSB-SC link at 32 dB SNR vs 5 dB SNR (g = 0.6, AGC on)',
+      theoretical: 'High-SNR Output SNR exceeds Low-SNR by ≥ 15 dB and Low-SNR RMSE > High-SNR RMSE',
+      acceptanceCriteria: 'ΔOutSNR ≥ 15 dB & RMSE(5dB) > 3 × RMSE(32dB)',
     },
   ];
 
@@ -951,6 +968,92 @@ export function runContinuousTimeTestSuite(): CTTestReportRow[] {
       measured: `Spatial peak = ${posPeak?.frequencyHz.toFixed(2) ?? '?'} cyc/scan, |z| ≥ |x| = ${envValid}`,
       errorDesc: `Δf_spatial = ${peakErr.toFixed(3)} cyc/scan`,
       acceptanceCriteria: 'Dominant spatial peaks at ±4.0 ± 0.5 cycles/scan, |z(u)| ≥ |x(u)|',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // CT-17: CT TX -> AWGN Channel -> RX Link Recovery
+  {
+    const sig = generateCTSignal(
+      { ...BASE_CT_PARAMS, signalType: 'cosine', amplitude: 2.0, frequencyHz: 5.0, durationSec: 2.0 },
+      1001
+    );
+    const modes = ['direct', 'am', 'dsb-sc', 'ssb-usb'] as const;
+    const modeStats = modes.map((mode) =>
+      simulateCtTransmissionStage(sig.t, sig.x, {
+        modulationMode: mode,
+        carrierFrequencyHz: 80,
+        carrierAmplitude: 2.0,
+        modulationIndex: 0.75,
+        channelGain: 0.8,
+        noiseEnabled: true,
+        channelSnrDb: 30,
+        agcEnabled: true,
+        rxLpfCutoffHz: 20,
+        noiseSeed: 42,
+      })
+    );
+    const minRho = Math.min(...modeStats.map((s) => s.correlation));
+    const minOutSnr = Math.min(...modeStats.map((s) => s.outputSnrDb));
+    const passed = minRho >= 0.96 && minOutSnr >= 16;
+
+    results.push({
+      id: 'CT-17',
+      name: 'CT TX → AWGN Channel → RX Link Recovery',
+      category: 'Channel & Link',
+      inputParams: 'x(t)=2cos(2π·5t) via Baseband, AM, DSB-SC & SSB-USB (fc=80Hz, SNR=30dB)',
+      theoretical: 'AGC + LPF recovery achieves ρ ≥ 0.96 & Output SNR ≥ 16 dB across all 4 modes',
+      measured: `min ρ = ${minRho.toFixed(4)}, min Output SNR = ${minOutSnr.toFixed(1)} dB`,
+      errorDesc: `AM ρ=${modeStats[1].correlation.toFixed(3)}, DSB ρ=${modeStats[2].correlation.toFixed(3)}, SSB ρ=${modeStats[3].correlation.toFixed(3)}`,
+      acceptanceCriteria: 'All 4 TX modes achieve ρ ≥ 0.96 and Output SNR ≥ 16 dB',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // CT-18: CT Channel SNR & MSE Degradation Sensitivity
+  {
+    const sig = generateCTSignal(
+      { ...BASE_CT_PARAMS, signalType: 'cosine', amplitude: 2.0, frequencyHz: 5.0, durationSec: 2.0 },
+      1001
+    );
+    const high = simulateCtTransmissionStage(sig.t, sig.x, {
+      modulationMode: 'dsb-sc',
+      carrierFrequencyHz: 80,
+      carrierAmplitude: 2.0,
+      modulationIndex: 0.75,
+      channelGain: 0.6,
+      noiseEnabled: true,
+      channelSnrDb: 32,
+      agcEnabled: true,
+      rxLpfCutoffHz: 15,
+      noiseSeed: 99,
+    });
+    const low = simulateCtTransmissionStage(sig.t, sig.x, {
+      modulationMode: 'dsb-sc',
+      carrierFrequencyHz: 80,
+      carrierAmplitude: 2.0,
+      modulationIndex: 0.75,
+      channelGain: 0.6,
+      noiseEnabled: true,
+      channelSnrDb: 5,
+      agcEnabled: true,
+      rxLpfCutoffHz: 15,
+      noiseSeed: 99,
+    });
+    const snrGap = high.outputSnrDb - low.outputSnrDb;
+    const passed = snrGap >= 15 && low.rmse > 3 * high.rmse;
+
+    results.push({
+      id: 'CT-18',
+      name: 'CT Channel SNR & MSE Degradation Sensitivity',
+      category: 'Performance Metrics',
+      inputParams: 'DSB-SC link at 32 dB SNR vs 5 dB SNR (g = 0.6, AGC on)',
+      theoretical: 'High-SNR Output SNR exceeds Low-SNR by ≥ 15 dB and Low-SNR RMSE > High-SNR RMSE',
+      measured: `32 dB → Out ${high.outputSnrDb.toFixed(1)} dB (RMSE ${high.rmse.toFixed(4)}) | 5 dB → Out ${low.outputSnrDb.toFixed(1)} dB (RMSE ${low.rmse.toFixed(4)})`,
+      errorDesc: `ΔOutSNR = ${snrGap.toFixed(1)} dB, RMSE ratio = ${(low.rmse / Math.max(1e-6, high.rmse)).toFixed(1)}×`,
+      acceptanceCriteria: 'ΔOutSNR ≥ 15 dB & RMSE(5dB) > 3 × RMSE(32dB)',
       status: passed ? 'PASS' : 'FAIL',
       passed,
     });

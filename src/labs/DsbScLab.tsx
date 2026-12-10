@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import type { Data, Layout } from 'plotly.js';
 import { ControlSlider } from '../components/ControlSlider';
+import { CtSignalControls } from '../components/CtSignalControls';
 import {
   AudioPlaybackComparisonCard,
   AudioSourceControls,
@@ -20,7 +21,13 @@ import {
   type LabInputSource,
 } from '../components/MediaInputPanel';
 import { PlotlyChart } from '../components/PlotlyChart';
+import { SignalTransformsPanel } from '../components/SignalTransformsPanel';
 import { TestReportPanel } from '../components/TestReportPanel';
+import {
+  DEFAULT_CT_MESSAGE_CONFIG,
+  generateCtMessageSamples,
+  type CtMessageConfig,
+} from '../dsp/ctMessageAdapter';
 import {
   simulateDsbSc,
   simulateDsbScAudioPlayback,
@@ -81,7 +88,12 @@ export const DEFAULT_DSB_PARAMS: DsbScParams = {
   windowType: 'hann',
 };
 
-type DsbViewTab = 'tx-spectrum' | 'channel-rx' | 'carrier-recovery' | 'all-plots';
+type DsbViewTab =
+  | 'tx-spectrum'
+  | 'channel-rx'
+  | 'carrier-recovery'
+  | 'transforms'
+  | 'all-plots';
 type DsbSinglePlotKey =
   | 'overlay'
   | 'message'
@@ -109,6 +121,13 @@ const SINGLE_PLOT_OPTIONS: { id: DsbSinglePlotKey; label: string }[] = [
 
 export function DsbScLab() {
   const [inputSource, setInputSource] = useState<LabInputSource>('math');
+  const [mathMode, setMathMode] = useState<'classic' | 'ct'>('classic');
+  const [ctConfig, setCtConfig] = useState<CtMessageConfig>(() => ({
+    ...DEFAULT_CT_MESSAGE_CONFIG,
+    signalType: 'sawtooth',
+    amplitude: 1.5,
+    frequencyHz: 25,
+  }));
   const [params, setParams] = useState<DsbScParams>(DEFAULT_DSB_PARAMS);
   const [activeTab, setActiveTab] = useState<DsbViewTab>('tx-spectrum');
   const [selectedPlot, setSelectedPlot] = useState<DsbSinglePlotKey>('overlay');
@@ -324,11 +343,32 @@ export function DsbScLab() {
         rawMessageSamples: Float64Array.from(videoExtracted.samples),
       };
     }
+    if (inputSource === 'math' && mathMode === 'ct') {
+      const fsCt = Math.max(10000, Math.ceil(params.carrierFrequency * 12));
+      const ctGen = generateCtMessageSamples(ctConfig, fsCt, params.durationSec);
+      return {
+        ...params,
+        messageAmplitude: ctConfig.amplitude,
+        messageBandwidthHz: ctGen.bandwidthHz,
+        rawMessageSamples: ctGen.samples,
+        rawMessageSampleRate: fsCt,
+      };
+    }
     return {
       ...params,
       rawMessageSamples: null,
     };
-  }, [inputSource, params, audioInterval, audioBandwidthHz, audioData.sampleRate, videoExtracted, videoBandwidthHz]);
+  }, [
+    inputSource,
+    mathMode,
+    ctConfig,
+    params,
+    audioInterval,
+    audioBandwidthHz,
+    audioData.sampleRate,
+    videoExtracted,
+    videoBandwidthHz,
+  ]);
 
   const sim = useMemo(() => simulateDsbSc(effectiveParams), [effectiveParams]);
   const { metrics } = sim;
@@ -1117,6 +1157,7 @@ export function DsbScLab() {
                 { id: 'tx-spectrum', label: 'Transmitter & Spectrum' },
                 { id: 'channel-rx', label: 'Channel & Receiver' },
                 { id: 'carrier-recovery', label: 'Carrier Recovery' },
+                { id: 'transforms', label: 'Transforms (FT & Hilbert)' },
                 { id: 'all-plots', label: 'Plot Inspector (10)' },
               ] as { id: DsbViewTab; label: string }[]
             ).map((tab) => (
@@ -1163,87 +1204,136 @@ export function DsbScLab() {
 
             {inputSource === 'math' && (
               <>
-                <div className="grid grid-cols-4 gap-1 rounded-md bg-slate-100 p-1">
-                  {(
-                    [
-                      { id: 'sinusoid', label: 'Sine' },
-                      { id: 'square', label: 'Square' },
-                      { id: 'triangle', label: 'Tri' },
-                      { id: 'composite', label: 'Comp' },
-                    ] as { id: DsbMessageWaveform; label: string }[]
-                  ).map((w) => (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-medium text-slate-600">
+                    Waveform Mode
+                  </span>
+                  <div className="flex items-center gap-1 rounded bg-slate-100 p-0.5">
                     <button
-                      key={w.id}
                       type="button"
-                      onClick={() => updateParam('messageWaveform', w.id)}
-                      className={`rounded py-1 text-xs font-medium transition-colors ${
-                        params.messageWaveform === w.id
+                      onClick={() => setMathMode('classic')}
+                      className={`rounded px-2 py-0.5 text-[11px] font-medium ${
+                        mathMode === 'classic'
                           ? 'bg-white text-slate-900 shadow-xs'
                           : 'text-slate-600 hover:text-slate-900'
                       }`}
                     >
-                      {w.label}
+                      Preset (4)
                     </button>
-                  ))}
+                    <button
+                      type="button"
+                      onClick={() => setMathMode('ct')}
+                      className={`rounded px-2 py-0.5 text-[11px] font-medium ${
+                        mathMode === 'ct'
+                          ? 'bg-white text-blue-700 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      All 11 CT
+                    </button>
+                  </div>
                 </div>
 
-                <ControlSlider
-                  label="Message Amplitude (Am)"
-                  value={params.messageAmplitude}
-                  min={0.2}
-                  max={5.0}
-                  step={0.1}
-                  unit="V"
-                  decimals={2}
-                  onChange={(v) => updateParam('messageAmplitude', v)}
-                />
-                <ControlSlider
-                  label="Message Frequency (fm)"
-                  value={params.messageFrequency}
-                  min={5}
-                  max={150}
-                  step={5}
-                  unit="Hz"
-                  decimals={0}
-                  onChange={(v) => updateParam('messageFrequency', v)}
-                />
-                <ControlSlider
-                  label="Message Phase (φm)"
-                  value={params.messagePhaseDeg}
-                  min={-180}
-                  max={180}
-                  step={15}
-                  unit="deg"
-                  decimals={0}
-                  onChange={(v) => updateParam('messagePhaseDeg', v)}
-                />
-
-                {params.messageWaveform === 'composite' && (
-                  <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-3">
-                    <div className="text-[11px] font-semibold text-slate-700">
-                      2nd Composite Tone
+                {mathMode === 'classic' ? (
+                  <>
+                    <div className="grid grid-cols-4 gap-1 rounded-md bg-slate-100 p-1">
+                      {(
+                        [
+                          { id: 'sinusoid', label: 'Sine' },
+                          { id: 'square', label: 'Square' },
+                          { id: 'triangle', label: 'Tri' },
+                          { id: 'composite', label: 'Comp' },
+                        ] as { id: DsbMessageWaveform; label: string }[]
+                      ).map((w) => (
+                        <button
+                          key={w.id}
+                          type="button"
+                          onClick={() => updateParam('messageWaveform', w.id)}
+                          className={`rounded py-1 text-xs font-medium transition-colors ${
+                            params.messageWaveform === w.id
+                              ? 'bg-white text-slate-900 shadow-xs'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          {w.label}
+                        </button>
+                      ))}
                     </div>
+
                     <ControlSlider
-                      label="Tone 2 Amplitude"
-                      value={params.comp2Amplitude}
-                      min={0.1}
-                      max={3.0}
-                      step={0.05}
+                      label="Message Amplitude (Am)"
+                      value={params.messageAmplitude}
+                      min={0.2}
+                      max={5.0}
+                      step={0.1}
                       unit="V"
                       decimals={2}
-                      onChange={(v) => updateParam('comp2Amplitude', v)}
+                      onChange={(v) => updateParam('messageAmplitude', v)}
                     />
                     <ControlSlider
-                      label="Tone 2 Frequency"
-                      value={params.comp2Frequency}
-                      min={10}
-                      max={200}
+                      label="Message Frequency (fm)"
+                      value={params.messageFrequency}
+                      min={5}
+                      max={150}
                       step={5}
                       unit="Hz"
                       decimals={0}
-                      onChange={(v) => updateParam('comp2Frequency', v)}
+                      onChange={(v) => updateParam('messageFrequency', v)}
                     />
-                  </div>
+                    <ControlSlider
+                      label="Message Phase (φm)"
+                      value={params.messagePhaseDeg}
+                      min={-180}
+                      max={180}
+                      step={15}
+                      unit="deg"
+                      decimals={0}
+                      onChange={(v) => updateParam('messagePhaseDeg', v)}
+                    />
+
+                    {params.messageWaveform === 'composite' && (
+                      <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-3">
+                        <div className="text-[11px] font-semibold text-slate-700">
+                          2nd Composite Tone
+                        </div>
+                        <ControlSlider
+                          label="Tone 2 Amplitude"
+                          value={params.comp2Amplitude}
+                          min={0.1}
+                          max={3.0}
+                          step={0.05}
+                          unit="V"
+                          decimals={2}
+                          onChange={(v) => updateParam('comp2Amplitude', v)}
+                        />
+                        <ControlSlider
+                          label="Tone 2 Frequency"
+                          value={params.comp2Frequency}
+                          min={10}
+                          max={200}
+                          step={5}
+                          unit="Hz"
+                          decimals={0}
+                          onChange={(v) => updateParam('comp2Frequency', v)}
+                        />
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <CtSignalControls
+                    config={ctConfig}
+                    onChange={(next) => {
+                      setCtConfig(next);
+                      setParams((p) => ({
+                        ...p,
+                        messageAmplitude: next.amplitude,
+                        messageFrequency: next.frequencyHz,
+                      }));
+                    }}
+                    freqRange={{ min: 5, max: 150, step: 5 }}
+                    amplitudeRange={{ min: 0.2, max: 4.0, step: 0.1 }}
+                    label="Continuous-Time Message m(t)"
+                  />
                 )}
 
                 <ControlSlider
@@ -1829,7 +1919,25 @@ export function DsbScLab() {
             </div>
           )}
 
-          {/* Tab 4: Selectable Inspector for All 10 Required Plots */}
+          {/* Tab 4: Fourier & Hilbert Signal Transforms */}
+          {activeTab === 'transforms' && (
+            <SignalTransformsPanel
+              primaryLabel="Message m(t)"
+              primaryTime={sim.t}
+              primarySignal={sim.message}
+              secondaryLabel="DSB-SC Modulated s(t)"
+              secondaryTime={sim.t}
+              secondarySignal={sim.transmitted}
+              defaultMaxFreqHz={Math.min(
+                metrics.sampleRateHz / 2,
+                effectiveParams.carrierFrequency + Math.max(400, metrics.messageBandwidthHz * 2)
+              )}
+              freqSpanMaxHz={metrics.sampleRateHz / 2}
+              timeUnit="ms"
+            />
+          )}
+
+          {/* Tab 5: Selectable Inspector for All 10 Required Plots */}
           {activeTab === 'all-plots' && (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-4 py-3">
@@ -1887,7 +1995,7 @@ export function DsbScLab() {
               }`}
             >
               <ClipboardCheck className="h-3.5 w-3.5" />
-              Test Suite (20)
+              Test Suite ({testReport.length})
             </button>
             <button
               type="button"
@@ -1945,8 +2053,8 @@ export function DsbScLab() {
 
           {bottomTab === 'tests' && (
             <TestReportPanel
-              title="DSB-SC Verification Suite (20 Test Cases)"
-              subtitle="Executed directly against simulateDsbSc(), simulateDsbScAudioPlayback(), and simulateDsbScVideoFrame() across transmitter, channel, coherent demodulator, carrier sync, audio, and video pipelines."
+              title={`DSB-SC Verification Suite (${testReport.length} Test Cases)`}
+              subtitle="Executed directly against simulateDsbSc(), simulateDsbScAudioPlayback(), and simulateDsbScVideoFrame() across CT signals, transmitter, channel, coherent demodulator, carrier sync, transforms, audio, and video pipelines."
               rows={testReport}
               onExecute={() => setTestReport(runDsbScTestSuite())}
               onReset={() => setTestReport(createNotTestedDsbReport())}

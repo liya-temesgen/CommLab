@@ -6,7 +6,7 @@ const ssbResults = runSsbScTestSuite();
 const all = [...dsbResults, ...ssbResults];
 let failures = 0;
 
-console.log('=== DSB-SC TEST SUITE (14) ===');
+console.log(`=== DSB-SC TEST SUITE (${dsbResults.length}) ===`);
 for (const r of dsbResults) {
   console.log(`[${r.status}] ${r.id} | ${r.category} — ${r.name}`);
   console.log(`       Input:       ${r.inputParams}`);
@@ -17,7 +17,7 @@ for (const r of dsbResults) {
   if (!r.passed) failures++;
 }
 
-console.log('\n=== SSB-SC TEST SUITE (15) ===');
+console.log(`\n=== SSB-SC TEST SUITE (${ssbResults.length}) ===`);
 for (const r of ssbResults) {
   console.log(`[${r.status}] ${r.id} | ${r.category} — ${r.name}`);
   console.log(`       Input:       ${r.inputParams}`);
@@ -32,5 +32,7 @@ if (failures > 0) {
   console.error(`\n${failures} of ${all.length} tests failed.`);
   process.exit(1);
 } else {
-  console.log(`\nAll ${all.length} DSB-SC (14) and SSB-SC (15) verification tests passed.`);
+  console.log(
+    `\nAll ${all.length} DSB-SC (${dsbResults.length}) and SSB-SC (${ssbResults.length}) verification tests passed.`
+  );
 }

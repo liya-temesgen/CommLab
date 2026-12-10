@@ -1,7 +1,12 @@
 import { applyAWGNChannel } from './channel';
 import { zeroPhaseLowPass4th } from './audioTx';
+import { computeHilbertTransform } from './hilbert';
 
-export type VideoModulationMode = 'AM-Scanline' | 'FM-Scanline';
+export type VideoModulationMode =
+  | 'AM-Scanline'
+  | 'DSB-SC-Scanline'
+  | 'SSB-Scanline'
+  | 'FM-Scanline';
 export type VideoColorMode = 'grayscale' | 'rgb';
 
 export interface VideoTxParams {
@@ -14,6 +19,7 @@ export interface VideoTxParams {
   channelGain: number; // 0.1 to 1.5
   channelSnrDb: number; // -2 to 40 dB
   agcEnabled: boolean;
+  loPhaseErrorDeg?: number; // Coherent receiver LO phase error for AM/DSB-SC/SSB
 }
 
 export interface ExtractedFrame {
@@ -48,6 +54,8 @@ export interface ReconstructedFrameResult {
   channelSnrDb: number;
   sampleLineOrig: number[];
   sampleLineRecon: number[];
+  sampleLineModRf: number[];
+  sampleLineRxRf: number[];
 }
 
 export interface VideoTxSummary {
@@ -174,8 +182,15 @@ export async function extractVideoFrames(
 function transmitScanlineChannel(
   pixelsNorm: Float64Array,
   params: VideoTxParams,
-  seed: number
-): { recovered: Float64Array; channelSnrDb: number } {
+  seed: number,
+  captureOffsetPx = 0,
+  captureLenPx = 0
+): {
+  recovered: Float64Array;
+  channelSnrDb: number;
+  modRfSnippet: number[];
+  rxRfSnippet: number[];
+} {
   const L = pixelsNorm.length;
   const os = 4; // 4x oversampling along scanline axis
   const N = L * os;
@@ -203,10 +218,32 @@ function transmitScanlineChannel(
 
   if (params.modulation === 'AM-Scanline') {
     const mu = 0.85;
-    // Map [0, 1] -> [-1, 1] AC centered around 0.5 blanking/pedestal
     for (let n = 0; n < N; n++) {
       const mAc = (mRf[n] - 0.5) * 2;
       transmitted[n] = (1 + mu * mAc) * Math.cos(2 * Math.PI * fcNorm * n);
+    }
+  } else if (params.modulation === 'DSB-SC-Scanline') {
+    for (let n = 0; n < N; n++) {
+      const mAc = (mRf[n] - 0.5) * 2;
+      transmitted[n] = mAc * Math.cos(2 * Math.PI * fcNorm * n);
+    }
+  } else if (params.modulation === 'SSB-Scanline') {
+    // Compute Hilbert transform at pixel grid then upsample cleanly for USB scanline
+    const mAcPix = new Float64Array(L);
+    for (let i = 0; i < L; i++) {
+      mAcPix[i] = (limited[i] - 0.5) * 2;
+    }
+    const mHatPix = computeHilbertTransform(mAcPix);
+    for (let n = 0; n < N; n++) {
+      const pos = n / os;
+      const i0 = Math.floor(pos);
+      const frac = pos - i0;
+      const h0 = mHatPix[Math.min(L - 1, i0)];
+      const h1 = mHatPix[Math.min(L - 1, i0 + 1)];
+      const mHatRf = h0 * (1 - frac) + h1 * frac;
+      const mAc = (mRf[n] - 0.5) * 2;
+      const w = 2 * Math.PI * fcNorm * n;
+      transmitted[n] = mAc * Math.cos(w) - mHatRf * Math.sin(w);
     }
   } else {
     // FM-Scanline: frequency deviation proportional to normalized luminance [0..1]
@@ -221,20 +258,44 @@ function transmitScanlineChannel(
 
   const ch = applyAWGNChannel(transmitted, params.channelGain, params.channelSnrDb, seed);
   const r = ch.received;
+  const loPhaseRad = ((params.loPhaseErrorDeg ?? 0) * Math.PI) / 180;
 
   let demodRf: Float64Array;
   if (params.modulation === 'AM-Scanline') {
     // Coherent quadrature I-channel extraction + baseband LPF
     const mixer = new Float64Array(N);
     for (let n = 0; n < N; n++) {
-      mixer[n] = r[n] * 2 * Math.cos(2 * Math.PI * fcNorm * n);
+      mixer[n] = r[n] * 2 * Math.cos(2 * Math.PI * fcNorm * n + loPhaseRad);
     }
-    const lpf = zeroPhaseLowPass4th(mixer, 1.0, Math.min(0.22, 0.14 * params.bandwidthFraction + 0.04));
+    const lpf = zeroPhaseLowPass4th(
+      mixer,
+      1.0,
+      Math.min(0.22, 0.14 * params.bandwidthFraction + 0.04)
+    );
     const scale = params.agcEnabled ? params.channelGain : 1.0;
     const mu = 0.85;
     demodRf = new Float64Array(N);
     for (let n = 0; n < N; n++) {
       const mAcRec = (lpf[n] / Math.max(0.05, scale) - 1) / mu;
+      demodRf[n] = mAcRec * 0.5 + 0.5;
+    }
+  } else if (
+    params.modulation === 'DSB-SC-Scanline' ||
+    params.modulation === 'SSB-Scanline'
+  ) {
+    const mixer = new Float64Array(N);
+    for (let n = 0; n < N; n++) {
+      mixer[n] = r[n] * 2 * Math.cos(2 * Math.PI * fcNorm * n + loPhaseRad);
+    }
+    const lpf = zeroPhaseLowPass4th(
+      mixer,
+      1.0,
+      Math.min(0.22, 0.14 * params.bandwidthFraction + 0.04)
+    );
+    const scale = params.agcEnabled ? params.channelGain : 1.0;
+    demodRf = new Float64Array(N);
+    for (let n = 0; n < N; n++) {
+      const mAcRec = lpf[n] / Math.max(0.05, scale);
       demodRf[n] = mAcRec * 0.5 + 0.5;
     }
   } else {
@@ -272,7 +333,18 @@ function transmitScanlineChannel(
     recovered[i] = Math.max(0, Math.min(1, demodRf[i * os]));
   }
 
-  return { recovered, channelSnrDb: ch.measuredSnrDb };
+  const modRfSnippet: number[] = [];
+  const rxRfSnippet: number[] = [];
+  if (captureLenPx > 0) {
+    const startRf = Math.max(0, Math.min(N - 1, captureOffsetPx * os));
+    const endRf = Math.min(N, (captureOffsetPx + captureLenPx) * os);
+    for (let idx = startRf; idx < endRf; idx++) {
+      modRfSnippet.push(transmitted[idx]);
+      rxRfSnippet.push(r[idx]);
+    }
+  }
+
+  return { recovered, channelSnrDb: ch.measuredSnrDb, modRfSnippet, rxRfSnippet };
 }
 
 export function transmitAndReconstructVideoFrames(
@@ -294,6 +366,10 @@ export function transmitAndReconstructVideoFrames(
     const errorRgba = new Uint8ClampedArray(origRgba.length);
 
     let channelSnrDb = 0;
+    const midRow = Math.floor(frame.height / 2);
+    const rowStart = midRow * frame.width;
+    let sampleLineModRf: number[] = [];
+    let sampleLineRxRf: number[] = [];
 
     if (params.colorMode === 'grayscale') {
       const yIn = new Float64Array(pixelCount);
@@ -304,8 +380,16 @@ export function transmitAndReconstructVideoFrames(
         yIn[p] = luma / 255;
       }
 
-      const tx = transmitScanlineChannel(yIn, params, baseSeed + fIdx * 7);
+      const tx = transmitScanlineChannel(
+        yIn,
+        params,
+        baseSeed + fIdx * 7,
+        rowStart,
+        frame.width
+      );
       channelSnrDb = tx.channelSnrDb;
+      sampleLineModRf = tx.modRfSnippet;
+      sampleLineRxRf = tx.rxRfSnippet;
 
       for (let p = 0; p < pixelCount; p++) {
         const idx = p * 4;
@@ -326,10 +410,18 @@ export function transmitAndReconstructVideoFrames(
         bIn[p] = origRgba[idx + 2] / 255;
       }
 
-      const txR = transmitScanlineChannel(rIn, params, baseSeed + fIdx * 13);
+      const txR = transmitScanlineChannel(
+        rIn,
+        params,
+        baseSeed + fIdx * 13,
+        rowStart,
+        frame.width
+      );
       const txG = transmitScanlineChannel(gIn, params, baseSeed + fIdx * 13 + 1);
       const txB = transmitScanlineChannel(bIn, params, baseSeed + fIdx * 13 + 2);
       channelSnrDb = (txR.channelSnrDb + txG.channelSnrDb + txB.channelSnrDb) / 3;
+      sampleLineModRf = txR.modRfSnippet;
+      sampleLineRxRf = txR.rxRfSnippet;
 
       for (let p = 0; p < pixelCount; p++) {
         const idx = p * 4;
@@ -402,8 +494,6 @@ export function transmitAndReconstructVideoFrames(
     const correlation = denom > 1e-9 ? cov / denom : 0;
 
     // Capture middle horizontal scanline for 1D waveform comparison plot
-    const midRow = Math.floor(frame.height / 2);
-    const rowStart = midRow * frame.width;
     const sampleLineOrig: number[] = [];
     const sampleLineRecon: number[] = [];
     for (let x = 0; x < frame.width; x++) {
@@ -425,6 +515,8 @@ export function transmitAndReconstructVideoFrames(
       channelSnrDb,
       sampleLineOrig,
       sampleLineRecon,
+      sampleLineModRf,
+      sampleLineRxRf,
     });
 
     sumMse += mse;

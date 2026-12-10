@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
 import type { Data, Layout } from 'plotly.js';
 import { ControlSlider } from '../components/ControlSlider';
+import { CtSignalControls } from '../components/CtSignalControls';
 import { LabEducationalPanel } from '../components/LabEducationalPanel';
 import {
   AudioPlaybackComparisonCard,
@@ -12,7 +13,13 @@ import {
   type LabInputSource,
 } from '../components/MediaInputPanel';
 import { PlotlyChart } from '../components/PlotlyChart';
+import { SignalTransformsPanel } from '../components/SignalTransformsPanel';
 import { TestReportPanel } from '../components/TestReportPanel';
+import {
+  DEFAULT_CT_MESSAGE_CONFIG,
+  generateCtMessageSamples,
+  type CtMessageConfig,
+} from '../dsp/ctMessageAdapter';
 import {
   simulateAM,
   simulateAmAudioPlayback,
@@ -68,9 +75,16 @@ export const DEFAULT_AM_PARAMS: AMParams = {
 
 export function AMModulationLab() {
   const [inputSource, setInputSource] = useState<AMInputSource>('math');
+  const [mathMode, setMathMode] = useState<'classic' | 'ct'>('classic');
+  const [ctConfig, setCtConfig] = useState<CtMessageConfig>(() => ({
+    ...DEFAULT_CT_MESSAGE_CONFIG,
+    signalType: 'sawtooth',
+    amplitude: 1.0,
+    frequencyHz: 25,
+  }));
   const [params, setParams] = useState<AMParams>(DEFAULT_AM_PARAMS);
   const [activeStageTab, setActiveStageTab] = useState<
-    'mod' | 'spectrum' | 'demod' | 'tests'
+    'mod' | 'spectrum' | 'demod' | 'transforms' | 'tests'
   >('mod');
 
   // Plot overlays
@@ -263,6 +277,24 @@ export function AMModulationLab() {
         noiseSeed: 5150 + selectedFrameIdx * 17,
       };
     }
+    if (inputSource === 'math' && mathMode === 'ct') {
+      const ctGen = generateCtMessageSamples(
+        ctConfig,
+        params.samplingRate,
+        params.duration
+      );
+      return {
+        ...params,
+        messageAmplitude: ctConfig.amplitude,
+        modulationIndex: params.linkModulationIndex
+          ? ctConfig.amplitude / params.carrierAmplitude
+          : params.modulationIndex,
+        messageBandwidthHz: ctGen.bandwidthHz,
+        rawMessageSamples: ctGen.samples,
+        rawMessageSampleRate: params.samplingRate,
+        noiseSeed: 1991,
+      };
+    }
     return {
       ...params,
       rawMessageSamples: null,
@@ -270,6 +302,8 @@ export function AMModulationLab() {
     };
   }, [
     inputSource,
+    mathMode,
+    ctConfig,
     params,
     audioInterval,
     audioData.sampleRate,
@@ -280,9 +314,9 @@ export function AMModulationLab() {
   const sim = useMemo(() => simulateAM(effectiveParams), [effectiveParams]);
   const { metrics } = sim;
 
-  const effectiveMu = params.linkModulationIndex
-    ? params.messageAmplitude / params.carrierAmplitude
-    : params.modulationIndex;
+  const effectiveMu = effectiveParams.linkModulationIndex
+    ? effectiveParams.messageAmplitude / effectiveParams.carrierAmplitude
+    : effectiveParams.modulationIndex;
 
   // Full-clip audio playback reconstruction (up to 2.0 s) when in Audio mode
   const audioPlaybackResult = useMemo(() => {
@@ -1121,6 +1155,17 @@ export function AMModulationLab() {
           </button>
           <button
             type="button"
+            onClick={() => setActiveStageTab('transforms')}
+            className={`rounded px-3 py-1 text-xs font-medium whitespace-nowrap ${
+              activeStageTab === 'transforms'
+                ? 'bg-white text-slate-900 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Transforms (FT &amp; Hilbert)
+          </button>
+          <button
+            type="button"
             onClick={() => setActiveStageTab('tests')}
             className={`rounded px-3 py-1 text-xs font-medium whitespace-nowrap ${
               activeStageTab === 'tests'
@@ -1140,42 +1185,89 @@ export function AMModulationLab() {
           {/* Source-specific Input Controls */}
           {inputSource === 'math' && (
             <div className="space-y-3">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
                   Mathematical Message m(t)
                 </span>
                 <div className="flex items-center gap-1 rounded bg-slate-100 p-0.5">
-                  {(['sinusoid', 'triangle', 'square'] as const).map((wf) => (
-                    <button
-                      key={wf}
-                      type="button"
-                      onClick={() =>
-                        setParams((p) => ({ ...p, messageWaveform: wf }))
-                      }
-                      className={`rounded px-2 py-0.5 text-[11px] font-medium capitalize ${
-                        params.messageWaveform === wf
-                          ? 'bg-white text-slate-900 shadow-xs'
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      {wf === 'sinusoid' ? 'Sine' : wf}
-                    </button>
-                  ))}
+                  <button
+                    type="button"
+                    onClick={() => setMathMode('classic')}
+                    className={`rounded px-2 py-0.5 text-[11px] font-medium ${
+                      mathMode === 'classic'
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Preset (3)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMathMode('ct')}
+                    className={`rounded px-2 py-0.5 text-[11px] font-medium ${
+                      mathMode === 'ct'
+                        ? 'bg-white text-blue-700 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    All 11 CT
+                  </button>
                 </div>
               </div>
 
-              <ControlSlider
-                label="Message Frequency (fm)"
-                value={params.messageFrequency}
-                min={5}
-                max={150}
-                step={1}
-                unit="Hz"
-                decimals={0}
-                onChange={(v) =>
-                  setParams((p) => ({ ...p, messageFrequency: v }))
-                }
-              />
+              {mathMode === 'classic' ? (
+                <>
+                  <div className="grid grid-cols-3 gap-1 rounded bg-slate-100 p-0.5">
+                    {(['sinusoid', 'triangle', 'square'] as const).map((wf) => (
+                      <button
+                        key={wf}
+                        type="button"
+                        onClick={() =>
+                          setParams((p) => ({ ...p, messageWaveform: wf }))
+                        }
+                        className={`rounded px-2 py-0.5 text-[11px] font-medium capitalize ${
+                          params.messageWaveform === wf
+                            ? 'bg-white text-slate-900 shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {wf === 'sinusoid' ? 'Sine' : wf}
+                      </button>
+                    ))}
+                  </div>
+
+                  <ControlSlider
+                    label="Message Frequency (fm)"
+                    value={params.messageFrequency}
+                    min={5}
+                    max={150}
+                    step={1}
+                    unit="Hz"
+                    decimals={0}
+                    onChange={(v) =>
+                      setParams((p) => ({ ...p, messageFrequency: v }))
+                    }
+                  />
+                </>
+              ) : (
+                <CtSignalControls
+                  config={ctConfig}
+                  onChange={(next) => {
+                    setCtConfig(next);
+                    setParams((p) => ({
+                      ...p,
+                      messageAmplitude: next.amplitude,
+                      messageFrequency: next.frequencyHz,
+                      modulationIndex: p.linkModulationIndex
+                        ? next.amplitude / p.carrierAmplitude
+                        : p.modulationIndex,
+                    }));
+                  }}
+                  freqRange={{ min: 5, max: 150, step: 1 }}
+                  amplitudeRange={{ min: 0.2, max: 4.0, step: 0.1 }}
+                  label="Continuous-Time Message m(t)"
+                />
+              )}
             </div>
           )}
 
@@ -1779,11 +1871,28 @@ export function AMModulationLab() {
             </div>
           )}
 
+          {activeStageTab === 'transforms' && (
+            <SignalTransformsPanel
+              primaryLabel="Conditioned Message m(t)"
+              primaryTime={sim.t}
+              primarySignal={sim.message}
+              secondaryLabel="AM Modulated s(t)"
+              secondaryTime={sim.t}
+              secondarySignal={sim.modulated}
+              defaultMaxFreqHz={Math.min(
+                effectiveParams.samplingRate / 2,
+                effectiveParams.carrierFrequency + 500
+              )}
+              freqSpanMaxHz={effectiveParams.samplingRate / 2}
+              timeUnit="ms"
+            />
+          )}
+
           {activeStageTab === 'tests' && (
             <div className="rounded-lg border border-slate-200 bg-white p-5">
               <TestReportPanel
                 title="AM Modulation & Demodulation Lab Verification Suite"
-                subtitle="Validates mathematical AM, over-modulation, quadrature null, audio/video extraction, audio/video AM transmission, full-frame reconstruction, and channel noise effects."
+                subtitle="Validates mathematical AM, continuous-time waveforms, over-modulation, quadrature null, audio/video extraction, audio/video AM transmission, Fourier/Hilbert transforms, and channel noise effects."
                 rows={testRows}
                 onExecute={() => setTestRows(runAmLabTestSuite())}
                 onReset={() => setTestRows(createNotTestedAmReport())}

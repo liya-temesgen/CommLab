@@ -5,6 +5,12 @@ import {
 } from './am';
 import type { LabTestReportRow } from './dsbScTests';
 import {
+  DEFAULT_CT_MESSAGE_CONFIG,
+  generateCtMessageSamples,
+} from './ctMessageAdapter';
+import {
+  computeSampledArrayCTFT,
+  computeSampledArrayHilbert,
   extractAudioInterval,
   extractFrameScanline,
   generateSyntheticStereoTestAudio,
@@ -88,6 +94,20 @@ const AM_TEST_DEFINITIONS: Array<{
     category: 'Parameter Effects',
     inputParams: 'μ=0.35 vs μ=0.85 sideband amp; τ=8ms vs τ=90ms clipping',
     acceptanceCriteria: 'Sideband ratio ≈ 0.85/0.35 & τ=90ms raises Envelope RMSE',
+  },
+  {
+    id: 'AM-11',
+    name: 'Extended Continuous-Time Signals (Sawtooth & Rect Pulse)',
+    category: 'CT Signal Input',
+    inputParams: 'Sawtooth (25 Hz) & Rect pulse (0.04 s) via AM fc=600 Hz, μ=0.7',
+    acceptanceCriteria: 'Coherent ρ ≥ 0.96 for sawtooth and rect continuous-time messages',
+  },
+  {
+    id: 'AM-12',
+    name: 'AM Signal CTFT & Hilbert Analytic Envelope',
+    category: 'Signal Transforms',
+    inputParams: 'AM cosine μ=0.6, fc=400 Hz, Ac=2 V → CTFT & |z(t)| Hilbert check',
+    acceptanceCriteria: 'CTFT peak at 400 Hz & Analytic |z(t)| tracks ideal envelope (ρ ≥ 0.98)',
   },
 ];
 
@@ -467,6 +487,103 @@ export function runAmLabTestSuite(): LabTestReportRow[] {
       theoretical: `Sideband ratio=${ratioExpected.toFixed(3)}; τ=90ms clipping`,
       measured: `Ratio=${ratioMeasured.toFixed(3)}, RMSE(8ms)=${simHighMu.metrics.envelopeRmseV.toFixed(3)}V → RMSE(90ms)=${simBadTau.metrics.envelopeRmseV.toFixed(3)}V`,
       errorDesc: `ΔRatio=${ratioErr.toFixed(4)}`,
+      status: pass ? 'PASS' : 'FAIL',
+      passed: pass,
+    });
+  }
+
+  // AM-11: Extended Continuous-Time Signals (Sawtooth & Rect Pulse)
+  {
+    const def = AM_TEST_DEFINITIONS[10];
+    const sawGen = generateCtMessageSamples(
+      { ...DEFAULT_CT_MESSAGE_CONFIG, signalType: 'sawtooth', frequencyHz: 25, amplitude: 1.4 },
+      8000,
+      0.16
+    );
+    const rectGen = generateCtMessageSamples(
+      { ...DEFAULT_CT_MESSAGE_CONFIG, signalType: 'rect', pulseWidthSec: 0.04, amplitude: 1.4 },
+      8000,
+      0.16
+    );
+    const simSaw = simulateAM({
+      ...BASE_MATH_PARAMS,
+      carrierFrequency: 600,
+      modulationIndex: 0.7,
+      linkModulationIndex: false,
+      duration: 0.16,
+      lpfCutoffHz: 250,
+      rawMessageSamples: sawGen.samples,
+      rawMessageSampleRate: 8000,
+      messageBandwidthHz: sawGen.bandwidthHz,
+    });
+    const simRect = simulateAM({
+      ...BASE_MATH_PARAMS,
+      carrierFrequency: 600,
+      modulationIndex: 0.7,
+      linkModulationIndex: false,
+      duration: 0.16,
+      lpfCutoffHz: 250,
+      rawMessageSamples: rectGen.samples,
+      rawMessageSampleRate: 8000,
+      messageBandwidthHz: rectGen.bandwidthHz,
+    });
+    const pass =
+      simSaw.metrics.coherentCorrelation >= 0.96 &&
+      simRect.metrics.coherentCorrelation >= 0.96;
+    rows.push({
+      ...def,
+      theoretical: 'Coherent ρ ≥ 0.96 across periodic & pulse CT waveforms',
+      measured: `Sawtooth ρ=${simSaw.metrics.coherentCorrelation.toFixed(4)}, Rect ρ=${simRect.metrics.coherentCorrelation.toFixed(4)}`,
+      errorDesc: `Saw RMSE=${simSaw.metrics.coherentRmseV.toFixed(3)} V`,
+      status: pass ? 'PASS' : 'FAIL',
+      passed: pass,
+    });
+  }
+
+  // AM-12: AM Signal CTFT & Hilbert Analytic Envelope
+  {
+    const def = AM_TEST_DEFINITIONS[11];
+    const sim = simulateAM({
+      ...BASE_MATH_PARAMS,
+      messageAmplitude: 1.2,
+      modulationIndex: 0.6,
+      duration: 0.12,
+    });
+    const ctft = computeSampledArrayCTFT(sim.modulated, sim.t, 600, 301);
+    const hilb = computeSampledArrayHilbert(sim.modulated, sim.t);
+    const posPeak = ctft.dominantFrequencies.find((p) => p.frequencyHz > 0);
+    const peakF = posPeak?.frequencyHz ?? 0;
+    const freqErr = Math.abs(peakF - 400);
+
+    // Correlation between analytic |z(t)| and ideal envelope away from 8% boundaries
+    const skip = Math.round(hilb.instantaneousAmplitude.length * 0.08);
+    const end = hilb.instantaneousAmplitude.length - skip;
+    let meanA = 0;
+    let meanB = 0;
+    const n = Math.max(1, end - skip);
+    for (let i = skip; i < end; i++) {
+      meanA += hilb.instantaneousAmplitude[i];
+      meanB += sim.idealEnvelopeUpper[i];
+    }
+    meanA /= n;
+    meanB /= n;
+    let cov = 0;
+    let va = 0;
+    let vb = 0;
+    for (let i = skip; i < end; i++) {
+      const da = hilb.instantaneousAmplitude[i] - meanA;
+      const db = sim.idealEnvelopeUpper[i] - meanB;
+      cov += da * db;
+      va += da * da;
+      vb += db * db;
+    }
+    const envCorr = va > 1e-12 && vb > 1e-12 ? cov / Math.sqrt(va * vb) : 0;
+    const pass = freqErr <= 4 && envCorr >= 0.98;
+    rows.push({
+      ...def,
+      theoretical: 'Carrier peak at 400.0 Hz; Analytic |z(t)| matches ideal AM envelope (ρ ≥ 0.98)',
+      measured: `Peak f=${peakF.toFixed(1)} Hz, |z(t)| ρ=${envCorr.toFixed(4)}`,
+      errorDesc: `Δfc=${freqErr.toFixed(2)} Hz`,
       status: pass ? 'PASS' : 'FAIL',
       passed: pass,
     });

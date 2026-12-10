@@ -1,5 +1,11 @@
+import {
+  DEFAULT_CT_MESSAGE_CONFIG,
+  generateCtMessageSamples,
+} from './ctMessageAdapter';
 import { computeHilbertTransform } from './hilbert';
 import {
+  computeSampledArrayCTFT,
+  computeSampledArrayHilbert,
   extractAudioInterval,
   extractFrameScanline,
   extractTemporalVideoSignal,
@@ -997,6 +1003,101 @@ export function runSsbScTestSuite(): LabTestReportRow[] {
       measured: `ρ_audio=${rAudio.metrics.correlation.toFixed(3)}, ρ_video=${rVideo.metrics.correlation.toFixed(3)}, ΔMath=${maxDiff.toExponential(1)}`,
       errorDesc: allFinite ? 'All pipeline metrics finite' : 'Non-finite metric detected',
       acceptanceCriteria: 'All metrics finite, Math baseline exact before & after switching',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // SSB-22: Extended Continuous-Time Signals (Sawtooth & Rect)
+  {
+    const saw = generateCtMessageSamples(
+      { ...DEFAULT_CT_MESSAGE_CONFIG, signalType: 'sawtooth', frequencyHz: 400, amplitude: 1.5 },
+      48000,
+      0.04
+    );
+    const rect = generateCtMessageSamples(
+      { ...DEFAULT_CT_MESSAGE_CONFIG, signalType: 'rect', pulseWidthSec: 0.012, amplitude: 1.5 },
+      48000,
+      0.04
+    );
+    const simSaw = simulateSsbSc({
+      ...BASE_SSB_TEST_PARAMS,
+      method: 'phase-shift',
+      sideband: 'USB',
+      lpfCutoffHz: 3200,
+      rawMessageSamples: saw.samples,
+      rawMessageSampleRate: 48000,
+      messageBandwidthHz: saw.bandwidthHz,
+    });
+    const simRect = simulateSsbSc({
+      ...BASE_SSB_TEST_PARAMS,
+      method: 'phase-shift',
+      sideband: 'LSB',
+      lpfCutoffHz: 3200,
+      rawMessageSamples: rect.samples,
+      rawMessageSampleRate: 48000,
+      messageBandwidthHz: rect.bandwidthHz,
+    });
+    const passed =
+      simSaw.metrics.correlation > 0.96 &&
+      simRect.metrics.correlation > 0.96 &&
+      simSaw.metrics.sidebandSuppressionDb > 22;
+
+    results.push({
+      id: 'SSB-22',
+      name: 'Extended Continuous-Time Signals (Sawtooth & Rect Pulse)',
+      category: 'Media Input · CT Signals',
+      inputParams: 'Sawtooth (400 Hz, USB) & Rect Pulse (12 ms, LSB) @ fc=8000 Hz',
+      theoretical: 'Coherent ρ > 0.96 & sideband suppression > 22 dB for CT waveforms',
+      measured: `ρ_saw=${simSaw.metrics.correlation.toFixed(4)} (${simSaw.metrics.sidebandSuppressionDb.toFixed(1)} dB), ρ_rect=${simRect.metrics.correlation.toFixed(4)}`,
+      errorDesc: `MSE_saw=${simSaw.metrics.mseV2.toExponential(2)} V²`,
+      acceptanceCriteria: 'ρ > 0.96 for sawtooth/rect and sideband suppression > 22 dB',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // SSB-23: SSB Analytic Envelope & CTFT Single-Sideband Peak
+  {
+    const simTone = simulateSsbSc({
+      ...BASE_SSB_TEST_PARAMS,
+      messageWaveform: 'sinusoid',
+      messageAmplitude: 1.5,
+      messageFrequency: 500,
+      carrierAmplitude: 2.0,
+      carrierFrequency: 8000,
+      sideband: 'USB',
+      method: 'phase-shift',
+    });
+    const ctft = computeSampledArrayCTFT(simTone.transmitted, simTone.t, 10000, 351);
+    const hilb = computeSampledArrayHilbert(simTone.transmitted, simTone.t);
+    const peakFreq = ctft.dominantFrequencies[0]?.frequencyHz ?? 0;
+    const freqErr = Math.abs(peakFreq - 8500);
+
+    // Pure single-tone SSB is a complex exponential real part with constant envelope Ac*Am/2 = 1.5 V
+    const skip = Math.round(hilb.instantaneousAmplitude.length * 0.12);
+    const end = hilb.instantaneousAmplitude.length - skip;
+    let sumEnv = 0;
+    let sumSqErr = 0;
+    const n = Math.max(1, end - skip);
+    for (let i = skip; i < end; i++) {
+      sumEnv += hilb.instantaneousAmplitude[i];
+      const d = hilb.instantaneousAmplitude[i] - 1.5;
+      sumSqErr += d * d;
+    }
+    const meanEnv = sumEnv / n;
+    const envRmse = Math.sqrt(sumSqErr / n);
+    const passed = freqErr <= 45 && envRmse < 0.08;
+
+    results.push({
+      id: 'SSB-23',
+      name: 'SSB Analytic Signal Envelope |z(t)| & CTFT Verification',
+      category: 'Transforms · FT & Hilbert',
+      inputParams: 'Sine 500 Hz USB (fc=8000 Hz, Ac=2 V, Am=1.5 V) → CTFT & |z(t)|',
+      theoretical: 'Single spectral peak at 8500 Hz; constant analytic envelope |z(t)| = 1.50 V',
+      measured: `Peak=${peakFreq.toFixed(1)} Hz, mean |z(t)|=${meanEnv.toFixed(3)} V`,
+      errorDesc: `Δf=${freqErr.toFixed(1)} Hz, env RMSE=${envRmse.toFixed(4)} V`,
+      acceptanceCriteria: 'USB CTFT peak at fc+fm (±45 Hz) & constant envelope RMSE < 0.08 V',
       status: passed ? 'PASS' : 'FAIL',
       passed,
     });

@@ -5,13 +5,22 @@ import {
   Play,
   RotateCcw,
   Square,
-  Upload,
   Volume2,
 } from 'lucide-react';
 import type { Data, Layout } from 'plotly.js';
 import { ControlSlider } from '../components/ControlSlider';
+import { CtSignalControls } from '../components/CtSignalControls';
 import { LabEducationalPanel } from '../components/LabEducationalPanel';
+import {
+  AudioSourceControls,
+  InputSourceSelector,
+  VideoSourceControls,
+  VideoTransmissionStageCard,
+  type LabInputSource,
+} from '../components/MediaInputPanel';
 import { PlotlyChart } from '../components/PlotlyChart';
+import { SignalTransformsPanel } from '../components/SignalTransformsPanel';
+import { TestReportPanel } from '../components/TestReportPanel';
 import {
   processAudioTransmission,
   type AudioAMDemodType,
@@ -19,11 +28,31 @@ import {
   type AudioTxParams,
 } from '../dsp/audioTx';
 import {
-  createWavBlobFromMono,
-  decodeMediaAudioFile,
-  generateSampleTestAudio,
-  type DecodedAudioInfo,
-} from '../dsp/webAudio';
+  createNotTestedAudioReport,
+  runAudioTxTestSuite,
+} from '../dsp/audioTxTests';
+import {
+  DEFAULT_CT_MESSAGE_CONFIG,
+  generateCtAudioBuffer,
+  type CtMessageConfig,
+} from '../dsp/ctMessageAdapter';
+import type { LabTestReportRow } from '../dsp/dsbScTests';
+import {
+  decodeMultiChannelAudioFile,
+  extractFrameScanline,
+  extractTemporalVideoSignal,
+  extractVideoFramesFromFile,
+  generateSyntheticStereoTestAudio,
+  generateSyntheticVideoFrames,
+  getAudioChannelArray,
+  type AudioChannelChoice,
+  type ExtractedVideoFrameData,
+  type ExtractedVideoMetadata,
+  type MultiChannelAudioData,
+  type VideoComponentChoice,
+  type VideoExtractionMode,
+} from '../dsp/mediaInputs';
+import { createWavBlobFromMono } from '../dsp/webAudio';
 
 const DEFAULT_AUDIO_PARAMS: AudioTxParams = {
   modulation: 'AM',
@@ -37,6 +66,15 @@ const DEFAULT_AUDIO_PARAMS: AudioTxParams = {
   channelSnrDb: 22,
   agcEnabled: true,
   loPhaseErrorDeg: 0,
+};
+
+const DEFAULT_CT_AUDIO_CONFIG: CtMessageConfig = {
+  ...DEFAULT_CT_MESSAGE_CONFIG,
+  signalType: 'cosine',
+  amplitude: 1.0,
+  frequencyHz: 440,
+  comp2Amplitude: 0.5,
+  comp2FrequencyHz: 880,
 };
 
 interface AudioPlayerBarProps {
@@ -274,44 +312,276 @@ function AudioBufferPlayer({
   );
 }
 
+/**
+ * Converts an arbitrary 1D video-derived vector (spatial scanline or temporal ROI trace)
+ * into a periodic 16 kHz baseband audio waveform so video patterns can be modulated,
+ * transmitted, heard, and inspected in the Audio Lab.
+ */
+function synthesizeAudioFromVideoVector(
+  vec: number[],
+  durationSec = 1.4,
+  sampleRate = 16000,
+  fundamentalHz = 220
+): Float32Array {
+  const N = Math.max(256, Math.round(sampleRate * durationSec));
+  const out = new Float32Array(N);
+  const M = vec.length;
+  if (M < 2) return out;
+
+  // Remove DC and normalize peak
+  let mean = 0;
+  for (let i = 0; i < M; i++) mean += vec[i];
+  mean /= M;
+  let peak = 0;
+  const centered = new Float64Array(M);
+  for (let i = 0; i < M; i++) {
+    centered[i] = vec[i] - mean;
+    const a = Math.abs(centered[i]);
+    if (a > peak) peak = a;
+  }
+  const scale = peak > 1e-6 ? 0.85 / peak : 1;
+  for (let i = 0; i < M; i++) centered[i] *= scale;
+
+  const periodSamples = Math.max(16, sampleRate / fundamentalHz);
+  for (let n = 0; n < N; n++) {
+    const phase = ((n % periodSamples) / periodSamples) * (M - 1);
+    const i0 = Math.floor(phase);
+    const i1 = Math.min(M - 1, i0 + 1);
+    const f = phase - i0;
+    const t = n / sampleRate;
+    const edgeFade = Math.min(1, t / 0.015) * Math.min(1, (durationSec - t) / 0.015);
+    out[n] = (centered[i0] * (1 - f) + centered[i1] * f) * edgeFade;
+  }
+  return out;
+}
+
 export function AudioTransmissionLab() {
-  const [audioInfo, setAudioInfo] = useState<DecodedAudioInfo>(() => generateSampleTestAudio());
+  const [inputSource, setInputSource] = useState<LabInputSource>('audio');
+  const [ctAudioConfig, setCtAudioConfig] = useState<CtMessageConfig>(DEFAULT_CT_AUDIO_CONFIG);
+
+  // Audio upload + stereo channel state
+  const [audioData, setAudioData] = useState<MultiChannelAudioData>(() =>
+    generateSyntheticStereoTestAudio(44100, 1.5)
+  );
+  const [audioChannel, setAudioChannel] = useState<AudioChannelChoice>('mono');
+  const [audioStartSec, setAudioStartSec] = useState(0);
+  const [audioIntervalSec, setAudioIntervalSec] = useState(1.5);
+  const [audioError, setAudioError] = useState<string | null>(null);
+
+  // Video upload + extraction state
+  const initialVideo = useMemo(() => generateSyntheticVideoFrames(160, 120, 12), []);
+  const [videoMeta, setVideoMeta] = useState<ExtractedVideoMetadata>(initialVideo.metadata);
+  const [videoFrames, setVideoFrames] = useState<ExtractedVideoFrameData[]>(initialVideo.frames);
+  const [videoObjectUrl, setVideoObjectUrl] = useState<string | null>(null);
+  const [selectedFrameIdx, setSelectedFrameIdx] = useState(0);
+  const [isSteppingFrames, setIsSteppingFrames] = useState(false);
+  const [extractionMode, setExtractionMode] = useState<VideoExtractionMode>('horizontal');
+  const [scanPosition, setScanPosition] = useState(72);
+  const [roiX, setRoiX] = useState(80);
+  const [roiY, setRoiY] = useState(86);
+  const [roiRadius, setRoiRadius] = useState(4);
+  const [videoComponent, setVideoComponent] = useState<VideoComponentChoice>('luminance');
+  const [videoProgress, setVideoProgress] = useState<number | null>(null);
+  const [videoError, setVideoError] = useState<string | null>(null);
+
   const [params, setParams] = useState<AudioTxParams>(DEFAULT_AUDIO_PARAMS);
-  const [uploadError, setUploadError] = useState<string | null>(null);
-  const [isDecoding, setIsDecoding] = useState(false);
-  const [activePlotTab, setActivePlotTab] = useState<'baseband' | 'rf' | 'spectrum'>('baseband');
+  const [activePlotTab, setActivePlotTab] = useState<
+    'baseband' | 'rf' | 'spectrum' | 'transforms' | 'tests'
+  >('baseband');
   const [spectrumScale, setSpectrumScale] = useState<'linear' | 'db'>('db');
   const [noiseSeed, setNoiseSeed] = useState(101);
+  const [testReport, setTestReport] = useState<LabTestReportRow[]>(() =>
+    createNotTestedAudioReport()
+  );
+
+  // Cleanup blob URL on change/unmount
+  useEffect(() => {
+    return () => {
+      if (videoObjectUrl) URL.revokeObjectURL(videoObjectUrl);
+    };
+  }, [videoObjectUrl]);
+
+  // Step through video frames interactively when enabled
+  useEffect(() => {
+    if (!isSteppingFrames || inputSource !== 'video' || videoFrames.length < 2) return;
+    const id = window.setInterval(() => {
+      setSelectedFrameIdx((prev) => (prev + 1) % videoFrames.length);
+    }, 280);
+    return () => window.clearInterval(id);
+  }, [isSteppingFrames, inputSource, videoFrames.length]);
+
+  const activeFrame = useMemo(
+    () => videoFrames[Math.min(selectedFrameIdx, Math.max(0, videoFrames.length - 1))],
+    [videoFrames, selectedFrameIdx]
+  );
+
+  // Build active source mono samples + metadata from whichever inputSource is selected
+  const activeSourceInfo = useMemo(() => {
+    if (inputSource === 'math') {
+      const buf = generateCtAudioBuffer(ctAudioConfig, 16000, 1.6);
+      return {
+        samples: buf.samples,
+        sampleRate: buf.sampleRate,
+        channels: 1,
+        durationSec: buf.samples.length / buf.sampleRate,
+        fileName: `CT Signal (${ctAudioConfig.signalType}) · ${buf.equation}`,
+      };
+    }
+
+    if (inputSource === 'video') {
+      let vec: number[] = [];
+      let desc = '';
+      if (extractionMode === 'temporal-roi') {
+        const temporal = extractTemporalVideoSignal(
+          videoFrames,
+          roiX,
+          roiY,
+          roiRadius,
+          videoComponent,
+          true
+        );
+        vec = temporal.signal;
+        desc = `Temporal ROI (${roiX},${roiY})`;
+      } else {
+        const scan = extractFrameScanline(
+          activeFrame,
+          extractionMode,
+          scanPosition,
+          videoComponent,
+          true
+        );
+        vec = scan.signal;
+        desc =
+          extractionMode === 'horizontal'
+            ? `Row y=${scanPosition}`
+            : `Col x=${scanPosition}`;
+      }
+      const samples = synthesizeAudioFromVideoVector(vec, 1.4, 16000, 220);
+      return {
+        samples,
+        sampleRate: 16000,
+        channels: 1,
+        durationSec: 1.4,
+        fileName: `${videoMeta.fileName} (${desc}, Frame #${activeFrame.index + 1})`,
+      };
+    }
+
+    // Audio Input Mode: slice selected channel & time window [audioStartSec, audioStartSec + audioIntervalSec]
+    const chArr = getAudioChannelArray(audioData, audioChannel);
+    const fs = audioData.sampleRate;
+    const clampedStart = Math.max(0, Math.min(Math.max(0, audioData.durationSec - 0.05), audioStartSec));
+    const clampedDur = Math.max(0.05, Math.min(8, audioData.durationSec - clampedStart, audioIntervalSec));
+    const i0 = Math.max(0, Math.floor(clampedStart * fs));
+    const i1 = Math.min(chArr.length, Math.max(i0 + 64, Math.round((clampedStart + clampedDur) * fs)));
+    const slice = chArr.slice(i0, i1);
+    return {
+      samples: slice,
+      sampleRate: fs,
+      channels: audioData.channels,
+      durationSec: slice.length / fs,
+      fileName: `${audioData.fileName} [${audioChannel.toUpperCase()}]`,
+    };
+  }, [
+    inputSource,
+    ctAudioConfig,
+    extractionMode,
+    videoFrames,
+    roiX,
+    roiY,
+    roiRadius,
+    videoComponent,
+    activeFrame,
+    scanPosition,
+    videoMeta.fileName,
+    audioData,
+    audioChannel,
+    audioStartSec,
+    audioIntervalSec,
+  ]);
 
   const txResult = useMemo(
     () =>
       processAudioTransmission(
-        audioInfo.monoSamples,
-        audioInfo.sampleRate,
+        activeSourceInfo.samples,
+        activeSourceInfo.sampleRate,
         params,
         8,
         noiseSeed
       ),
-    [audioInfo, params, noiseSeed]
+    [activeSourceInfo, params, noiseSeed]
   );
 
   const { metrics } = txResult;
 
-  const handleFileUpload = async (file: File | undefined) => {
-    if (!file) return;
-    setUploadError(null);
-    setIsDecoding(true);
+  const audioWindowTimeSec = useMemo(
+    () => txResult.audioWindowTimeMs.map((ms) => ms / 1000),
+    [txResult.audioWindowTimeMs]
+  );
+
+  const handleUploadAudio = async (file: File) => {
+    setAudioError(null);
     try {
-      const decoded = await decodeMediaAudioFile(file);
-      if (decoded.monoSamples.length < 100) {
+      const decoded = await decodeMultiChannelAudioFile(file);
+      if (decoded.mono.length < 100) {
         throw new Error('Decoded audio file is empty or too short.');
       }
-      setAudioInfo(decoded);
+      setAudioData(decoded);
+      setAudioStartSec(0);
+      setAudioIntervalSec(Math.min(8, decoded.durationSec));
+      if (decoded.channels < 2 && audioChannel === 'right') {
+        setAudioChannel('mono');
+      }
+      setInputSource('audio');
     } catch (err) {
-      setUploadError(err instanceof Error ? err.message : 'Failed to decode audio file.');
-    } finally {
-      setIsDecoding(false);
+      setAudioError(err instanceof Error ? err.message : 'Failed to decode audio file.');
     }
+  };
+
+  const handleLoadSampleAudio = () => {
+    setAudioError(null);
+    const sample = generateSyntheticStereoTestAudio(44100, 1.5);
+    setAudioData(sample);
+    setAudioStartSec(0);
+    setAudioIntervalSec(1.5);
+  };
+
+  const handleUploadVideo = async (file: File) => {
+    setVideoError(null);
+    setVideoProgress(0);
+    const url = URL.createObjectURL(file);
+    try {
+      const extracted = await extractVideoFramesFromFile(url, file.name, 160, 24, setVideoProgress);
+      setVideoObjectUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return url;
+      });
+      setVideoMeta(extracted.metadata);
+      setVideoFrames(extracted.frames);
+      setSelectedFrameIdx(0);
+      setScanPosition(Math.floor(extracted.metadata.extractHeight * 0.5));
+      setRoiX(Math.floor(extracted.metadata.extractWidth * 0.5));
+      setRoiY(Math.floor(extracted.metadata.extractHeight * 0.5));
+      setInputSource('video');
+    } catch (err) {
+      URL.revokeObjectURL(url);
+      setVideoError(err instanceof Error ? err.message : 'Failed to extract video frames.');
+    } finally {
+      setVideoProgress(null);
+    }
+  };
+
+  const handleLoadSampleVideo = () => {
+    setVideoError(null);
+    setVideoProgress(null);
+    setVideoObjectUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return null;
+    });
+    const sample = generateSyntheticVideoFrames(160, 120, 12);
+    setVideoMeta(sample.metadata);
+    setVideoFrames(sample.frames);
+    setSelectedFrameIdx(0);
+    setScanPosition(72);
   };
 
   // Waveform Comparison Plot (Original vs Recovered)
@@ -330,7 +600,7 @@ export function AudioTransmissionLab() {
         y: txResult.originalWindow,
         type: 'scatter',
         mode: 'lines',
-        name: 'Original Audio m(t)',
+        name: 'Original Baseband m(t)',
         line: { color: '#0f172a', width: 1.6, dash: 'dash' },
       },
     ],
@@ -339,7 +609,7 @@ export function AudioTransmissionLab() {
 
   const audioWaveLayout = useMemo<Partial<Layout>>(
     () => ({
-      title: { text: 'Audio Baseband Comparison (250 ms Detail Window)' },
+      title: { text: 'Baseband Waveform Comparison (250 ms Detail Window)' },
       xaxis: { title: { text: 'Time t (ms)' } },
       yaxis: { title: { text: 'Normalized Amplitude' } },
     }),
@@ -482,9 +752,9 @@ export function AudioTransmissionLab() {
             Audio Input, Transmission &amp; Reconstruction Lab
           </h1>
           <p className="mt-0.5 text-xs text-slate-600">
-            Decode real audio via Web Audio API, bandlimit and oversample for alias-free AM / DSB-SC
-            / SSB / FM modulation, inject AWGN channel impairment, and play back the demodulated
-            output.
+            Modulate uploaded stereo audio, all 11 continuous-time waveforms, or video scanline
+            waveforms across AM / DSB-SC / SSB / FM with AWGN channel impairments, transforms, and
+            live playback.
           </p>
         </div>
 
@@ -500,8 +770,11 @@ export function AudioTransmissionLab() {
             type="button"
             onClick={() => {
               setParams(DEFAULT_AUDIO_PARAMS);
-              setAudioInfo(generateSampleTestAudio());
-              setUploadError(null);
+              setCtAudioConfig(DEFAULT_CT_AUDIO_CONFIG);
+              handleLoadSampleAudio();
+              handleLoadSampleVideo();
+              setAudioChannel('mono');
+              setInputSource('audio');
             }}
             className="flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
           >
@@ -511,61 +784,28 @@ export function AudioTransmissionLab() {
         </div>
       </div>
 
-      {/* Upload + Audio Metadata + Dual Playback Strip */}
+      {/* Dual Playback Strip */}
       <section className="rounded-lg border border-slate-200 bg-white p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex flex-wrap items-center gap-3">
-            <label className="flex items-center gap-2 rounded-md bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700 cursor-pointer transition-colors whitespace-nowrap">
-              <Upload className="h-3.5 w-3.5" />
-              {isDecoding ? 'Decoding Audio…' : 'Upload Audio File'}
-              <input
-                type="file"
-                accept="audio/*,video/mp4,video/webm"
-                className="hidden"
-                onChange={(e) => void handleFileUpload(e.target.files?.[0])}
-              />
-            </label>
-
-            <button
-              type="button"
-              onClick={() => {
-                setUploadError(null);
-                setAudioInfo(generateSampleTestAudio());
-              }}
-              className="rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
-            >
-              Load Sample Test Clip
-            </button>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+            Active Baseband Source → Receiver Output Playback
           </div>
-
           <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 font-mono tabular-nums">
-            <span className="font-sans font-semibold text-slate-900">{audioInfo.fileName}</span>
+            <span className="font-sans font-semibold text-slate-900 max-w-md truncate">
+              {activeSourceInfo.fileName}
+            </span>
             <span aria-hidden="true">·</span>
-            <span>{audioInfo.durationSec.toFixed(2)} s (proc: {metrics.processedDurationSec.toFixed(2)} s)</span>
+            <span>{metrics.processedDurationSec.toFixed(2)} s</span>
             <span aria-hidden="true">·</span>
-            <span>{audioInfo.sampleRate} Hz</span>
+            <span>{activeSourceInfo.sampleRate} Hz</span>
             <span aria-hidden="true">·</span>
-            <span>{audioInfo.channels} ch</span>
+            <span>{activeSourceInfo.channels} ch</span>
           </div>
         </div>
 
-        {uploadError && (
-          <div className="rounded-md border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs text-rose-800">
-            ✖ {uploadError}
-          </div>
-        )}
-
-        {audioInfo.durationSec > 8 && (
-          <div className="rounded-md border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs text-slate-600">
-            Note: To keep browser RF oversampling ({(metrics.rfSampleRate / 1000).toFixed(0)} kHz)
-            responsive in real time, the first 8.0 seconds of longer files are processed through the
-            modulation/channel chain.
-          </div>
-        )}
-
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <AudioBufferPlayer
-            label="Original Decoded Audio (Baseband m(t))"
+            label="Original Baseband Audio m(t)"
             samples={txResult.originalBaseband}
             sampleRate={txResult.basebandRate}
             accentClass="bg-slate-800 hover:bg-slate-900"
@@ -584,6 +824,65 @@ export function AudioTransmissionLab() {
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         <aside className="space-y-5 rounded-lg border border-slate-200 bg-white p-5 lg:col-span-4">
           <div className="space-y-2">
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              Message Source (CT / Audio / Video)
+            </span>
+            <InputSourceSelector value={inputSource} onChange={setInputSource} compact />
+          </div>
+
+          {inputSource === 'math' && (
+            <CtSignalControls
+              config={ctAudioConfig}
+              onChange={setCtAudioConfig}
+              freqRange={{ min: 150, max: 2500, step: 25 }}
+              amplitudeRange={{ min: 0.2, max: 2.0, step: 0.1 }}
+              allowDcOffset={false}
+              label="Continuous-Time Audio Signal (11 Waveforms)"
+            />
+          )}
+
+          {inputSource === 'audio' && (
+            <AudioSourceControls
+              audioData={audioData}
+              audioChannel={audioChannel}
+              onChannelChange={setAudioChannel}
+              audioStartSec={audioStartSec}
+              onStartSecChange={setAudioStartSec}
+              audioIntervalSec={audioIntervalSec}
+              onIntervalSecChange={setAudioIntervalSec}
+              maxIntervalSec={Math.max(0.2, Math.min(8, audioData.durationSec))}
+              onUploadFile={(file) => void handleUploadAudio(file)}
+              onLoadSample={handleLoadSampleAudio}
+              audioError={audioError}
+            />
+          )}
+
+          {inputSource === 'video' && (
+            <VideoSourceControls
+              videoMeta={videoMeta}
+              frames={videoFrames}
+              selectedFrameIdx={selectedFrameIdx}
+              onFrameIdxChange={setSelectedFrameIdx}
+              extractionMode={extractionMode}
+              onExtractionModeChange={setExtractionMode}
+              scanPosition={scanPosition}
+              onScanPositionChange={setScanPosition}
+              roiX={roiX}
+              onRoiXChange={setRoiX}
+              roiY={roiY}
+              onRoiYChange={setRoiY}
+              roiRadius={roiRadius}
+              onRoiRadiusChange={setRoiRadius}
+              videoComponent={videoComponent}
+              onVideoComponentChange={setVideoComponent}
+              onUploadFile={(file) => void handleUploadVideo(file)}
+              onLoadSample={handleLoadSampleVideo}
+              videoProgress={videoProgress}
+              videoError={videoError}
+            />
+          )}
+
+          <div className="space-y-2 border-t border-slate-100 pt-4">
             <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
               Modulation Scheme
             </span>
@@ -754,41 +1053,50 @@ export function AudioTransmissionLab() {
 
         {/* Right Visualizations & Quantitative Comparison */}
         <div className="space-y-5 lg:col-span-8">
+          {inputSource === 'video' && (
+            <VideoTransmissionStageCard
+              title="Video Scanline / Temporal Signal Extraction"
+              subtitle="Extracted scanline or temporal ROI intensity from uploaded video frames is synthesized into a 16 kHz baseband waveform and transmitted over the RF link."
+              videoObjectUrl={videoObjectUrl}
+              activeFrame={activeFrame}
+              framesLength={videoFrames.length}
+              selectedFrameIdx={selectedFrameIdx}
+              onFrameIdxChange={setSelectedFrameIdx}
+              isSteppingFrames={isSteppingFrames}
+              onToggleStepping={() => setIsSteppingFrames((v) => !v)}
+              extractionMode={extractionMode}
+              scanPosition={scanPosition}
+              roiX={roiX}
+              roiY={roiY}
+              roiRadius={roiRadius}
+              videoComponent={videoComponent}
+            />
+          )}
+
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-4 py-2.5">
-            <div className="flex items-center gap-1 rounded-md bg-slate-100 p-1">
-              <button
-                type="button"
-                onClick={() => setActivePlotTab('baseband')}
-                className={`rounded px-3 py-1 text-xs font-medium whitespace-nowrap ${
-                  activePlotTab === 'baseband'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Audio Waveforms
-              </button>
-              <button
-                type="button"
-                onClick={() => setActivePlotTab('rf')}
-                className={`rounded px-3 py-1 text-xs font-medium whitespace-nowrap ${
-                  activePlotTab === 'rf'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                RF Modulated &amp; Noisy Rx
-              </button>
-              <button
-                type="button"
-                onClick={() => setActivePlotTab('spectrum')}
-                className={`rounded px-3 py-1 text-xs font-medium whitespace-nowrap ${
-                  activePlotTab === 'spectrum'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Frequency Spectra
-              </button>
+            <div className="flex flex-wrap items-center gap-1 rounded-md bg-slate-100 p-1">
+              {(
+                [
+                  { id: 'baseband', label: 'Audio Waveforms' },
+                  { id: 'rf', label: 'RF Modulated & Noisy Rx' },
+                  { id: 'spectrum', label: 'Frequency Spectra' },
+                  { id: 'transforms', label: 'Transforms (FT & Hilbert)' },
+                  { id: 'tests', label: `Test Suite (${testReport.length})` },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActivePlotTab(tab.id)}
+                  className={`rounded px-3 py-1 text-xs font-medium whitespace-nowrap ${
+                    activePlotTab === tab.id
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
             </div>
 
             {activePlotTab === 'spectrum' && (
@@ -840,6 +1148,32 @@ export function AudioTransmissionLab() {
             </div>
           )}
 
+          {activePlotTab === 'transforms' && (
+            <SignalTransformsPanel
+              primaryLabel="Original Audio Window m(t)"
+              primaryTime={audioWindowTimeSec}
+              primarySignal={txResult.originalWindow}
+              secondaryLabel={`Recovered (${params.modulation}) m̂(t)`}
+              secondaryTime={audioWindowTimeSec}
+              secondarySignal={txResult.recoveredWindow}
+              defaultMaxFreqHz={Math.min(7000, params.basebandBandwidthHz)}
+              freqSpanMaxHz={8000}
+              timeUnit="ms"
+            />
+          )}
+
+          {activePlotTab === 'tests' && (
+            <div className="rounded-lg border border-slate-200 bg-white p-5">
+              <TestReportPanel
+                title="Audio Transmission Lab Automated Verification Suite"
+                subtitle="Validates AM, DSB-SC, SSB-USB/LSB, Wideband FM, CT 11-waveform audio synthesis, stereo channel extraction, video-derived baseband links, AWGN comparison, and CTFT/Hilbert transforms."
+                rows={testReport}
+                onExecute={() => setTestReport(runAudioTxTestSuite())}
+                onReset={() => setTestReport(createNotTestedAudioReport())}
+              />
+            </div>
+          )}
+
           {/* Quantitative Measurements */}
           <div className="rounded-lg border border-slate-200 bg-white p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
@@ -847,7 +1181,8 @@ export function AudioTransmissionLab() {
                 Channel &amp; Reconstruction Measurements
               </h2>
               <span className="font-mono text-xs text-emerald-700 tabular-nums">
-                ● Alias-Free RF Grid: f_RF = {(metrics.rfSampleRate / 1000).toFixed(0)} kHz ({metrics.oversampleFactor}× oversampled)
+                ● Alias-Free RF Grid: f_RF = {(metrics.rfSampleRate / 1000).toFixed(0)} kHz (
+                {metrics.oversampleFactor}× oversampled)
               </span>
             </div>
 
@@ -905,9 +1240,9 @@ export function AudioTransmissionLab() {
 
             <div className="rounded-md border border-slate-200 bg-slate-50 p-3.5 text-xs leading-relaxed text-slate-700">
               <span className="font-semibold text-slate-900">Sampling &amp; Anti-Aliasing Method: </span>
-              Uploaded audio ({audioInfo.sampleRate} Hz) is downmixed to mono, filtered with a
-              4th-order zero-phase Butterworth anti-aliasing low-pass filter at W ={' '}
-              {params.basebandBandwidthHz} Hz, and resampled to a baseband rate of{' '}
+              Source audio ({activeSourceInfo.sampleRate} Hz) is filtered with a 4th-order
+              zero-phase Butterworth anti-aliasing low-pass filter at W ={' '}
+              {params.basebandBandwidthHz} Hz and resampled to a baseband rate of{' '}
               {metrics.basebandSampleRate} Hz. Before modulation, the baseband message is upsampled
               by {metrics.oversampleFactor}× to f<sub>RF</sub> ={' '}
               {(metrics.rfSampleRate / 1000).toFixed(0)} kHz so the carrier ({params.carrierFrequencyHz}{' '}
@@ -921,7 +1256,7 @@ export function AudioTransmissionLab() {
       {/* Educational Panel */}
       <LabEducationalPanel
         title="Audio Modulation, Bandlimited Resampling & AWGN Recovery"
-        summary="Real audio recordings contain frequencies up to ~20 kHz, requiring a carrier frequency fc > W and an internal simulation sampling rate f_RF > 2(fc + BW/2) to avoid carrier aliasing. Passing the modulated RF signal s(t) through an AWGN channel r(t) = g·s(t) + n(t) lets you listen to and measure how AM, DSB-SC, SSB, and FM trade bandwidth for noise immunity."
+        summary="Real audio recordings, continuous-time waveforms, and video scanlines require a carrier frequency fc > W and an internal simulation sampling rate f_RF > 2(fc + BW/2) to avoid carrier aliasing. Passing the modulated RF signal s(t) through an AWGN channel r(t) = g·s(t) + n(t) lets you listen to and measure how AM, DSB-SC, SSB, and FM trade bandwidth for noise immunity."
         equations={[
           {
             label: 'Conventional AM & DSB-SC',
@@ -994,9 +1329,9 @@ export function AudioTransmissionLab() {
           },
         ]}
         helpSteps={[
-          'Upload any browser-supported audio file (WAV, MP3, OGG, M4A) or use the built-in harmonic test clip.',
-          'Listen to Original Decoded Audio, then select AM, DSB-SC, SSB-USB/LSB, or FM and adjust Channel SNR and Attenuation.',
-          'Play the Recovered Receiver Output and compare its waveform, spectrum, MSE, and correlation against the original.',
+          'Choose Built-in Signal Generator (all 11 CT waveforms), Audio Input (upload WAV/MP3/OGG/M4A with Mono/Left/Right selection), or Video Input (MP4/WebM scanline/ROI).',
+          'Listen to Original Baseband Audio, then select AM, DSB-SC, SSB-USB/LSB, or FM and adjust Channel SNR, Gain, and LO Phase Error.',
+          'Inspect Transforms (CTFT & Hilbert) or run all 10 automated verification tests in the Test Suite tab.',
         ]}
       />
     </div>

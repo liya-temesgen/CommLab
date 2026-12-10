@@ -30,67 +30,58 @@ interface DashboardViewProps {
 
 const ROADMAP_STAGES = [
   {
-    stage: 'Stage 1',
-    title: 'Continuous-Time Signals & Transforms',
+    stage: 'Lab 1',
+    title: 'Continuous-Time Signals, Links & Transforms',
     status: 'Active & Verified',
     implemented: true,
     route: 'signals' as ActiveRoute,
     summary:
-      'Sinusoidal, exponential, step, impulse, ramp, square, triangle, sawtooth, and composite signals; Continuous-Time Fourier Transform X(f) and Hilbert Transform H{x(t)}.',
+      'All 11 CT waveforms (sine, cosine, exponential, step, impulse, rect, ramp, square, triangle, sawtooth, composite), audio/video inputs, TX → AWGN Channel → RX links, CTFT X(f), Hilbert H{x(t)}, and 18 verification tests.',
   },
   {
-    stage: 'Stage 2',
+    stage: 'Lab 2',
     title: 'AM Modulation & Demodulation',
     status: 'Active & Verified',
     implemented: true,
     route: 'am' as ActiveRoute,
     summary:
-      'Conventional DSB-FC AM, envelope tracking, diode-RC envelope detector, coherent synchronous product detector, sideband power & BAM = 2W.',
+      'Conventional DSB-FC AM across classic & 11 CT waveforms plus audio/video uploads, diode-RC envelope vs. coherent detectors, AWGN channel, CTFT/Hilbert transforms, sideband power & 12 automated tests.',
   },
   {
-    stage: 'Stage 3',
+    stage: 'Lab 3',
     title: 'DSB-SC Modulation & Demodulation',
     status: 'Active & Verified',
     implemented: true,
     route: 'dsb' as ActiveRoute,
     summary:
-      'Product modulation, suppressed carrier spectrum (B = 2W), coherent detection, phase/frequency offset errors, squaring-loop and Costas-loop carrier recovery.',
+      'Suppressed-carrier product modulation (B = 2W) across classic & 11 CT waveforms plus audio/video uploads, AWGN channel, LO/Costas/squaring recovery, CTFT/Hilbert transforms, and 22 automated tests.',
   },
   {
-    stage: 'Stage 4',
+    stage: 'Lab 4',
     title: 'SSB-SC Modulation & Demodulation',
     status: 'Active & Verified',
     implemented: true,
     route: 'ssb' as ActiveRoute,
     summary:
-      'USB/LSB generation via bandpass filtering and Hilbert phase-shift methods, 50% bandwidth savings (B = W), sideband suppression, and coherent frequency-shift analysis.',
+      'USB/LSB generation via bandpass & Hilbert phase-shift across classic & 11 CT waveforms plus audio/video uploads, 50% bandwidth savings (B = W), AWGN channel, transforms, and 23 automated tests.',
   },
   {
-    stage: 'Audio Lab',
+    stage: 'Lab 5',
     title: 'Audio Input, Modulation & AWGN Channel',
     status: 'Active & Verified',
     implemented: true,
     route: 'audio' as ActiveRoute,
     summary:
-      'Web Audio decoding, bandlimited RF oversampling, AM / DSB-SC / SSB (Hilbert) / FM modulation, AWGN + attenuation channel, and recovered audio playback.',
+      'Uploaded stereo audio (Mono/Left/Right), all 11 CT audio waveforms, or video scanline/ROI waveforms modulated over AM / DSB-SC / SSB / FM with AWGN channel, CTFT/Hilbert transforms, playback, and 10 tests.',
   },
   {
-    stage: 'Video Lab',
+    stage: 'Lab 6',
     title: 'Video Frame Extraction & Reconstruction',
     status: 'Active & Verified',
     implemented: true,
     route: 'video' as ActiveRoute,
     summary:
-      'MP4/WebM (≤ 30 s) HTML5/Canvas frame extraction, simplified AM/FM scanline AWGN transmission, error maps, PSNR, and A/V synced playback.',
-  },
-  {
-    stage: 'Stage 5–6',
-    title: 'Superheterodyne Receiver & Link Budget',
-    status: 'Scheduled',
-    implemented: false,
-    route: null,
-    summary:
-      'RF/LO mixer IF stage (fIF = |fLO − fRF|), pre-emphasis/de-emphasis filtering, and RF link budget / noise figure calculator.',
+      'MP4/WebM frame extraction, 11 CT pattern frames, or audio raster frames modulated via AM / DSB-SC / SSB / FM scanline carriers, AWGN channel, PSNR/MSE error maps, transforms, A/V playback, and 10 tests.',
   },
 ];
 
@@ -117,10 +108,9 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
               CommLab Studio: Interactive Waveform, Spectrum &amp; Media Transmission Lab
             </h1>
             <p className="max-w-2xl text-sm leading-relaxed text-slate-600">
-              Generate continuous-time signals and analyze their Fourier and Hilbert transforms,
-              simulate conventional AM modulation and detectors, and transmit real uploaded audio
-              and video streams through AM, DSB-SC, SSB, and FM AWGN channels directly in the
-              browser.
+              Every laboratory unifies all 11 continuous-time waveforms, real uploaded audio and
+              video inputs, full Transmitter → AWGN Channel → Receiver chains, Continuous-Time
+              Fourier &amp; Hilbert transforms, and quantitative performance &amp; verification suites.
             </p>
           </div>
 
@@ -184,18 +174,18 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
               Active Laboratories
             </div>
             <div className="font-mono text-2xl font-bold text-slate-900 tabular-nums">
-              6 Active Modules
+              6 Complete Modules
             </div>
             <p className="text-xs text-slate-600">
-              Signals &amp; Transforms, Conventional AM, DSB-SC, SSB-SC, Audio Transmission, and
-              Video Frame Transmission.
+              All 6 labs integrate 11 CT waveforms, Audio &amp; Video uploads, TX/Channel/RX links,
+              Fourier &amp; Hilbert transforms, and live verification suites.
             </p>
           </div>
 
           <div className="mt-5 grid grid-cols-2 gap-3 border-t border-slate-100 pt-4">
             <div>
               <div className="text-[11px] uppercase tracking-wider text-slate-500">
-                Verification Suite
+                Core Math Suite
               </div>
               <div className="mt-1 font-mono text-lg font-semibold text-emerald-700 tabular-nums">
                 {passedCount}/{verificationResults.length} Passed
@@ -217,11 +207,11 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
       <section className="space-y-4">
         <div>
           <h2 className="text-base font-semibold text-slate-900">
-            Simulator Curriculum &amp; Module Status
+            Simulator Curriculum &amp; Laboratory Directory
           </h2>
           <p className="text-xs text-slate-500">
-            Signals &amp; Transforms, AM, DSB-SC, SSB-SC, Audio Transmission, and Video Transmission
-            are active and verified. Standalone Stage 5–6 labs remain scheduled.
+            Every laboratory below is active, verified, and equipped with continuous-time waveforms,
+            media inputs, AWGN channel stages, transforms, and automated tests.
           </p>
         </div>
 
