@@ -58,6 +58,8 @@ import {
   simulatePm,
   simulatePmAudioPlayback,
   simulatePmVideoFrame,
+  solvePmParameters,
+  type PmControlMode,
   type PmMessageWaveform,
   type PmParams,
 } from '../dsp/pm';
@@ -116,6 +118,10 @@ export function PmLab() {
     durationSec: 0.16,
   }));
   const [params, setParams] = useState<PmParams>(DEFAULT_PM_PARAMS);
+  const [controlMode, setControlMode] = useState<PmControlMode>('direct');
+  const [targetBetaP, setTargetBetaP] = useState<number>(1.8);
+  const [targetDeltaFpHz, setTargetDeltaFpHz] = useState<number>(45);
+  const [syncZoomAllPlots, setSyncZoomAllPlots] = useState<boolean>(false);
   const [viewTab, setViewTab] = useState<PmViewTab>('tx');
   const [bottomTab, setBottomTab] = useState<'experiments' | 'tests' | 'theory'>('experiments');
   const [spectrumDomain, setSpectrumDomain] = useState<'double' | 'single'>('double');
@@ -210,10 +216,30 @@ export function PmLab() {
     videoComponent,
   ]);
 
+  const activeAm =
+    inputSource === 'math' && mathMode === 'ct' ? ctConfig.amplitude : params.messageAmplitude;
+  const activeFm =
+    inputSource === 'math' && mathMode === 'ct' ? ctConfig.frequencyHz : params.messageFrequency;
+
+  const solvedPm = useMemo(
+    () =>
+      solvePmParameters({
+        mode: inputSource === 'math' ? controlMode : 'direct',
+        messageAmplitude: activeAm,
+        messageFrequency: activeFm,
+        kp: params.kp,
+        targetBetaP,
+        targetDeltaFpHz,
+      }),
+    [inputSource, controlMode, activeAm, activeFm, params.kp, targetBetaP, targetDeltaFpHz]
+  );
+
   const effectiveParams = useMemo<PmParams>(() => {
+    const resolvedKp = solvedPm.kp;
     if (inputSource === 'audio') {
       return {
         ...params,
+        kp: resolvedKp,
         rawMessageSamples: audioClip.rawSamples,
         rawMessageSampleRate: audioData.sampleRate,
         messageBandwidthHz: audioBandwidthHz,
@@ -225,6 +251,7 @@ export function PmLab() {
     if (inputSource === 'video' && videoExtracted) {
       return {
         ...params,
+        kp: resolvedKp,
         carrierFrequency: Math.max(500, params.carrierFrequency),
         messageBandwidthHz: videoBandwidthHz,
         durationSec: 0.25,
@@ -236,6 +263,7 @@ export function PmLab() {
       const ctGen = generateCtMessageSamples(ctConfig, fsCt, params.durationSec);
       return {
         ...params,
+        kp: resolvedKp,
         messageAmplitude: ctConfig.amplitude,
         messageFrequency: ctConfig.frequencyHz,
         messageBandwidthHz: ctGen.bandwidthHz,
@@ -248,6 +276,7 @@ export function PmLab() {
     }
     return {
       ...params,
+      kp: resolvedKp,
       rawMessageSamples: null,
     };
   }, [
@@ -255,6 +284,7 @@ export function PmLab() {
     mathMode,
     ctConfig,
     params,
+    solvedPm.kp,
     audioClip.rawSamples,
     audioData.sampleRate,
     audioBandwidthHz,
@@ -271,7 +301,7 @@ export function PmLab() {
     if (inputSource !== 'audio') return null;
     const channelArr = getAudioChannelArray(audioData, audioChannel);
     return simulatePmAudioPlayback(channelArr, audioData.sampleRate, {
-      kp: params.kp,
+      kp: effectiveParams.kp,
       carrierAmplitude: params.carrierAmplitude,
       carrierFrequency: Math.max(6000, params.carrierFrequency),
       messageBandwidthHz: audioBandwidthHz,
@@ -337,7 +367,7 @@ export function PmLab() {
     if (inputSource !== 'video' || !activeFrame) return null;
     const comp = videoComponent === 'rgb' ? 'rgb' : 'luminance';
     return simulatePmVideoFrame(activeFrame, comp, {
-      kp: params.kp,
+      kp: effectiveParams.kp,
       carrierAmplitude: params.carrierAmplitude,
       carrierFrequency: Math.max(600, params.carrierFrequency),
       messageBandwidthHz: videoBandwidthHz,
@@ -475,6 +505,7 @@ export function PmLab() {
     setActiveExpId(id);
     setInputSource('math');
     setMathMode('classic');
+    setControlMode('direct');
     switch (id) {
       case 'tx-kp':
         setParams({ ...DEFAULT_PM_PARAMS, kp: 2.6, messageAmplitude: 1.5, carrierFrequency: 600 });
@@ -599,7 +630,9 @@ export function PmLab() {
     return spectrumScale === 'db' ? toDbArray(src) : Array.from(src);
   }, [sim.spectrumNarrowbandApprox, spectrumDomain, spectrumScale]);
 
-  const txMsgCarrierData: Data[] = useMemo(
+  const plotXRange = syncZoomAllPlots ? [0, zoomMaxMs] : [0, totalMs];
+
+  const txMsgPlotData: Data[] = useMemo(
     () => [
       {
         x: timeMs,
@@ -609,16 +642,89 @@ export function PmLab() {
         name: 'Message m(t)',
         line: { color: '#2563eb', width: 2 },
       },
+    ],
+    [timeMs, sim.message]
+  );
+
+  const txPhaseDevPlotData: Data[] = useMemo(
+    () => [
       {
         x: timeMs,
-        y: Array.from(sim.carrier),
+        y: Array.from(sim.phaseDeviationRad),
         type: 'scatter',
         mode: 'lines',
-        name: 'Unmodulated Carrier c(t)',
-        line: { color: '#94a3b8', width: 1.2 },
+        name: 'Phase Deviation Δφ(t) = kp·m(t)',
+        line: { color: '#7c3aed', width: 2 },
       },
     ],
-    [timeMs, sim.message, sim.carrier]
+    [timeMs, sim.phaseDeviationRad]
+  );
+
+  const txDerivativePlotData: Data[] = useMemo(
+    () => [
+      {
+        x: timeMs,
+        y: Array.from(sim.messageDerivative),
+        type: 'scatter',
+        mode: 'lines',
+        name: 'Derivative dm(t)/dt (V/s)',
+        line: { color: '#0284c7', width: 2 },
+      },
+    ],
+    [timeMs, sim.messageDerivative]
+  );
+
+  const txFreqDevPlotData: Data[] = useMemo(
+    () => [
+      {
+        x: timeMs,
+        y: Array.from(sim.freqDeviationHz),
+        type: 'scatter',
+        mode: 'lines',
+        name: 'Theoretical Δfi(t) = (kp/2π)·dm/dt',
+        line: { color: '#059669', width: 2.2 },
+      },
+      {
+        x: timeMs,
+        y: Array.from(sim.numericalFreqDeviationHz),
+        type: 'scatter',
+        mode: 'lines',
+        name: 'Numerical (1/2π)·dψ/dt − fc',
+        line: { color: '#f59e0b', width: 1.6, dash: 'dash' },
+      },
+      {
+        x: [0, totalMs],
+        y: [0, 0],
+        type: 'scatter',
+        mode: 'lines',
+        name: 'Zero Deviation Reference',
+        line: { color: '#94a3b8', width: 1, dash: 'dot' },
+        hoverinfo: 'skip',
+      },
+    ],
+    [timeMs, totalMs, sim.freqDeviationHz, sim.numericalFreqDeviationHz]
+  );
+
+  const txInstFreqPlotData: Data[] = useMemo(
+    () => [
+      {
+        x: timeMs,
+        y: Array.from(sim.instFreqHz),
+        type: 'scatter',
+        mode: 'lines',
+        name: 'Instantaneous Freq fi(t) = fc + Δfi(t)',
+        line: { color: '#dc2626', width: 2 },
+      },
+      {
+        x: [0, totalMs],
+        y: [effectiveParams.carrierFrequency, effectiveParams.carrierFrequency],
+        type: 'scatter',
+        mode: 'lines',
+        name: `Carrier Center fc = ${effectiveParams.carrierFrequency} Hz`,
+        line: { color: '#64748b', width: 1.2, dash: 'dash' },
+      },
+    ],
+    [timeMs, totalMs, sim.instFreqHz, effectiveParams.carrierFrequency]
   );
 
   const txPmWaveData: Data[] = useMemo(
@@ -641,30 +747,6 @@ export function PmLab() {
       },
     ],
     [timeMs, sim.pmSignal, sim.narrowbandApprox]
-  );
-
-  const txPhaseFreqData: Data[] = useMemo(
-    () => [
-      {
-        x: timeMs,
-        y: Array.from(sim.phaseDeviationRad),
-        type: 'scatter',
-        mode: 'lines',
-        name: 'Phase Dev kp·m(t) (rad)',
-        line: { color: '#2563eb', width: 2 },
-        yaxis: 'y',
-      },
-      {
-        x: timeMs,
-        y: Array.from(sim.instFreqHz),
-        type: 'scatter',
-        mode: 'lines',
-        name: 'Inst. Freq fi(t) (Hz)',
-        line: { color: '#059669', width: 2 },
-        yaxis: 'y2',
-      },
-    ],
-    [timeMs, sim.phaseDeviationRad, sim.instFreqHz]
   );
 
   const rxRecoveryData: Data[] = useMemo(
@@ -793,6 +875,9 @@ export function PmLab() {
               setIsSteppingFrames(false);
               setInputSource('math');
               setMathMode('classic');
+              setControlMode('direct');
+              setTargetBetaP(1.8);
+              setTargetDeltaFpHz(45);
               setParams(DEFAULT_PM_PARAMS);
               setActiveExpId(null);
             }}
@@ -1075,9 +1160,89 @@ export function PmLab() {
 
           {/* Carrier & Phase Modulator */}
           <div className="space-y-3 border-t border-slate-100 pt-3">
-            <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-              2. Carrier &amp; PM Modulator
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                2. Carrier &amp; PM Modulator
+              </div>
+              {inputSource === 'math' && (
+                <span className="rounded border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-800">
+                  {controlMode === 'direct' ? 'Mode A: Direct' : 'Mode B: Target'}
+                </span>
+              )}
             </div>
+
+            {inputSource === 'math' && (
+              <div className="space-y-2 rounded-md border border-slate-200 bg-slate-50 p-2.5">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                  Parameter Control Mode
+                </div>
+                <div className="grid grid-cols-2 gap-1 rounded bg-slate-200/70 p-0.5 text-[11px] font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setParams((p) => ({ ...p, kp: Number(solvedPm.kp.toFixed(3)) }));
+                      setControlMode('direct');
+                    }}
+                    className={`rounded px-2 py-1 transition-colors ${
+                      controlMode === 'direct'
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Mode A: Direct (kp)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTargetBetaP(Number(solvedPm.betaP.toFixed(2)));
+                      setTargetDeltaFpHz(Number(solvedPm.deltaFpHz.toFixed(1)));
+                      setControlMode((m) => (m === 'direct' ? 'target-beta' : m));
+                    }}
+                    className={`rounded px-2 py-1 transition-colors ${
+                      controlMode !== 'direct'
+                        ? 'bg-white text-blue-700 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Mode B: Target
+                  </button>
+                </div>
+
+                {controlMode !== 'direct' && (
+                  <div className="grid grid-cols-2 gap-1 rounded bg-white p-0.5 border border-slate-200 text-[11px] font-medium">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTargetBetaP(Number(solvedPm.betaP.toFixed(2)));
+                        setControlMode('target-beta');
+                      }}
+                      className={`rounded px-2 py-1 ${
+                        controlMode === 'target-beta'
+                          ? 'bg-blue-600 text-white font-semibold'
+                          : 'text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      Target βp
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTargetDeltaFpHz(Number(solvedPm.deltaFpHz.toFixed(1)));
+                        setControlMode('target-deltaf');
+                      }}
+                      className={`rounded px-2 py-1 ${
+                        controlMode === 'target-deltaf'
+                          ? 'bg-blue-600 text-white font-semibold'
+                          : 'text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      Target Δfp
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
             <ControlSlider
               label="Carrier Amplitude Ac"
               value={params.carrierAmplitude}
@@ -1098,16 +1263,93 @@ export function PmLab() {
               decimals={0}
               onChange={(v) => setParams((p) => ({ ...p, carrierFrequency: v }))}
             />
-            <ControlSlider
-              label="Phase Sensitivity kp"
-              value={params.kp}
-              min={0.05}
-              max={6.0}
-              step={0.05}
-              unit="rad/V"
-              decimals={2}
-              onChange={(v) => setParams((p) => ({ ...p, kp: v }))}
-            />
+
+            {inputSource !== 'math' || controlMode === 'direct' ? (
+              <ControlSlider
+                label="Phase Sensitivity kp [Controlled]"
+                value={params.kp}
+                min={0.05}
+                max={6.0}
+                step={0.05}
+                unit="rad/V"
+                decimals={2}
+                onChange={(v) => setParams((p) => ({ ...p, kp: v }))}
+              />
+            ) : controlMode === 'target-beta' ? (
+              <ControlSlider
+                label="Target Mod Index βp [Controlled]"
+                value={targetBetaP}
+                min={0.1}
+                max={10.0}
+                step={0.05}
+                unit="rad"
+                decimals={2}
+                onChange={(v) => {
+                  setTargetBetaP(v);
+                  const next = solvePmParameters({
+                    mode: 'target-beta',
+                    messageAmplitude: activeAm,
+                    messageFrequency: activeFm,
+                    kp: params.kp,
+                    targetBetaP: v,
+                    targetDeltaFpHz,
+                  });
+                  setTargetDeltaFpHz(Number(next.deltaFpHz.toFixed(1)));
+                  setParams((p) => ({ ...p, kp: next.kp }));
+                }}
+              />
+            ) : (
+              <ControlSlider
+                label="Target Peak Freq Dev Δfp [Controlled]"
+                value={targetDeltaFpHz}
+                min={5}
+                max={400}
+                step={1}
+                unit="Hz"
+                decimals={1}
+                onChange={(v) => {
+                  setTargetDeltaFpHz(v);
+                  const next = solvePmParameters({
+                    mode: 'target-deltaf',
+                    messageAmplitude: activeAm,
+                    messageFrequency: activeFm,
+                    kp: params.kp,
+                    targetBetaP,
+                    targetDeltaFpHz: v,
+                  });
+                  setTargetBetaP(Number(next.betaP.toFixed(2)));
+                  setParams((p) => ({ ...p, kp: next.kp }));
+                }}
+              />
+            )}
+
+            {/* Controlled vs Calculated Parameter Summary */}
+            <div className="rounded-md border border-slate-200 bg-slate-50 p-2.5 space-y-1 font-mono text-[11px] tabular-nums">
+              <div className="flex items-center justify-between">
+                <span className="text-slate-600">
+                  kp{' '}
+                  {inputSource !== 'math' || controlMode === 'direct'
+                    ? '(Controlled)'
+                    : controlMode === 'target-beta'
+                      ? '(Calc: βp/Am)'
+                      : '(Calc: Δfp/(Am·fm))'}
+                </span>
+                <span className="font-semibold text-slate-900">{solvedPm.kp.toFixed(3)} rad/V</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-slate-600">
+                  βp = kp·Am {inputSource === 'math' && controlMode === 'target-beta' ? '(Controlled)' : '(Calculated)'}
+                </span>
+                <span className="font-semibold text-blue-700">{solvedPm.betaP.toFixed(3)} rad</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-slate-600">
+                  Δfp = βp·fm {inputSource === 'math' && controlMode === 'target-deltaf' ? '(Controlled)' : '(Calculated)'}
+                </span>
+                <span className="font-semibold text-emerald-700">{solvedPm.deltaFpHz.toFixed(2)} Hz</span>
+              </div>
+            </div>
+
             <ControlSlider
               label="Initial Carrier Phase φc"
               value={params.carrierPhaseDeg}
@@ -1285,20 +1527,31 @@ export function PmLab() {
             </div>
 
             {viewTab === 'tx' && (
-              <div className="flex items-center gap-2 text-xs">
-                <span className="text-slate-500">Carrier Zoom:</span>
-                <input
-                  type="range"
-                  min={10}
-                  max={100}
-                  step={5}
-                  value={zoomPercent}
-                  onChange={(e) => setZoomPercent(Number(e.target.value))}
-                  className="w-24 lab-slider"
-                />
-                <span className="font-mono text-[11px] text-slate-700 tabular-nums">
-                  {zoomMaxMs.toFixed(1)} ms
-                </span>
+              <div className="flex flex-wrap items-center gap-3 text-xs">
+                <label className="flex items-center gap-1.5 text-[11px] font-medium text-slate-600 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={syncZoomAllPlots}
+                    onChange={(e) => setSyncZoomAllPlots(e.target.checked)}
+                    className="rounded border-slate-300 text-blue-600"
+                  />
+                  Sync Zoom on Plots 1–5
+                </label>
+                <div className="flex items-center gap-2">
+                  <span className="text-slate-500">Carrier Zoom:</span>
+                  <input
+                    type="range"
+                    min={10}
+                    max={100}
+                    step={5}
+                    value={zoomPercent}
+                    onChange={(e) => setZoomPercent(Number(e.target.value))}
+                    className="w-24 lab-slider"
+                  />
+                  <span className="font-mono text-[11px] text-slate-700 tabular-nums">
+                    {zoomMaxMs.toFixed(1)} ms
+                  </span>
+                </div>
               </div>
             )}
           </div>
@@ -1307,7 +1560,7 @@ export function PmLab() {
           {inputSource === 'audio' && audioPlayback && (
             <AudioPlaybackComparisonCard
               title="PM Audio Transmission & Reconstruction Playback"
-              subtitle={`Real Web Audio samples modulated at fc = ${Math.max(6000, params.carrierFrequency)} Hz (kp = ${params.kp.toFixed(2)} rad/V), transmitted through AWGN, and recovered via PLL PM demodulator.`}
+              subtitle={`Real Web Audio samples modulated at fc = ${Math.max(6000, params.carrierFrequency)} Hz (kp = ${effectiveParams.kp.toFixed(2)} rad/V), transmitted through AWGN, and recovered via PLL PM demodulator.`}
               channelLabel={audioChannel}
               recoveredLabel="PLL Recovered Audio"
               origUrl={origAudioUrl}
@@ -1350,72 +1603,134 @@ export function PmLab() {
           {/* Transmitter View */}
           {(viewTab === 'tx' || viewTab === 'all') && (
             <div className="space-y-4">
-              <div className="rounded-lg border border-slate-200 bg-white p-4 text-xs">
-                <div className="font-semibold text-slate-900 mb-1.5">
-                  PM Transmitter → Channel → PLL Receiver Chain
+              <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+                <div className="rounded-lg border border-slate-200 bg-white p-4 text-xs xl:col-span-7">
+                  <div className="font-semibold text-slate-900 mb-2">
+                    PM Transmitter → Channel → PLL Receiver Chain
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-slate-700">
+                    <span className="rounded border border-slate-200 bg-slate-50 px-2 py-1">
+                      m(t) [{inputSource === 'audio' ? 'Audio' : inputSource === 'video' ? 'Video' : mathMode === 'ct' ? ctConfig.signalType : params.messageWaveform}]
+                    </span>
+                    <span>→</span>
+                    <span className="rounded border border-blue-200 bg-blue-50 px-2 py-1 text-blue-900">
+                      PM Modulator (kp={effectiveParams.kp.toFixed(2)}, βp={sim.metrics.pmModulationIndex.toFixed(2)})
+                    </span>
+                    <span>→</span>
+                    <span className="rounded border border-slate-200 bg-slate-50 px-2 py-1">
+                      {params.channelMode === 'ideal' ? 'Ideal' : params.noiseEnabled ? `AWGN (${params.channelSnrDb} dB)` : 'Clean Ch'}
+                    </span>
+                    <span>→</span>
+                    <span className="rounded border border-emerald-200 bg-emerald-50 px-2 py-1 text-emerald-900">
+                      {params.limiterEnabled ? 'Limiter → ' : ''}PLL Phase Demodulator
+                    </span>
+                    <span>→</span>
+                    <span className="rounded border border-slate-200 bg-slate-50 px-2 py-1">
+                      m̂(t) (ρ={sim.metrics.correlation.toFixed(4)})
+                    </span>
+                  </div>
+                  <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 font-mono text-[11px] tabular-nums">
+                    <div className="rounded border border-slate-200 bg-slate-50 px-2.5 py-1.5">
+                      <div className="text-[10px] font-sans uppercase text-slate-500">Phase Proportionality</div>
+                      <div className="font-semibold text-slate-900">ρ(Δφ, m) = {sim.metrics.phaseMsgCorrelation.toFixed(5)}</div>
+                    </div>
+                    <div className="rounded border border-slate-200 bg-slate-50 px-2.5 py-1.5">
+                      <div className="text-[10px] font-sans uppercase text-slate-500">m(t) vs dm/dt Angle</div>
+                      <div className="font-semibold text-slate-900">{sim.metrics.messageDerivPhaseDiffDeg.toFixed(2)}°</div>
+                    </div>
+                    <div className="rounded border border-slate-200 bg-slate-50 px-2.5 py-1.5">
+                      <div className="text-[10px] font-sans uppercase text-slate-500">Num. Diff. Error</div>
+                      <div className="font-semibold text-slate-900">RMSE {sim.metrics.freqDevNumericalRmseHz.toExponential(2)} Hz</div>
+                    </div>
+                  </div>
                 </div>
-                <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-slate-700">
-                  <span className="rounded border border-slate-200 bg-slate-50 px-2 py-1">
-                    m(t) [{inputSource === 'audio' ? 'Audio' : inputSource === 'video' ? 'Video' : params.messageWaveform}]
-                  </span>
-                  <span>→</span>
-                  <span className="rounded border border-blue-200 bg-blue-50 px-2 py-1 text-blue-900">
-                    PM Modulator (kp={params.kp.toFixed(2)}, βp={sim.metrics.pmModulationIndex.toFixed(2)})
-                  </span>
-                  <span>→</span>
-                  <span className="rounded border border-slate-200 bg-slate-50 px-2 py-1">
-                    AWGN ({params.noiseEnabled ? `${params.channelSnrDb} dB` : 'Clean'})
-                  </span>
-                  <span>→</span>
-                  <span className="rounded border border-emerald-200 bg-emerald-50 px-2 py-1 text-emerald-900">
-                    {params.limiterEnabled ? 'Limiter → ' : ''}PLL Phase Demodulator
-                  </span>
-                  <span>→</span>
-                  <span className="rounded border border-slate-200 bg-slate-50 px-2 py-1">
-                    m̂(t) (ρ={sim.metrics.correlation.toFixed(4)})
-                  </span>
+
+                {/* Mathematical Relationships & Live Numerical Values Box */}
+                <div className="rounded-lg border border-blue-200 bg-blue-50/40 p-4 text-xs xl:col-span-5 space-y-1.5">
+                  <div className="font-semibold text-slate-900">
+                    PM Mathematical Relationships &amp; Live Calculated Values
+                  </div>
+                  <div className="font-mono text-[11px] text-slate-800 space-y-1 tabular-nums">
+                    <div>s_PM(t) = {effectiveParams.carrierAmplitude.toFixed(2)} cos[2π({effectiveParams.carrierFrequency})t + {effectiveParams.kp.toFixed(3)}·m(t)]</div>
+                    <div>Δφ(t) = kp·m(t) · Peak = {sim.metrics.peakPhaseDeviationRad.toFixed(3)} rad · βp = kp·Am = {sim.metrics.pmModulationIndex.toFixed(3)}</div>
+                    <div>fi(t) = fc + (kp/2π)·dm/dt · Δfi(t) centered at 0 Hz (fc = {effectiveParams.carrierFrequency} Hz)</div>
+                    <div>Δfp = βp·fm = {sim.metrics.peakFrequencyDeviationHz.toFixed(2)} Hz · Max Num Err = {sim.metrics.freqDevNumericalMaxErrHz.toExponential(2)} Hz</div>
+                  </div>
                 </div>
               </div>
 
-              <PlotlyChart
-                data={txMsgCarrierData}
-                layout={{
-                  title: { text: 'Message Signal m(t) & Unmodulated Carrier c(t)' },
-                  xaxis: { title: { text: 'Time t (ms)' }, range: [0, zoomMaxMs] },
-                  yaxis: { title: { text: 'Amplitude (V)' } },
-                }}
-                height={260}
-              />
+              {/* 6 Separate Clearly Labeled PM Plots */}
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                <PlotlyChart
+                  data={txMsgPlotData}
+                  layout={{
+                    title: { text: '1. Message Signal m(t)' },
+                    xaxis: { title: { text: 'Time t (ms)' }, range: plotXRange },
+                    yaxis: { title: { text: 'Amplitude m(t) (V)' } },
+                  }}
+                  height={235}
+                />
 
-              <PlotlyChart
-                data={txPmWaveData}
-                layout={{
-                  title: {
-                    text: `Zoomed PM Waveform s_PM(t) · Constant Envelope Var = ${sim.metrics.constantEnvelopeVariationPct.toFixed(3)}%`,
-                  },
-                  xaxis: { title: { text: 'Time t (ms)' }, range: [0, zoomMaxMs] },
-                  yaxis: { title: { text: 'Voltage (V)' } },
-                }}
-                height={290}
-              />
+                <PlotlyChart
+                  data={txPhaseDevPlotData}
+                  layout={{
+                    title: {
+                      text: `2. Phase Deviation Δφ(t) = kp·m(t) · Peak = ${sim.metrics.peakPhaseDeviationRad.toFixed(3)} rad`,
+                    },
+                    xaxis: { title: { text: 'Time t (ms)' }, range: plotXRange },
+                    yaxis: { title: { text: 'Phase Deviation Δφ(t) (rad)' } },
+                  }}
+                  height={235}
+                />
 
-              <PlotlyChart
-                data={txPhaseFreqData}
-                layout={{
-                  title: {
-                    text: 'Instantaneous Phase Deviation kp·m(t) & Instantaneous Frequency fi(t) = fc + (kp/2π)dm/dt',
-                  },
-                  xaxis: { title: { text: 'Time t (ms)' } },
-                  yaxis: { title: { text: 'Phase Deviation (rad)' } },
-                  yaxis2: {
-                    title: { text: 'Inst. Frequency fi(t) (Hz)' },
-                    overlaying: 'y',
-                    side: 'right',
-                    showgrid: false,
-                  },
-                }}
-                height={290}
-              />
+                <PlotlyChart
+                  data={txDerivativePlotData}
+                  layout={{
+                    title: {
+                      text: `3. Message Derivative dm(t)/dt (Angle vs m(t): ${sim.metrics.messageDerivPhaseDiffDeg.toFixed(1)}° quadrature)`,
+                    },
+                    xaxis: { title: { text: 'Time t (ms)' }, range: plotXRange },
+                    yaxis: { title: { text: 'Slope dm/dt (V/s)' } },
+                  }}
+                  height={235}
+                />
+
+                <PlotlyChart
+                  data={txFreqDevPlotData}
+                  layout={{
+                    title: {
+                      text: `4. Frequency Deviation Δfi(t) = (kp/2π)dm/dt (Centered at 0 Hz · Num RMSE = ${sim.metrics.freqDevNumericalRmseHz.toExponential(2)} Hz)`,
+                    },
+                    xaxis: { title: { text: 'Time t (ms)' }, range: plotXRange },
+                    yaxis: { title: { text: 'Freq Deviation Δfi(t) (Hz)' } },
+                  }}
+                  height={235}
+                />
+
+                <PlotlyChart
+                  data={txInstFreqPlotData}
+                  layout={{
+                    title: {
+                      text: `5. Instantaneous Frequency fi(t) = fc + Δfi(t) (Centered at fc = ${effectiveParams.carrierFrequency} Hz)`,
+                    },
+                    xaxis: { title: { text: 'Time t (ms)' }, range: plotXRange },
+                    yaxis: { title: { text: 'Inst. Frequency fi(t) (Hz)' } },
+                  }}
+                  height={250}
+                />
+
+                <PlotlyChart
+                  data={txPmWaveData}
+                  layout={{
+                    title: {
+                      text: `6. PM Modulated Carrier s_PM(t) · Envelope Var = ${sim.metrics.constantEnvelopeVariationPct.toFixed(3)}%`,
+                    },
+                    xaxis: { title: { text: 'Time t (ms)' }, range: [0, zoomMaxMs] },
+                    yaxis: { title: { text: 'Voltage s_PM(t) (V)' } },
+                  }}
+                  height={250}
+                />
+              </div>
             </div>
           )}
 
@@ -1775,7 +2090,7 @@ export function PmLab() {
           {(
             [
               { id: 'experiments', label: 'Guided Experiments (5 Tx + 6 Rx)', Icon: FlaskConical },
-              { id: 'tests', label: 'Automated Verification (19 Tests)', Icon: ClipboardCheck },
+              { id: 'tests', label: 'Automated Verification (25 Tests)', Icon: ClipboardCheck },
               { id: 'theory', label: 'Theory & Chapter 3 Equations', Icon: BookOpen },
             ] as const
           ).map(({ id, label, Icon }) => (
@@ -1901,7 +2216,7 @@ export function PmLab() {
 
           {bottomTab === 'tests' && (
             <TestReportPanel
-              title="Phase Modulation (PM) Laboratory — 19-Case Automated Verification Suite"
+              title="Phase Modulation (PM) Laboratory — 25-Case Automated Verification Suite"
               subtitle="Validates waveform equations, instantaneous phase/frequency, Δφ/Δf scaling, Bessel nulls, Carson bandwidth, PLL tracking, and audio reconstruction."
               rows={testReport}
               onExecute={() => setTestReport(runPmTestSuite())}

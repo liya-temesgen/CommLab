@@ -1,4 +1,9 @@
-import { besselJ, KNOWN_J0_NULL_BETAS } from './angleMod';
+import {
+  besselJ,
+  computeCorrelation,
+  KNOWN_J0_NULL_BETAS,
+  simulatePmFmEquivalence,
+} from './angleMod';
 import {
   DEFAULT_CT_MESSAGE_CONFIG,
   generateCtMessageSamples,
@@ -6,7 +11,12 @@ import {
 import type { LabTestReportRow } from './dsbScTests';
 import { extractAudioInterval, generateSyntheticStereoTestAudio } from './mediaInputs';
 import { computePerformanceComparison } from './performance';
-import { simulatePm, simulatePmAudioPlayback, type PmParams } from './pm';
+import {
+  simulatePm,
+  simulatePmAudioPlayback,
+  solvePmParameters,
+  type PmParams,
+} from './pm';
 
 const BASE_PM_PARAMS: PmParams = {
   messageWaveform: 'cosine',
@@ -190,6 +200,34 @@ const PM_TEST_DEFINITIONS: Array<{
     category: 'Channel & Performance',
     inputParams: 'Ideal bypass vs 200 Hz BW + 14 dB multipath notch → computePerformanceComparison',
     acceptanceCriteria: 'Ideal noise=0 & ρ>0.995; BW/notch degrades Rx power & raises error RMSE',
+  },
+  {
+    id: 'PM-22',
+    name: 'PM phase deviation proportionality (Δφ(t) = kp·m(t))',
+    category: 'Transmitter · Phase Law',
+    inputParams: 'Cosine & composite messages with kp = 1.4 rad/V',
+    acceptanceCriteria: 'max|Δφ(t) − kp·m(t)| < 1e-6 rad & correlation > 0.999999',
+  },
+  {
+    id: 'PM-23',
+    name: 'PM 90° derivative quadrature & numerical phase differentiation',
+    category: 'Transmitter · Derivative Law',
+    inputParams: 'm(t) = 1.5cos(2π·25t), kp = 1.2 rad/V; compare (kp/2π)dm/dt vs (1/2π)dψ/dt − fc',
+    acceptanceCriteria: '|phaseDiff − 90°| < 0.25°, numerical RMSE < 0.05 Hz, ρ > 0.999999',
+  },
+  {
+    id: 'PM-24',
+    name: 'PM direct (kp) & target-based (βp, Δfp) parameter solver',
+    category: 'Controls · Parameter Solver',
+    inputParams: 'Am = 1.6 V, fm = 30 Hz across direct / target-beta (2.4) / target-deltaf (96 Hz)',
+    acceptanceCriteria: 'Solved kp drives simulatePm() to hit targets within < 0.5%',
+  },
+  {
+    id: 'PM-25',
+    name: 'PM vs. FM simultaneous comparison & derivative equivalence',
+    category: 'Comparison · PM vs FM',
+    inputParams: 'Cosine Am = 1.2 V, fm = 25 Hz, kp = 1.5 rad/V, kf = kp·fm = 37.5 Hz/V (βp = βf)',
+    acceptanceCriteria: 'βp = βf = 1.800, Δφ_PM ⟂ Δφ_FM (|ρ| < 0.02), pmMaxDiffV < 0.02 V',
   },
 ];
 
@@ -684,6 +722,152 @@ export function runPmTestSuite(): LabTestReportRow[] {
       theoretical: 'Ideal lossless (SNR=∞, ρ>0.995); Impaired BW=180 Hz + 14 dB notch reduces Rx power',
       measured: `Ideal ρ=${perfIdeal.correlation.toFixed(4)}, TxP=${idealSim.metrics.transmittedPowerW.toFixed(3)} W → Impaired RxP=${impairedSim.metrics.receivedPowerW.toFixed(3)} W`,
       errorDesc: `Imp RMSE=${perfImp.rmse.toFixed(4)} V`,
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // PM-22: PM phase deviation proportionality (Δφ(t) = kp * m(t))
+  {
+    const simCos = simulatePm({ ...BASE_PM_PARAMS, messageWaveform: 'cosine', kp: 1.4 });
+    const simComp = simulatePm({ ...BASE_PM_PARAMS, messageWaveform: 'composite', kp: 1.4 });
+    let maxErr = 0;
+    for (let i = 0; i < simCos.t.length; i++) {
+      maxErr = Math.max(maxErr, Math.abs(simCos.phaseDeviationRad[i] - 1.4 * simCos.message[i]));
+    }
+    for (let i = 0; i < simComp.t.length; i++) {
+      maxErr = Math.max(maxErr, Math.abs(simComp.phaseDeviationRad[i] - 1.4 * simComp.message[i]));
+    }
+    const minCorr = Math.min(
+      simCos.metrics.phaseMsgCorrelation,
+      simComp.metrics.phaseMsgCorrelation
+    );
+    const passed = maxErr < 1e-6 && minCorr > 0.999999;
+    results.push({
+      ...PM_TEST_DEFINITIONS[21],
+      theoretical: 'Δφ(t) = 1.4·m(t), ρ = 1.000000',
+      measured: `max|err| = ${maxErr.toExponential(2)} rad, min ρ = ${minCorr.toFixed(7)}`,
+      errorDesc: `${maxErr.toExponential(2)} rad`,
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // PM-23: PM 90° derivative quadrature & numerical phase differentiation
+  {
+    const sim = simulatePm({
+      ...BASE_PM_PARAMS,
+      messageWaveform: 'cosine',
+      messageAmplitude: 1.5,
+      messageFrequency: 25,
+      kp: 1.2,
+    });
+    const phaseErrDeg = Math.abs(sim.metrics.messageDerivPhaseDiffDeg - 90);
+    const numRmse = sim.metrics.freqDevNumericalRmseHz;
+    const passed =
+      phaseErrDeg < 0.25 && numRmse < 0.05 && sim.metrics.freqDerivCorrelation > 0.999999;
+    results.push({
+      ...PM_TEST_DEFINITIONS[22],
+      theoretical: '∠(m, dm/dt) = 90.00°, numRMSE < 0.05 Hz, ρ = 1.000000',
+      measured: `∠=${sim.metrics.messageDerivPhaseDiffDeg.toFixed(2)}°, numRMSE=${numRmse.toFixed(4)} Hz, ρ=${sim.metrics.freqDerivCorrelation.toFixed(7)}`,
+      errorDesc: `Δ∠=${phaseErrDeg.toFixed(3)}°`,
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // PM-24: PM direct (kp) & target-based (βp, Δfp) parameter solver
+  {
+    const sDir = solvePmParameters({
+      mode: 'direct',
+      messageAmplitude: 1.6,
+      messageFrequency: 30,
+      kp: 1.5,
+      targetBetaP: 2.4,
+      targetDeltaFpHz: 96,
+    });
+    const sBeta = solvePmParameters({
+      mode: 'target-beta',
+      messageAmplitude: 1.6,
+      messageFrequency: 30,
+      kp: 0.5,
+      targetBetaP: 2.4,
+      targetDeltaFpHz: 96,
+    });
+    const sDf = solvePmParameters({
+      mode: 'target-deltaf',
+      messageAmplitude: 1.6,
+      messageFrequency: 30,
+      kp: 0.5,
+      targetBetaP: 1.0,
+      targetDeltaFpHz: 96,
+    });
+    const simBeta = simulatePm({
+      ...BASE_PM_PARAMS,
+      messageAmplitude: 1.6,
+      messageFrequency: 30,
+      kp: sBeta.kp,
+    });
+    const simDf = simulatePm({
+      ...BASE_PM_PARAMS,
+      messageAmplitude: 1.6,
+      messageFrequency: 30,
+      kp: sDf.kp,
+    });
+    const betaErrPct = (Math.abs(simBeta.metrics.pmModulationIndex - 2.4) / 2.4) * 100;
+    const dfErrPct = (Math.abs(simDf.metrics.peakFrequencyDeviationHz - 96) / 96) * 100;
+    const passed =
+      Math.abs(sDir.betaP - 2.4) < 1e-6 &&
+      Math.abs(sBeta.kp - 1.5) < 1e-6 &&
+      Math.abs(sDf.kp - 2.0) < 1e-6 &&
+      betaErrPct < 0.5 &&
+      dfErrPct < 0.5;
+    results.push({
+      ...PM_TEST_DEFINITIONS[23],
+      theoretical: 'Target βp=2.400 (kp=1.500), Target Δfp=96.0 Hz (kp=2.000)',
+      measured: `βp_meas=${simBeta.metrics.pmModulationIndex.toFixed(4)} (${betaErrPct.toFixed(3)}%), Δfp_meas=${simDf.metrics.peakFrequencyDeviationHz.toFixed(3)} Hz (${dfErrPct.toFixed(3)}%)`,
+      errorDesc: `maxErr=${Math.max(betaErrPct, dfErrPct).toFixed(3)}%`,
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // PM-25: PM vs. FM simultaneous comparison & derivative equivalence
+  {
+    const kp = 1.5;
+    const fm = 25;
+    const Am = 1.2;
+    const kf = kp * fm; // matched modulation index beta_p = beta_f = 1.8
+    const eq = simulatePmFmEquivalence(
+      {
+        waveform: 'cosine',
+        amplitude: Am,
+        frequencyHz: fm,
+        phaseDeg: 0,
+        comp2Amplitude: 0.5,
+        comp2FrequencyHz: 60,
+        comp2PhaseDeg: 0,
+        smoothSquare: true,
+      },
+      kp,
+      kf,
+      2.0,
+      300,
+      0.24
+    );
+    const phaseCrossCorr = Math.abs(
+      computeCorrelation(eq.pmInstPhaseDevRad, eq.fmInstPhaseDevRad)
+    );
+    const passed =
+      Math.abs(eq.pmBeta - 1.8) < 1e-6 &&
+      Math.abs(eq.fmBeta - 1.8) < 1e-6 &&
+      phaseCrossCorr < 0.02 &&
+      eq.pmMaxDiffV < 0.02;
+    results.push({
+      ...PM_TEST_DEFINITIONS[24],
+      theoretical: 'βp = βf = 1.800, |ρ(Δφ_PM, Δφ_FM)| < 0.02, pmMaxDiff < 0.02 V',
+      measured: `βp=${eq.pmBeta.toFixed(3)}, βf=${eq.fmBeta.toFixed(3)}, |ρ|=${phaseCrossCorr.toFixed(4)}, diff=${eq.pmMaxDiffV.toFixed(4)} V`,
+      errorDesc: `pmMaxDiff=${eq.pmMaxDiffV.toFixed(4)} V`,
       status: passed ? 'PASS' : 'FAIL',
       passed,
     });

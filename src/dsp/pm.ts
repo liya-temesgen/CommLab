@@ -15,6 +15,43 @@ import type { ExtractedVideoFrameData } from './mediaInputs';
 import type { SpectrumResult, WindowType } from './types';
 
 export type PmMessageWaveform = AngleMessageWaveform;
+export type PmControlMode = 'direct' | 'target-beta' | 'target-deltaf';
+
+export interface PmSolvedParameters {
+  kp: number;
+  betaP: number;
+  deltaFpHz: number;
+}
+
+/**
+ * Resolves consistent PM parameters for Mode A (Direct kp control)
+ * or Mode B (Target modulation index beta_p or target peak frequency deviation Delta f_p).
+ */
+export function solvePmParameters(input: {
+  mode: PmControlMode;
+  messageAmplitude: number;
+  messageFrequency: number;
+  kp: number;
+  targetBetaP: number;
+  targetDeltaFpHz: number;
+}): PmSolvedParameters {
+  const Am = Math.max(1e-4, Math.abs(input.messageAmplitude));
+  const fm = Math.max(1e-4, Math.abs(input.messageFrequency));
+
+  if (input.mode === 'target-beta') {
+    const betaP = Math.max(0.01, input.targetBetaP);
+    const kp = betaP / Am;
+    return { kp, betaP, deltaFpHz: betaP * fm };
+  }
+  if (input.mode === 'target-deltaf') {
+    const deltaFpHz = Math.max(0.5, input.targetDeltaFpHz);
+    const kp = deltaFpHz / (Am * fm);
+    return { kp, betaP: kp * Am, deltaFpHz };
+  }
+  const kp = Math.max(0.01, input.kp);
+  const betaP = kp * Am;
+  return { kp, betaP, deltaFpHz: betaP * fm };
+}
 
 export interface PmParams {
   // Transmitter — Message
@@ -96,6 +133,11 @@ export interface PmMetrics {
   freqIntRmseV: number;
   pllLocked: boolean;
   pllSteadyStatePhaseErrDeg: number;
+  freqDevNumericalRmseHz: number;
+  freqDevNumericalMaxErrHz: number;
+  phaseMsgCorrelation: number;
+  freqDerivCorrelation: number;
+  messageDerivPhaseDiffDeg: number;
 }
 
 export interface PmSimulationResult {
@@ -109,6 +151,9 @@ export interface PmSimulationResult {
   phaseDeviationRad: Float64Array;
   instFreqHz: Float64Array;
   freqDeviationHz: Float64Array;
+  numericalFreqDeviationHz: Float64Array;
+  numericalInstFreqHz: Float64Array;
+  freqDeviationErrorHz: Float64Array;
 
   // Channel
   noise: Float64Array;
@@ -368,6 +413,9 @@ export function simulatePm(params: PmParams): PmSimulationResult {
   const phaseDeviationRad = new Float64Array(N);
   const instFreqHz = new Float64Array(N);
   const freqDeviationHz = new Float64Array(N);
+  const numericalFreqDeviationHz = new Float64Array(N);
+  const numericalInstFreqHz = new Float64Array(N);
+  const freqDeviationErrorHz = new Float64Array(N);
 
   let maxAbsM = 0;
   let maxAbsDmdt = 0;
@@ -391,6 +439,34 @@ export function simulatePm(params: PmParams): PmSimulationResult {
     if (Math.abs(m) > maxAbsM) maxAbsM = Math.abs(m);
     if (Math.abs(dmdt) > maxAbsDmdt) maxAbsDmdt = Math.abs(dmdt);
   }
+
+  // Numerical differentiation of instantaneous phase psi(t) to verify fi(t) = (1/2pi)*dpsi/dt
+  let errSumSqNum = 0;
+  let freqDevNumericalMaxErrHz = 0;
+  let numCnt = 0;
+  for (let n = 0; n < N; n++) {
+    const dpsiDt =
+      n === 0
+        ? (instPhaseRad[1] - instPhaseRad[0]) / dt
+        : n === N - 1
+          ? (instPhaseRad[N - 1] - instPhaseRad[N - 2]) / dt
+          : (instPhaseRad[n + 1] - instPhaseRad[n - 1]) / (2 * dt);
+    const numFDev = dpsiDt / (2 * Math.PI) - fc;
+    numericalFreqDeviationHz[n] = numFDev;
+    numericalInstFreqHz[n] = fc + numFDev;
+    const err = numFDev - freqDeviationHz[n];
+    freqDeviationErrorHz[n] = err;
+    if (n >= 1 && n <= N - 2) {
+      errSumSqNum += err * err;
+      freqDevNumericalMaxErrHz = Math.max(freqDevNumericalMaxErrHz, Math.abs(err));
+      numCnt++;
+    }
+  }
+  const freqDevNumericalRmseHz = Math.sqrt(errSumSqNum / Math.max(1, numCnt));
+  const phaseMsgCorrelation = computeCorrelation(phaseDeviationRad, message);
+  const freqDerivCorrelation = computeCorrelation(freqDeviationHz, messageDerivative);
+  const msgDerivCorr = Math.max(-1, Math.min(1, computeCorrelation(message, messageDerivative)));
+  const messageDerivPhaseDiffDeg = (Math.acos(msgDerivCorr) * 180) / Math.PI;
 
   // Channel: ideal bypass or carrier freq offset + phase disturbance + gain + BW limit + freq-selective + AWGN
   const chMode: ChannelMode = params.channelMode ?? 'impaired';
@@ -638,6 +714,9 @@ export function simulatePm(params: PmParams): PmSimulationResult {
     phaseDeviationRad,
     instFreqHz,
     freqDeviationHz,
+    numericalFreqDeviationHz,
+    numericalInstFreqHz,
+    freqDeviationErrorHz,
     noise,
     received,
     limitedSignal,
@@ -689,6 +768,11 @@ export function simulatePm(params: PmParams): PmSimulationResult {
       freqIntRmseV,
       pllLocked,
       pllSteadyStatePhaseErrDeg: (phaseEstimationErrorRadRms * 180) / Math.PI,
+      freqDevNumericalRmseHz,
+      freqDevNumericalMaxErrHz,
+      phaseMsgCorrelation,
+      freqDerivCorrelation,
+      messageDerivPhaseDiffDeg,
     },
   };
 }

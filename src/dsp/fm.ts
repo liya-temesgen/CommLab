@@ -17,6 +17,44 @@ import type { SpectrumResult, WindowType } from './types';
 export type FmMessageWaveform = AngleMessageWaveform;
 export type FmGenerationMethod = 'direct-vco' | 'armstrong';
 export type FmDetectorType = 'slope' | 'balanced' | 'quadrature' | 'pll';
+export type FmControlMode = 'direct' | 'target-beta' | 'target-deltaf';
+
+export interface FmSolvedParameters {
+  kf: number;
+  betaF: number;
+  deltaFHz: number;
+}
+
+/**
+ * Resolves consistent FM parameters for Mode A (Direct kf control)
+ * or Mode B (Target modulation index beta_f or target peak frequency deviation Delta f).
+ */
+export function solveFmParameters(input: {
+  mode: FmControlMode;
+  messageAmplitude: number;
+  messageFrequency: number;
+  kf: number;
+  targetBetaF: number;
+  targetDeltaFHz: number;
+}): FmSolvedParameters {
+  const Am = Math.max(1e-4, Math.abs(input.messageAmplitude));
+  const fm = Math.max(1e-4, Math.abs(input.messageFrequency));
+
+  if (input.mode === 'target-deltaf') {
+    const deltaFHz = Math.max(0.5, input.targetDeltaFHz);
+    const kf = deltaFHz / Am;
+    return { kf, betaF: deltaFHz / fm, deltaFHz };
+  }
+  if (input.mode === 'target-beta') {
+    const betaF = Math.max(0.01, input.targetBetaF);
+    const deltaFHz = betaF * fm;
+    const kf = deltaFHz / Am;
+    return { kf, betaF, deltaFHz };
+  }
+  const kf = Math.max(0.1, input.kf);
+  const deltaFHz = kf * Am;
+  return { kf, betaF: deltaFHz / fm, deltaFHz };
+}
 
 export interface FmParams {
   // Transmitter — Message
@@ -111,6 +149,11 @@ export interface FmMetrics {
   pllTrackingErrorRadRms: number;
   pllLocked: boolean;
   armstrongInitialBeta: number;
+  peakPhaseDeviationRad: number;
+  freqDevNumericalRmseHz: number;
+  freqDevNumericalMaxErrHz: number;
+  phaseIntCorrelation: number;
+  freqMsgCorrelation: number;
 }
 
 export interface FmSimulationResult {
@@ -121,8 +164,11 @@ export interface FmSimulationResult {
   fmSignal: Float64Array;
   narrowbandApprox: Float64Array;
   instPhaseRad: Float64Array;
+  phaseDeviationRad: Float64Array;
   instFreqHz: Float64Array;
   freqDeviationHz: Float64Array;
+  numericalFreqDeviationHz: Float64Array;
+  freqDeviationErrorHz: Float64Array;
 
   // Armstrong intermediate demonstration signals
   armstrongNbpmSignal: Float64Array;
@@ -569,14 +615,18 @@ export function simulateFm(params: FmParams): FmSimulationResult {
   const fmSignal = new Float64Array(N);
   const narrowbandApprox = new Float64Array(N);
   const instPhaseRad = new Float64Array(N);
+  const phaseDeviationRad = new Float64Array(N);
   const instFreqHz = new Float64Array(N);
   const freqDeviationHz = new Float64Array(N);
+  const numericalFreqDeviationHz = new Float64Array(N);
+  const freqDeviationErrorHz = new Float64Array(N);
 
   const mult = Math.max(1, Math.round(params.armstrongMultiplier));
   const armstrongNbpmSignal = new Float64Array(N);
   const armstrongMultipliedSignal = new Float64Array(N);
 
   let maxAbsM = 0;
+  let peakPhaseDeviationRad = 0;
   for (let n = 0; n < N; n++) {
     const tn = t[n];
     const m = message[n];
@@ -595,12 +645,38 @@ export function simulateFm(params: FmParams): FmSimulationResult {
       Ac * Math.cos(initCarrierPhase) - Ac * nbPhase * Math.sin(initCarrierPhase);
     armstrongMultipliedSignal[n] = Ac * Math.cos(wcT + nbPhase * mult);
 
+    phaseDeviationRad[n] = phaseDev;
     instPhaseRad[n] = wcT + driftPhase + phaseDev;
     freqDeviationHz[n] = kf * m + driftHz;
     instFreqHz[n] = fc + freqDeviationHz[n];
 
     if (Math.abs(m) > maxAbsM) maxAbsM = Math.abs(m);
+    if (Math.abs(phaseDev) > peakPhaseDeviationRad) peakPhaseDeviationRad = Math.abs(phaseDev);
   }
+
+  let errSumSqNum = 0;
+  let freqDevNumericalMaxErrHz = 0;
+  let numCnt = 0;
+  for (let n = 0; n < N; n++) {
+    const dpsiDt =
+      n === 0
+        ? (instPhaseRad[1] - instPhaseRad[0]) / dt
+        : n === N - 1
+          ? (instPhaseRad[N - 1] - instPhaseRad[N - 2]) / dt
+          : (instPhaseRad[n + 1] - instPhaseRad[n - 1]) / (2 * dt);
+    const numFDev = dpsiDt / (2 * Math.PI) - fc;
+    numericalFreqDeviationHz[n] = numFDev;
+    const err = numFDev - freqDeviationHz[n];
+    freqDeviationErrorHz[n] = err;
+    if (n >= 1 && n <= N - 2) {
+      errSumSqNum += err * err;
+      freqDevNumericalMaxErrHz = Math.max(freqDevNumericalMaxErrHz, Math.abs(err));
+      numCnt++;
+    }
+  }
+  const freqDevNumericalRmseHz = Math.sqrt(errSumSqNum / Math.max(1, numCnt));
+  const phaseIntCorrelation = computeCorrelation(phaseDeviationRad, messageIntegral);
+  const freqMsgCorrelation = computeCorrelation(freqDeviationHz, message);
 
   // Channel: ideal bypass or carrier freq offset + phase disturbance + gain + BW limit + freq-selective + AWGN
   const chMode: ChannelMode = params.channelMode ?? 'impaired';
@@ -858,8 +934,11 @@ export function simulateFm(params: FmParams): FmSimulationResult {
     fmSignal,
     narrowbandApprox,
     instPhaseRad,
+    phaseDeviationRad,
     instFreqHz,
     freqDeviationHz,
+    numericalFreqDeviationHz,
+    freqDeviationErrorHz,
     armstrongNbpmSignal,
     armstrongMultipliedSignal,
     noise,
@@ -923,6 +1002,11 @@ export function simulateFm(params: FmParams): FmSimulationResult {
       pllTrackingErrorRadRms,
       pllLocked,
       armstrongInitialBeta: betaF / mult,
+      peakPhaseDeviationRad,
+      freqDevNumericalRmseHz,
+      freqDevNumericalMaxErrHz,
+      phaseIntCorrelation,
+      freqMsgCorrelation,
     },
   };
 }

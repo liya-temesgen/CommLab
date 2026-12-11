@@ -49,6 +49,8 @@ import {
   simulateFm,
   simulateFmAudioPlayback,
   simulateFmVideoFrame,
+  solveFmParameters,
+  type FmControlMode,
   type FmDetectorType,
   type FmGenerationMethod,
   type FmMessageWaveform,
@@ -140,6 +142,10 @@ export function FmLab() {
     durationSec: 0.16,
   }));
   const [params, setParams] = useState<FmParams>(DEFAULT_FM_PARAMS);
+  const [controlMode, setControlMode] = useState<FmControlMode>('direct');
+  const [targetBetaF, setTargetBetaF] = useState<number>(3.6);
+  const [targetDeltaFHz, setTargetDeltaFHz] = useState<number>(90);
+  const [syncZoomAllPlots, setSyncZoomAllPlots] = useState<boolean>(false);
   const [viewTab, setViewTab] = useState<FmViewTab>('tx');
   const [bottomTab, setBottomTab] = useState<'experiments' | 'tests' | 'theory'>('experiments');
   const [spectrumDomain, setSpectrumDomain] = useState<'double' | 'single'>('double');
@@ -236,10 +242,30 @@ export function FmLab() {
     videoComponent,
   ]);
 
+  const activeAm =
+    inputSource === 'math' && mathMode === 'ct' ? ctConfig.amplitude : params.messageAmplitude;
+  const activeFm =
+    inputSource === 'math' && mathMode === 'ct' ? ctConfig.frequencyHz : params.messageFrequency;
+
+  const solvedFm = useMemo(
+    () =>
+      solveFmParameters({
+        mode: inputSource === 'math' ? controlMode : 'direct',
+        messageAmplitude: activeAm,
+        messageFrequency: activeFm,
+        kf: params.kf,
+        targetBetaF,
+        targetDeltaFHz,
+      }),
+    [inputSource, controlMode, activeAm, activeFm, params.kf, targetBetaF, targetDeltaFHz]
+  );
+
   const effectiveParams = useMemo<FmParams>(() => {
+    const resolvedKf = solvedFm.kf;
     if (inputSource === 'audio') {
       return {
         ...params,
+        kf: resolvedKf,
         rawMessageSamples: audioClip.rawSamples,
         rawMessageSampleRate: audioData.sampleRate,
         messageBandwidthHz: audioBandwidthHz,
@@ -251,6 +277,7 @@ export function FmLab() {
     if (inputSource === 'video' && videoExtracted) {
       return {
         ...params,
+        kf: resolvedKf,
         carrierFrequency: Math.max(500, params.carrierFrequency),
         messageBandwidthHz: videoBandwidthHz,
         durationSec: 0.25,
@@ -262,6 +289,7 @@ export function FmLab() {
       const ctGen = generateCtMessageSamples(ctConfig, fsCt, params.durationSec);
       return {
         ...params,
+        kf: resolvedKf,
         messageAmplitude: ctConfig.amplitude,
         messageFrequency: ctConfig.frequencyHz,
         messageBandwidthHz: ctGen.bandwidthHz,
@@ -274,6 +302,7 @@ export function FmLab() {
     }
     return {
       ...params,
+      kf: resolvedKf,
       rawMessageSamples: null,
     };
   }, [
@@ -281,6 +310,7 @@ export function FmLab() {
     mathMode,
     ctConfig,
     params,
+    solvedFm.kf,
     audioClip.rawSamples,
     audioData.sampleRate,
     audioBandwidthHz,
@@ -301,7 +331,7 @@ export function FmLab() {
     if (inputSource !== 'audio') return null;
     const channelArr = getAudioChannelArray(audioData, audioChannel);
     return simulateFmAudioPlayback(channelArr, audioData.sampleRate, {
-      kf: params.kf,
+      kf: effectiveParams.kf,
       carrierAmplitude: params.carrierAmplitude,
       carrierFrequency: Math.max(8000, params.carrierFrequency),
       messageBandwidthHz: audioBandwidthHz,
@@ -369,7 +399,7 @@ export function FmLab() {
     if (inputSource !== 'video' || !activeFrame) return null;
     const comp = videoComponent === 'rgb' ? 'rgb' : 'luminance';
     return simulateFmVideoFrame(activeFrame, comp, {
-      kf: params.kf,
+      kf: effectiveParams.kf,
       carrierAmplitude: params.carrierAmplitude,
       carrierFrequency: Math.max(600, params.carrierFrequency),
       messageBandwidthHz: videoBandwidthHz,
@@ -516,6 +546,7 @@ export function FmLab() {
 
     setInputSource('math');
     setMathMode('classic');
+    setControlMode('direct');
     switch (id) {
       case 'tx-kf':
         setParams({ ...DEFAULT_FM_PARAMS, kf: 100, messageAmplitude: 1.5, carrierFrequency: 900 });
@@ -597,6 +628,7 @@ export function FmLab() {
   const timeMs = useMemo(() => Array.from(sim.t, (v) => v * 1000), [sim.t]);
   const totalMs = sim.t[sim.t.length - 1] * 1000;
   const zoomMaxMs = Math.max(5, (totalMs * zoomPercent) / 100);
+  const plotXRange = syncZoomAllPlots ? [0, zoomMaxMs] : [0, totalMs];
 
   const specFreqs = useMemo(
     () =>
@@ -829,6 +861,9 @@ export function FmLab() {
               setIsSteppingFrames(false);
               setInputSource('math');
               setMathMode('classic');
+              setControlMode('direct');
+              setTargetBetaF(3.6);
+              setTargetDeltaFHz(90);
               setParams(DEFAULT_FM_PARAMS);
               setArmstrongDesign(DEFAULT_ARMSTRONG_DESIGN);
               setActiveExpId(null);
@@ -1072,8 +1107,15 @@ export function FmLab() {
 
           {/* Carrier & FM Generation */}
           <div className="space-y-3 border-t border-slate-100 pt-3">
-            <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-              2. FM Transmitter &amp; Architecture
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                2. FM Transmitter &amp; Architecture
+              </div>
+              {inputSource === 'math' && (
+                <span className="rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800">
+                  {controlMode === 'direct' ? 'Mode A: Direct' : 'Mode B: Target'}
+                </span>
+              )}
             </div>
             <div className="grid grid-cols-2 gap-1 rounded-md bg-slate-100 p-1">
               {(
@@ -1097,6 +1139,78 @@ export function FmLab() {
               ))}
             </div>
 
+            {inputSource === 'math' && (
+              <div className="space-y-2 rounded-md border border-slate-200 bg-slate-50 p-2.5">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                  Parameter Control Mode
+                </div>
+                <div className="grid grid-cols-2 gap-1 rounded bg-slate-200/70 p-0.5 text-[11px] font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setParams((p) => ({ ...p, kf: Number(solvedFm.kf.toFixed(2)) }));
+                      setControlMode('direct');
+                    }}
+                    className={`rounded px-2 py-1 transition-colors ${
+                      controlMode === 'direct'
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Mode A: Direct (kf)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTargetBetaF(Number(solvedFm.betaF.toFixed(2)));
+                      setTargetDeltaFHz(Number(solvedFm.deltaFHz.toFixed(1)));
+                      setControlMode((m) => (m === 'direct' ? 'target-beta' : m));
+                    }}
+                    className={`rounded px-2 py-1 transition-colors ${
+                      controlMode !== 'direct'
+                        ? 'bg-white text-emerald-700 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Mode B: Target
+                  </button>
+                </div>
+
+                {controlMode !== 'direct' && (
+                  <div className="grid grid-cols-2 gap-1 rounded bg-white p-0.5 border border-slate-200 text-[11px] font-medium">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTargetBetaF(Number(solvedFm.betaF.toFixed(2)));
+                        setControlMode('target-beta');
+                      }}
+                      className={`rounded px-2 py-1 ${
+                        controlMode === 'target-beta'
+                          ? 'bg-emerald-600 text-white font-semibold'
+                          : 'text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      Target βf
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTargetDeltaFHz(Number(solvedFm.deltaFHz.toFixed(1)));
+                        setControlMode('target-deltaf');
+                      }}
+                      className={`rounded px-2 py-1 ${
+                        controlMode === 'target-deltaf'
+                          ? 'bg-emerald-600 text-white font-semibold'
+                          : 'text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      Target Δf
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
             <ControlSlider
               label="Carrier Amplitude Ac"
               value={params.carrierAmplitude}
@@ -1117,16 +1231,92 @@ export function FmLab() {
               decimals={0}
               onChange={(v) => setParams((p) => ({ ...p, carrierFrequency: v }))}
             />
-            <ControlSlider
-              label="Frequency Sensitivity kf"
-              value={params.kf}
-              min={inputSource === 'audio' ? 200 : 2}
-              max={inputSource === 'audio' ? 3500 : 240}
-              step={inputSource === 'audio' ? 100 : 2}
-              unit="Hz/V"
-              decimals={0}
-              onChange={(v) => setParams((p) => ({ ...p, kf: v }))}
-            />
+
+            {inputSource !== 'math' || controlMode === 'direct' ? (
+              <ControlSlider
+                label="Frequency Sensitivity kf [Controlled]"
+                value={params.kf}
+                min={inputSource === 'audio' ? 200 : 2}
+                max={inputSource === 'audio' ? 3500 : 240}
+                step={inputSource === 'audio' ? 100 : 2}
+                unit="Hz/V"
+                decimals={0}
+                onChange={(v) => setParams((p) => ({ ...p, kf: v }))}
+              />
+            ) : controlMode === 'target-beta' ? (
+              <ControlSlider
+                label="Target Mod Index βf [Controlled]"
+                value={targetBetaF}
+                min={0.1}
+                max={12.0}
+                step={0.1}
+                unit=""
+                decimals={2}
+                onChange={(v) => {
+                  setTargetBetaF(v);
+                  const next = solveFmParameters({
+                    mode: 'target-beta',
+                    messageAmplitude: activeAm,
+                    messageFrequency: activeFm,
+                    kf: params.kf,
+                    targetBetaF: v,
+                    targetDeltaFHz,
+                  });
+                  setTargetDeltaFHz(Number(next.deltaFHz.toFixed(1)));
+                  setParams((p) => ({ ...p, kf: next.kf }));
+                }}
+              />
+            ) : (
+              <ControlSlider
+                label="Target Peak Freq Dev Δf [Controlled]"
+                value={targetDeltaFHz}
+                min={5}
+                max={400}
+                step={2}
+                unit="Hz"
+                decimals={1}
+                onChange={(v) => {
+                  setTargetDeltaFHz(v);
+                  const next = solveFmParameters({
+                    mode: 'target-deltaf',
+                    messageAmplitude: activeAm,
+                    messageFrequency: activeFm,
+                    kf: params.kf,
+                    targetBetaF,
+                    targetDeltaFHz: v,
+                  });
+                  setTargetBetaF(Number(next.betaF.toFixed(2)));
+                  setParams((p) => ({ ...p, kf: next.kf }));
+                }}
+              />
+            )}
+
+            {/* Controlled vs Calculated Parameter Summary */}
+            <div className="rounded-md border border-slate-200 bg-slate-50 p-2.5 space-y-1 font-mono text-[11px] tabular-nums">
+              <div className="flex items-center justify-between">
+                <span className="text-slate-600">
+                  kf{' '}
+                  {inputSource !== 'math' || controlMode === 'direct'
+                    ? '(Controlled)'
+                    : controlMode === 'target-beta'
+                      ? '(Calc: βf·fm/Am)'
+                      : '(Calc: Δf/Am)'}
+                </span>
+                <span className="font-semibold text-slate-900">{solvedFm.kf.toFixed(2)} Hz/V</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-slate-600">
+                  Δf = kf·Am {inputSource === 'math' && controlMode === 'target-deltaf' ? '(Controlled)' : '(Calculated)'}
+                </span>
+                <span className="font-semibold text-emerald-700">{solvedFm.deltaFHz.toFixed(2)} Hz</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-slate-600">
+                  βf = Δf/fm {inputSource === 'math' && controlMode === 'target-beta' ? '(Controlled)' : '(Calculated)'}
+                </span>
+                <span className="font-semibold text-blue-700">{solvedFm.betaF.toFixed(3)}</span>
+              </div>
+            </div>
 
             {params.txMethod === 'direct-vco' ? (
               <ControlSlider
@@ -1314,20 +1504,31 @@ export function FmLab() {
             </div>
 
             {viewTab === 'tx' && (
-              <div className="flex items-center gap-2 text-xs">
-                <span className="text-slate-500">Carrier Zoom:</span>
-                <input
-                  type="range"
-                  min={10}
-                  max={100}
-                  step={5}
-                  value={zoomPercent}
-                  onChange={(e) => setZoomPercent(Number(e.target.value))}
-                  className="w-24 lab-slider"
-                />
-                <span className="font-mono text-[11px] text-slate-700 tabular-nums">
-                  {zoomMaxMs.toFixed(1)} ms
-                </span>
+              <div className="flex flex-wrap items-center gap-3 text-xs">
+                <label className="flex items-center gap-1.5 text-[11px] font-medium text-slate-600 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={syncZoomAllPlots}
+                    onChange={(e) => setSyncZoomAllPlots(e.target.checked)}
+                    className="rounded border-slate-300 text-emerald-600"
+                  />
+                  Sync Zoom on Plots 1–5
+                </label>
+                <div className="flex items-center gap-2">
+                  <span className="text-slate-500">Carrier Zoom:</span>
+                  <input
+                    type="range"
+                    min={10}
+                    max={100}
+                    step={5}
+                    value={zoomPercent}
+                    onChange={(e) => setZoomPercent(Number(e.target.value))}
+                    className="w-24 lab-slider"
+                  />
+                  <span className="font-mono text-[11px] text-slate-700 tabular-nums">
+                    {zoomMaxMs.toFixed(1)} ms
+                  </span>
+                </div>
               </div>
             )}
           </div>
@@ -1336,7 +1537,7 @@ export function FmLab() {
           {inputSource === 'audio' && audioPlayback && (
             <AudioPlaybackComparisonCard
               title="FM Audio Transmission & Reconstruction Playback"
-              subtitle={`Real Web Audio samples modulated at fc = ${Math.max(8000, params.carrierFrequency)} Hz (kf = ${params.kf} Hz/V), passed through AWGN, and demodulated via ${params.activeDetector.toUpperCase()}.`}
+              subtitle={`Real Web Audio samples modulated at fc = ${Math.max(8000, params.carrierFrequency)} Hz (kf = ${effectiveParams.kf.toFixed(1)} Hz/V), passed through AWGN, and demodulated via ${params.activeDetector.toUpperCase()}.`}
               channelLabel={audioChannel}
               recoveredLabel={`FM Recovered (${params.activeDetector.toUpperCase()})`}
               origUrl={origAudioUrl}
@@ -1379,98 +1580,219 @@ export function FmLab() {
           {/* Transmitter View */}
           {viewTab === 'tx' && (
             <div className="space-y-4">
-              <PlotlyChart
-                data={[
-                  {
-                    x: timeMs,
-                    y: Array.from(sim.message),
-                    type: 'scatter',
-                    mode: 'lines',
-                    name: 'Message m(t)',
-                    line: { color: '#059669', width: 2 },
-                  },
-                  {
-                    x: timeMs,
-                    y: Array.from(sim.carrier),
-                    type: 'scatter',
-                    mode: 'lines',
-                    name: 'Unmodulated Carrier c(t)',
-                    line: { color: '#94a3b8', width: 1.2 },
-                  },
-                ]}
-                layout={{
-                  title: { text: 'Message Signal m(t) & Unmodulated Carrier c(t)' },
-                  xaxis: { title: { text: 'Time t (ms)' }, range: [0, zoomMaxMs] },
-                  yaxis: { title: { text: 'Amplitude (V)' } },
-                }}
-                height={250}
-              />
+              <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+                <div className="rounded-lg border border-slate-200 bg-white p-4 text-xs xl:col-span-7">
+                  <div className="font-semibold text-slate-900 mb-2">
+                    FM Transmitter → Channel → Detector Chain
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-slate-700">
+                    <span className="rounded border border-slate-200 bg-slate-50 px-2 py-1">
+                      m(t) [{inputSource === 'audio' ? 'Audio' : inputSource === 'video' ? 'Video' : mathMode === 'ct' ? ctConfig.signalType : params.messageWaveform}]
+                    </span>
+                    <span>→</span>
+                    <span className="rounded border border-emerald-200 bg-emerald-50 px-2 py-1 text-emerald-900">
+                      FM Modulator (kf={effectiveParams.kf.toFixed(1)}, βf={sim.metrics.fmModulationIndex.toFixed(2)})
+                    </span>
+                    <span>→</span>
+                    <span className="rounded border border-slate-200 bg-slate-50 px-2 py-1">
+                      {params.channelMode === 'ideal' ? 'Ideal' : params.noiseEnabled ? `AWGN (${params.channelSnrDb} dB)` : 'Clean Ch'}
+                    </span>
+                    <span>→</span>
+                    <span className="rounded border border-blue-200 bg-blue-50 px-2 py-1 text-blue-900">
+                      {params.limiterEnabled ? 'Limiter → ' : ''}{params.activeDetector.toUpperCase()} Detector
+                    </span>
+                    <span>→</span>
+                    <span className="rounded border border-slate-200 bg-slate-50 px-2 py-1">
+                      m̂(t) (ρ={sim.metrics.correlation.toFixed(4)})
+                    </span>
+                  </div>
+                  <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 font-mono text-[11px] tabular-nums">
+                    <div className="rounded border border-slate-200 bg-slate-50 px-2.5 py-1.5">
+                      <div className="text-[10px] font-sans uppercase text-slate-500">Phase Integral Corr</div>
+                      <div className="font-semibold text-slate-900">ρ(Δφ, ∫m) = {sim.metrics.phaseIntCorrelation.toFixed(5)}</div>
+                    </div>
+                    <div className="rounded border border-slate-200 bg-slate-50 px-2.5 py-1.5">
+                      <div className="text-[10px] font-sans uppercase text-slate-500">Freq Proportionality</div>
+                      <div className="font-semibold text-slate-900">ρ(Δf, m) = {sim.metrics.freqMsgCorrelation.toFixed(5)}</div>
+                    </div>
+                    <div className="rounded border border-slate-200 bg-slate-50 px-2.5 py-1.5">
+                      <div className="text-[10px] font-sans uppercase text-slate-500">dψ/dt Verification</div>
+                      <div className="font-semibold text-slate-900">RMSE {sim.metrics.freqDevNumericalRmseHz.toExponential(2)} Hz</div>
+                    </div>
+                  </div>
+                </div>
 
-              <PlotlyChart
-                data={[
-                  {
-                    x: timeMs,
-                    y: Array.from(sim.fmSignal),
-                    type: 'scatter',
-                    mode: 'lines',
-                    name: 'FM Signal s_FM(t)',
-                    line: { color: '#0f172a', width: 1.75 },
-                  },
-                  {
-                    x: timeMs,
-                    y: Array.from(sim.narrowbandApprox),
-                    type: 'scatter',
-                    mode: 'lines',
-                    name: 'NBFM Approximation',
-                    line: { color: '#f59e0b', width: 1.35, dash: 'dot' },
-                  },
-                ]}
-                layout={{
-                  title: {
-                    text: `Zoomed FM Waveform (Compression when m > 0, Expansion when m < 0) · Envelope Var = ${sim.metrics.constantEnvelopeVariationPct.toFixed(3)}%`,
-                  },
-                  xaxis: { title: { text: 'Time t (ms)' }, range: [0, zoomMaxMs] },
-                  yaxis: { title: { text: 'Voltage (V)' } },
-                }}
-                height={285}
-              />
+                {/* FM Mathematical Relationships & Live Numerical Values Box */}
+                <div className="rounded-lg border border-emerald-200 bg-emerald-50/40 p-4 text-xs xl:col-span-5 space-y-1.5">
+                  <div className="font-semibold text-slate-900">
+                    FM Mathematical Relationships &amp; Live Calculated Values
+                  </div>
+                  <div className="font-mono text-[11px] text-slate-800 space-y-1 tabular-nums">
+                    <div>s_FM(t) = {effectiveParams.carrierAmplitude.toFixed(2)} cos[2π({effectiveParams.carrierFrequency})t + 2π({effectiveParams.kf.toFixed(1)})∫m(τ)dτ]</div>
+                    <div>Δφ(t) = 2πkf ∫m(τ)dτ · Peak Δφ = {sim.metrics.peakPhaseDeviationRad.toFixed(3)} rad · βf = Δf/fm = {sim.metrics.fmModulationIndex.toFixed(3)}</div>
+                    <div>fi(t) = fc + kf·m(t) · Δfi(t) = kf·m(t) centered at 0 Hz (fc = {effectiveParams.carrierFrequency} Hz)</div>
+                    <div>Δf = kf·Am = {sim.metrics.peakFrequencyDeviationHz.toFixed(2)} Hz · Carson B_FM = {sim.metrics.carsonBandwidthHz.toFixed(1)} Hz</div>
+                  </div>
+                </div>
+              </div>
 
-              <PlotlyChart
-                data={[
-                  {
-                    x: timeMs,
-                    y: Array.from(sim.instFreqHz),
-                    type: 'scatter',
-                    mode: 'lines',
-                    name: 'Inst. Frequency fi(t) = fc + kf·m(t)',
-                    line: { color: '#059669', width: 2 },
-                    yaxis: 'y',
-                  },
-                  {
-                    x: timeMs,
-                    y: Array.from(sim.messageIntegral, (v) => 2 * Math.PI * params.kf * v),
-                    type: 'scatter',
-                    mode: 'lines',
-                    name: 'Phase Deviation 2πkf ∫m(τ)dτ (rad)',
-                    line: { color: '#2563eb', width: 1.8, dash: 'dash' },
-                    yaxis: 'y2',
-                  },
-                ]}
-                layout={{
-                  title: {
-                    text: `Instantaneous Frequency fi(t) (Peak Δf = ${sim.metrics.peakFrequencyDeviationHz.toFixed(1)} Hz) & Phase Integral`,
-                  },
-                  xaxis: { title: { text: 'Time t (ms)' } },
-                  yaxis: { title: { text: 'fi(t) (Hz)' } },
-                  yaxis2: {
-                    title: { text: 'Phase Dev (rad)' },
-                    overlaying: 'y',
-                    side: 'right',
-                    showgrid: false,
-                  },
-                }}
-                height={290}
-              />
+              {/* 6 Separate Clearly Labeled FM Plots */}
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                <PlotlyChart
+                  data={[
+                    {
+                      x: timeMs,
+                      y: Array.from(sim.message),
+                      type: 'scatter',
+                      mode: 'lines',
+                      name: 'Message m(t)',
+                      line: { color: '#059669', width: 2 },
+                    },
+                  ]}
+                  layout={{
+                    title: { text: '1. Message Signal m(t)' },
+                    xaxis: { title: { text: 'Time t (ms)' }, range: plotXRange },
+                    yaxis: { title: { text: 'Amplitude m(t) (V)' } },
+                  }}
+                  height={235}
+                />
+
+                <PlotlyChart
+                  data={[
+                    {
+                      x: timeMs,
+                      y: Array.from(sim.messageIntegral),
+                      type: 'scatter',
+                      mode: 'lines',
+                      name: 'Integrated Message ∫m(τ)dτ (V·s)',
+                      line: { color: '#0284c7', width: 2 },
+                    },
+                  ]}
+                  layout={{
+                    title: { text: '2. Integrated Message Signal ∫₀ᵗ m(τ) dτ (90° Lag for Sinusoid)' },
+                    xaxis: { title: { text: 'Time t (ms)' }, range: plotXRange },
+                    yaxis: { title: { text: 'Integral ∫m(τ)dτ (V·s)' } },
+                  }}
+                  height={235}
+                />
+
+                <PlotlyChart
+                  data={[
+                    {
+                      x: timeMs,
+                      y: Array.from(sim.phaseDeviationRad),
+                      type: 'scatter',
+                      mode: 'lines',
+                      name: 'Phase Deviation Δφ(t) = 2πkf ∫m(τ)dτ',
+                      line: { color: '#2563eb', width: 2 },
+                    },
+                  ]}
+                  layout={{
+                    title: {
+                      text: `3. Phase Deviation Δφ(t) = 2πkf ∫m(τ)dτ · Peak = ${sim.metrics.peakPhaseDeviationRad.toFixed(3)} rad`,
+                    },
+                    xaxis: { title: { text: 'Time t (ms)' }, range: plotXRange },
+                    yaxis: { title: { text: 'Phase Deviation Δφ(t) (rad)' } },
+                  }}
+                  height={235}
+                />
+
+                <PlotlyChart
+                  data={[
+                    {
+                      x: timeMs,
+                      y: Array.from(sim.instFreqHz),
+                      type: 'scatter',
+                      mode: 'lines',
+                      name: 'Inst. Frequency fi(t) = fc + kf·m(t)',
+                      line: { color: '#dc2626', width: 2 },
+                    },
+                    {
+                      x: [0, totalMs],
+                      y: [effectiveParams.carrierFrequency, effectiveParams.carrierFrequency],
+                      type: 'scatter',
+                      mode: 'lines',
+                      name: `Carrier Center fc = ${effectiveParams.carrierFrequency} Hz`,
+                      line: { color: '#64748b', width: 1.2, dash: 'dash' },
+                    },
+                  ]}
+                  layout={{
+                    title: {
+                      text: `4. Instantaneous Frequency fi(t) = fc + kf·m(t) (Centered at fc = ${effectiveParams.carrierFrequency} Hz)`,
+                    },
+                    xaxis: { title: { text: 'Time t (ms)' }, range: plotXRange },
+                    yaxis: { title: { text: 'Inst. Frequency fi(t) (Hz)' } },
+                  }}
+                  height={235}
+                />
+
+                <PlotlyChart
+                  data={[
+                    {
+                      x: timeMs,
+                      y: Array.from(sim.freqDeviationHz),
+                      type: 'scatter',
+                      mode: 'lines',
+                      name: 'Theoretical Δfi(t) = kf·m(t)',
+                      line: { color: '#059669', width: 2.2 },
+                    },
+                    {
+                      x: timeMs,
+                      y: Array.from(sim.numericalFreqDeviationHz),
+                      type: 'scatter',
+                      mode: 'lines',
+                      name: 'Numerical (1/2π)·dψ/dt − fc',
+                      line: { color: '#f59e0b', width: 1.5, dash: 'dash' },
+                    },
+                    {
+                      x: [0, totalMs],
+                      y: [0, 0],
+                      type: 'scatter',
+                      mode: 'lines',
+                      name: 'Zero Deviation Reference',
+                      line: { color: '#94a3b8', width: 1, dash: 'dot' },
+                      hoverinfo: 'skip',
+                    },
+                  ]}
+                  layout={{
+                    title: {
+                      text: `5. Frequency Deviation Δfi(t) = kf·m(t) (Centered at 0 Hz · Peak Δf = ${sim.metrics.peakFrequencyDeviationHz.toFixed(1)} Hz)`,
+                    },
+                    xaxis: { title: { text: 'Time t (ms)' }, range: plotXRange },
+                    yaxis: { title: { text: 'Freq Deviation Δfi(t) (Hz)' } },
+                  }}
+                  height={250}
+                />
+
+                <PlotlyChart
+                  data={[
+                    {
+                      x: timeMs,
+                      y: Array.from(sim.fmSignal),
+                      type: 'scatter',
+                      mode: 'lines',
+                      name: 'FM Signal s_FM(t)',
+                      line: { color: '#0f172a', width: 1.75 },
+                    },
+                    {
+                      x: timeMs,
+                      y: Array.from(sim.narrowbandApprox),
+                      type: 'scatter',
+                      mode: 'lines',
+                      name: 'NBFM Approximation',
+                      line: { color: '#f59e0b', width: 1.35, dash: 'dot' },
+                    },
+                  ]}
+                  layout={{
+                    title: {
+                      text: `6. FM Modulated Carrier s_FM(t) (Compression m > 0, Expansion m < 0) · Env Var = ${sim.metrics.constantEnvelopeVariationPct.toFixed(3)}%`,
+                    },
+                    xaxis: { title: { text: 'Time t (ms)' }, range: [0, zoomMaxMs] },
+                    yaxis: { title: { text: 'Voltage s_FM(t) (V)' } },
+                  }}
+                  height={250}
+                />
+              </div>
             </div>
           )}
 
@@ -1998,7 +2320,7 @@ export function FmLab() {
           {(
             [
               { id: 'experiments', label: 'Guided Experiments (6 Tx + 6 Rx)', Icon: FlaskConical },
-              { id: 'tests', label: 'Automated Verification (25 Tests)', Icon: ClipboardCheck },
+              { id: 'tests', label: 'Automated Verification (31 Tests)', Icon: ClipboardCheck },
               { id: 'theory', label: 'Theory & Block Diagrams', Icon: BookOpen },
             ] as const
           ).map(({ id, label, Icon }) => (
@@ -2129,7 +2451,7 @@ export function FmLab() {
 
           {bottomTab === 'tests' && (
             <TestReportPanel
-              title="Frequency Modulation (FM) Laboratory — 25-Case Automated Verification Suite"
+              title="Frequency Modulation (FM) Laboratory — 31-Case Automated Verification Suite"
               subtitle="Validates FM equations, instant frequency, βf/D/Carson scaling, Bessel nulls, Armstrong 96 MHz chain, all 4 detectors, FM threshold, and audio playback."
               rows={testReport}
               onExecute={() => setTestReport(runFmTestSuite())}

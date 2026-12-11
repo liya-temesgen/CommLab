@@ -59,6 +59,7 @@ export interface ArmstrongDesignOutput {
 
 export interface PmFmEquivalenceResult {
   t: Float64Array;
+  carrierFreqHz: number;
   message: Float64Array;
   messageDerivative: Float64Array;
   messageIntegral: Float64Array;
@@ -70,8 +71,16 @@ export interface PmFmEquivalenceResult {
   fmMaxDiffV: number;
   pmInstFreqHz: Float64Array;
   fmInstFreqHz: Float64Array;
+  pmFreqDevHz: Float64Array;
+  fmFreqDevHz: Float64Array;
   pmInstPhaseDevRad: Float64Array;
   fmInstPhaseDevRad: Float64Array;
+  pmBeta: number;
+  fmBeta: number;
+  pmPeakPhaseDevRad: number;
+  fmPeakPhaseDevRad: number;
+  pmPeakFreqDevHz: number;
+  fmPeakFreqDevHz: number;
 }
 
 /**
@@ -430,6 +439,8 @@ export function simulatePmFmEquivalence(
   const fmOfDerivative = new Float64Array(N);
   const fmDirect = new Float64Array(N);
   const pmOfIntegral = new Float64Array(N);
+  const pmFreqDevHz = new Float64Array(N);
+  const fmFreqDevHz = new Float64Array(N);
   const pmInstFreqHz = new Float64Array(N);
   const fmInstFreqHz = new Float64Array(N);
   const pmInstPhaseDevRad = new Float64Array(N);
@@ -464,6 +475,10 @@ export function simulatePmFmEquivalence(
 
   let pmMaxDiffV = 0;
   let fmMaxDiffV = 0;
+  let pmPeakPhaseDevRad = 0;
+  let fmPeakPhaseDevRad = 0;
+  let pmPeakFreqDevHz = 0;
+  let fmPeakFreqDevHz = 0;
   const kfFromKp = kp / (2 * Math.PI);
   const kpFromKf = 2 * Math.PI * kf;
 
@@ -480,17 +495,34 @@ export function simulatePmFmEquivalence(
     fmDirect[n] = carrierAmplitude * Math.cos(carrierPhase + phiFmDirect);
     pmOfIntegral[n] = carrierAmplitude * Math.cos(carrierPhase + phiPmFromInt);
 
+    const fDevPm = kfFromKp * messageDerivative[n];
+    const fDevFm = kf * message[n];
+
     pmInstPhaseDevRad[n] = phiPmDirect;
     fmInstPhaseDevRad[n] = phiFmDirect;
-    pmInstFreqHz[n] = carrierFreqHz + kfFromKp * messageDerivative[n];
-    fmInstFreqHz[n] = carrierFreqHz + kf * message[n];
+    pmFreqDevHz[n] = fDevPm;
+    fmFreqDevHz[n] = fDevFm;
+    pmInstFreqHz[n] = carrierFreqHz + fDevPm;
+    fmInstFreqHz[n] = carrierFreqHz + fDevFm;
+
+    pmPeakPhaseDevRad = Math.max(pmPeakPhaseDevRad, Math.abs(phiPmDirect));
+    fmPeakPhaseDevRad = Math.max(fmPeakPhaseDevRad, Math.abs(phiFmDirect));
+    pmPeakFreqDevHz = Math.max(pmPeakFreqDevHz, Math.abs(fDevPm));
+    fmPeakFreqDevHz = Math.max(fmPeakFreqDevHz, Math.abs(fDevFm));
 
     pmMaxDiffV = Math.max(pmMaxDiffV, Math.abs(pmDirect[n] - fmOfDerivative[n]));
     fmMaxDiffV = Math.max(fmMaxDiffV, Math.abs(fmDirect[n] - pmOfIntegral[n]));
   }
 
+  const isSinusoid = spec.waveform === 'sine' || spec.waveform === 'cosine';
+  const pmBeta = isSinusoid ? Math.abs(kp) * spec.amplitude : pmPeakPhaseDevRad;
+  const fmBeta = isSinusoid
+    ? (Math.abs(kf) * spec.amplitude) / Math.max(1e-6, spec.frequencyHz)
+    : fmPeakFreqDevHz / Math.max(1e-6, getAngleMessageBandwidthHz(smoothSpec));
+
   return {
     t,
+    carrierFreqHz,
     message,
     messageDerivative,
     messageIntegral,
@@ -502,7 +534,15 @@ export function simulatePmFmEquivalence(
     fmMaxDiffV,
     pmInstFreqHz,
     fmInstFreqHz,
+    pmFreqDevHz,
+    fmFreqDevHz,
     pmInstPhaseDevRad,
     fmInstPhaseDevRad,
+    pmBeta,
+    fmBeta,
+    pmPeakPhaseDevRad,
+    fmPeakPhaseDevRad,
+    pmPeakFreqDevHz,
+    fmPeakFreqDevHz,
   };
 }

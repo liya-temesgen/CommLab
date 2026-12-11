@@ -2,13 +2,19 @@ import {
   besselJ,
   evaluateArmstrongDesign,
   KNOWN_J0_NULL_BETAS,
+  simulatePmFmEquivalence,
 } from './angleMod';
 import {
   DEFAULT_CT_MESSAGE_CONFIG,
   generateCtMessageSamples,
 } from './ctMessageAdapter';
 import type { LabTestReportRow } from './dsbScTests';
-import { simulateFm, simulateFmAudioPlayback, type FmParams } from './fm';
+import {
+  simulateFm,
+  simulateFmAudioPlayback,
+  solveFmParameters,
+  type FmParams,
+} from './fm';
 import { extractAudioInterval, generateSyntheticStereoTestAudio } from './mediaInputs';
 import { computePerformanceComparison } from './performance';
 
@@ -239,6 +245,34 @@ const FM_TEST_DEFINITIONS: Array<{
     category: 'Channel & Performance',
     inputParams: 'Ideal bypass vs 220 Hz BW + 16 dB multipath notch → computePerformanceComparison',
     acceptanceCriteria: 'Ideal noise=0 & ρ>0.994; BW/notch degrades Rx power & produces valid errorSignal',
+  },
+  {
+    id: 'FM-28',
+    name: 'FM phase integration relationship (Δφ(t) = 2πkf ∫m(τ)dτ)',
+    category: 'Transmitter · Phase Law',
+    inputParams: 'm(t) = 1.5cos(2π·25t), kf = 60 Hz/V vs analytical (kfAm/fm)sin(2πfmt)',
+    acceptanceCriteria: 'max|Δφ_num − Δφ_exact| < 0.015 rad & phase-integral ρ > 0.999999',
+  },
+  {
+    id: 'FM-29',
+    name: 'FM instantaneous frequency law & numerical phase differentiation',
+    category: 'Transmitter · Frequency Law',
+    inputParams: 'fc = 800 Hz, kf = 60 Hz/V; verify Δfi(t)=kf·m(t) vs (1/2π)dψ/dt − fc',
+    acceptanceCriteria: 'freq-message ρ > 0.999999 & numerical differentiation RMSE < 0.05 Hz',
+  },
+  {
+    id: 'FM-30',
+    name: 'FM direct (kf) & target-based (βf, Δf) parameter solver',
+    category: 'Controls · Parameter Solver',
+    inputParams: 'Am = 1.5 V, fm = 30 Hz across direct / target-beta (4.0) / target-deltaf (120 Hz)',
+    acceptanceCriteria: 'Solved kf drives simulateFm() to hit targets within < 0.5%',
+  },
+  {
+    id: 'FM-31',
+    name: 'FM vs. PM simultaneous comparison & integral equivalence',
+    category: 'Comparison · FM vs PM',
+    inputParams: 'Cosine Am = 1.5 V, fm = 25 Hz, kf = 60 Hz/V, kp = 1.5 rad/V',
+    acceptanceCriteria: 'Δf_FM = 90.0 Hz, βf = 3.600, βp = 2.250, fmMaxDiffV < 0.01 V',
   },
 ];
 
@@ -906,6 +940,143 @@ export function runFmTestSuite(): LabTestReportRow[] {
       theoretical: 'Ideal lossless (SNR=∞, ρ>0.994); Impaired BW=220 Hz + 16 dB notch reduces Rx power',
       measured: `Ideal ρ=${perfIdeal.correlation.toFixed(4)}, TxP=${idealSim.metrics.transmittedPowerW.toFixed(3)} W → Impaired RxP=${impairedSim.metrics.receivedPowerW.toFixed(3)} W`,
       errorDesc: `Imp RMSE=${perfImp.rmse.toFixed(4)} V`,
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // FM-28: FM phase integration relationship (Δφ(t) = 2πkf ∫m(τ)dτ)
+  {
+    const sim = simulateFm({
+      ...BASE_FM_PARAMS,
+      messageWaveform: 'cosine',
+      messageAmplitude: 1.5,
+      messageFrequency: 25,
+      kf: 60,
+    });
+    const betaExact = (60 * 1.5) / 25;
+    let maxPhaseErr = 0;
+    for (let i = 0; i < sim.t.length; i++) {
+      const phiExact = betaExact * Math.sin(2 * Math.PI * 25 * sim.t[i]);
+      maxPhaseErr = Math.max(maxPhaseErr, Math.abs(sim.phaseDeviationRad[i] - phiExact));
+    }
+    const passed = maxPhaseErr < 0.015 && sim.metrics.phaseIntCorrelation > 0.999999;
+    results.push({
+      ...FM_TEST_DEFINITIONS[27],
+      theoretical: 'Δφ(t) = 3.600·sin(2π·25t), ρ = 1.000000',
+      measured: `max|Δφ_err| = ${maxPhaseErr.toFixed(5)} rad, ρ = ${sim.metrics.phaseIntCorrelation.toFixed(7)}`,
+      errorDesc: `${maxPhaseErr.toFixed(5)} rad`,
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // FM-29: FM instantaneous frequency law & numerical phase differentiation
+  {
+    const sim = simulateFm({
+      ...BASE_FM_PARAMS,
+      messageWaveform: 'cosine',
+      messageAmplitude: 1.5,
+      messageFrequency: 25,
+      kf: 60,
+    });
+    const numRmse = sim.metrics.freqDevNumericalRmseHz;
+    const passed = sim.metrics.freqMsgCorrelation > 0.999999 && numRmse < 0.05;
+    results.push({
+      ...FM_TEST_DEFINITIONS[28],
+      theoretical: 'ρ(Δfi, m) = 1.000000, numRMSE < 0.05 Hz',
+      measured: `ρ = ${sim.metrics.freqMsgCorrelation.toFixed(7)}, numRMSE = ${numRmse.toFixed(4)} Hz`,
+      errorDesc: `${numRmse.toFixed(4)} Hz`,
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // FM-30: FM direct (kf) & target-based (βf, Δf) parameter solver
+  {
+    const sDir = solveFmParameters({
+      mode: 'direct',
+      messageAmplitude: 1.5,
+      messageFrequency: 30,
+      kf: 80,
+      targetBetaF: 4.0,
+      targetDeltaFHz: 120,
+    });
+    const sBeta = solveFmParameters({
+      mode: 'target-beta',
+      messageAmplitude: 1.5,
+      messageFrequency: 30,
+      kf: 20,
+      targetBetaF: 4.0,
+      targetDeltaFHz: 60,
+    });
+    const sDf = solveFmParameters({
+      mode: 'target-deltaf',
+      messageAmplitude: 1.5,
+      messageFrequency: 30,
+      kf: 20,
+      targetBetaF: 1.0,
+      targetDeltaFHz: 120,
+    });
+    const simBeta = simulateFm({
+      ...BASE_FM_PARAMS,
+      messageAmplitude: 1.5,
+      messageFrequency: 30,
+      kf: sBeta.kf,
+    });
+    const simDf = simulateFm({
+      ...BASE_FM_PARAMS,
+      messageAmplitude: 1.5,
+      messageFrequency: 30,
+      kf: sDf.kf,
+    });
+    const betaErrPct = (Math.abs(simBeta.metrics.fmModulationIndex - 4.0) / 4.0) * 100;
+    const dfErrPct = (Math.abs(simDf.metrics.peakFrequencyDeviationHz - 120) / 120) * 100;
+    const passed =
+      Math.abs(sDir.betaF - 4.0) < 1e-6 &&
+      Math.abs(sBeta.kf - 80) < 1e-6 &&
+      Math.abs(sDf.kf - 80) < 1e-6 &&
+      betaErrPct < 0.5 &&
+      dfErrPct < 0.5;
+    results.push({
+      ...FM_TEST_DEFINITIONS[29],
+      theoretical: 'Target βf=4.000 & Δf=120.0 Hz both yield kf=80.0 Hz/V',
+      measured: `βf_meas=${simBeta.metrics.fmModulationIndex.toFixed(4)} (${betaErrPct.toFixed(3)}%), Δf_meas=${simDf.metrics.peakFrequencyDeviationHz.toFixed(3)} Hz (${dfErrPct.toFixed(3)}%)`,
+      errorDesc: `maxErr=${Math.max(betaErrPct, dfErrPct).toFixed(3)}%`,
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // FM-31: FM vs. PM simultaneous comparison & integral equivalence
+  {
+    const eq = simulatePmFmEquivalence(
+      {
+        waveform: 'cosine',
+        amplitude: 1.5,
+        frequencyHz: 25,
+        phaseDeg: 0,
+        comp2Amplitude: 0.5,
+        comp2FrequencyHz: 60,
+        comp2PhaseDeg: 0,
+        smoothSquare: true,
+      },
+      1.5,
+      60,
+      2.0,
+      300,
+      0.24
+    );
+    const passed =
+      Math.abs(eq.fmPeakFreqDevHz - 90) < 0.05 &&
+      Math.abs(eq.fmBeta - 3.6) < 1e-6 &&
+      Math.abs(eq.pmBeta - 2.25) < 1e-6 &&
+      eq.fmMaxDiffV < 0.01;
+    results.push({
+      ...FM_TEST_DEFINITIONS[30],
+      theoretical: 'Δf_FM=90.0 Hz, βf=3.600, βp=2.250, fmMaxDiff < 0.01 V',
+      measured: `Δf=${eq.fmPeakFreqDevHz.toFixed(2)} Hz, βf=${eq.fmBeta.toFixed(3)}, βp=${eq.pmBeta.toFixed(3)}, diff=${eq.fmMaxDiffV.toExponential(2)} V`,
+      errorDesc: `fmMaxDiff=${eq.fmMaxDiffV.toExponential(2)} V`,
       status: passed ? 'PASS' : 'FAIL',
       passed,
     });
