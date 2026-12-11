@@ -4,6 +4,7 @@ import {
   generateCTSignal,
   type CTSignalParams,
 } from './continuousTime';
+import { applyCommunicationChannel } from './channel';
 import { simulateCtTransmissionStage } from './ctMessageAdapter';
 import {
   computeSampledArrayCTFT,
@@ -13,6 +14,7 @@ import {
   generateSyntheticStereoTestAudio,
   generateSyntheticVideoFrames,
 } from './mediaInputs';
+import { computePerformanceComparison } from './performance';
 import type { VerificationResult } from './types';
 
 export interface CTTestReportRow extends VerificationResult {
@@ -220,6 +222,30 @@ export function createNotTestedCTReport(): CTTestReportRow[] {
       inputParams: 'DSB-SC link at 32 dB SNR vs 5 dB SNR (g = 0.6, AGC on)',
       theoretical: 'High-SNR Output SNR exceeds Low-SNR by ≥ 15 dB and Low-SNR RMSE > High-SNR RMSE',
       acceptanceCriteria: 'ΔOutSNR ≥ 15 dB & RMSE(5dB) > 3 × RMSE(32dB)',
+    },
+    {
+      id: 'CT-19',
+      name: 'Ideal Channel Lossless Pass & Bandwidth Limitation',
+      category: 'Communication Channel',
+      inputParams: '5 Hz + 45 Hz cosine into Ideal channel vs 18 Hz LPF-limited channel',
+      theoretical: 'Ideal: zero noise, 0 diff, SNR=∞; BW-limited attenuates 45 Hz tone by >15 dB',
+      acceptanceCriteria: 'Ideal max|Δ|=0, noise=0; BW-limited |H(45Hz)| < 0.2|H(5Hz)|',
+    },
+    {
+      id: 'CT-20',
+      name: 'Channel Phase Distortion & Frequency-Selective Multipath',
+      category: 'Communication Channel',
+      inputParams: 'Baseband 25 Hz tone, Δθ_ch=45°, Tilt=+6 dB, Multipath notch=18 dB @ 25 Hz',
+      theoretical: 'Multipath notch reduces |H_ch(25Hz)| by >12 dB; 45° phase distortion shifts waveform',
+      acceptanceCriteria: 'Notch attenuation > 12 dB & phase shift alters waveform correlation < 0.8',
+    },
+    {
+      id: 'CT-21',
+      name: 'Performance KPIs & Error Waveform Consistency',
+      category: 'Performance Analysis',
+      inputParams: 'Original x(t)=2cos(2π·5t) vs distorted y(t)=1.8cos(2π·5t)+0.15sin(2π·5t)',
+      theoretical: 'e(t)=y(t)−x(t), RMS_orig=√2 V, AvgP=2.0 W, RMSE²=MSE, high ρ',
+      acceptanceCriteria: 'max|e(t)−(y−x)| < 1e-12, |P_orig−2.0| < 0.01 W, |RMSE²−MSE| < 1e-12',
     },
   ];
 
@@ -1054,6 +1080,149 @@ export function runContinuousTimeTestSuite(): CTTestReportRow[] {
       measured: `32 dB → Out ${high.outputSnrDb.toFixed(1)} dB (RMSE ${high.rmse.toFixed(4)}) | 5 dB → Out ${low.outputSnrDb.toFixed(1)} dB (RMSE ${low.rmse.toFixed(4)})`,
       errorDesc: `ΔOutSNR = ${snrGap.toFixed(1)} dB, RMSE ratio = ${(low.rmse / Math.max(1e-6, high.rmse)).toFixed(1)}×`,
       acceptanceCriteria: 'ΔOutSNR ≥ 15 dB & RMSE(5dB) > 3 × RMSE(32dB)',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // CT-19: Ideal Channel Lossless Pass & Bandwidth Limitation
+  {
+    const fs = 500;
+    const N = 1000;
+    const sig = new Float64Array(N);
+    for (let i = 0; i < N; i++) {
+      const t = i / fs;
+      sig[i] = Math.cos(2 * Math.PI * 5 * t) + Math.cos(2 * Math.PI * 45 * t);
+    }
+    const idealCh = applyCommunicationChannel(sig, {
+      mode: 'ideal',
+      fs,
+      isBaseband: true,
+    });
+    let maxIdealDiff = 0;
+    for (let i = 0; i < N; i++) {
+      const d = Math.abs(idealCh.received[i] - sig[i]);
+      if (d > maxIdealDiff) maxIdealDiff = d;
+    }
+
+    const bwCh = applyCommunicationChannel(sig, {
+      mode: 'impaired',
+      gain: 1.0,
+      noiseEnabled: false,
+      fs,
+      isBaseband: true,
+      bandwidthLimitEnabled: true,
+      bandwidthHz: 18,
+    });
+    const idx5 = bwCh.responseFreqsHz.findIndex((f) => f >= 5);
+    const idx45 = bwCh.responseFreqsHz.findIndex((f) => f >= 45);
+    const h5 = idx5 >= 0 ? bwCh.responseMag[idx5] : 1;
+    const h45 = idx45 >= 0 ? bwCh.responseMag[idx45] : 1;
+
+    const passed =
+      maxIdealDiff === 0 &&
+      idealCh.noisePowerW === 0 &&
+      idealCh.measuredSnrDb === Infinity &&
+      h5 > 0.95 &&
+      h45 < 0.2 * h5;
+
+    results.push({
+      id: 'CT-19',
+      name: 'Ideal Channel Lossless Pass & Bandwidth Limitation',
+      category: 'Communication Channel',
+      inputParams: '5 Hz + 45 Hz cosine into Ideal channel vs 18 Hz LPF-limited channel',
+      theoretical: 'Ideal: zero noise, 0 diff, SNR=∞; BW-limited attenuates 45 Hz tone by >15 dB',
+      measured: `Ideal Δ=${maxIdealDiff.toExponential(1)}, |H(5Hz)|=${h5.toFixed(3)}, |H(45Hz)|=${h45.toFixed(4)}`,
+      errorDesc: `Stopband ratio=${(h45 / Math.max(1e-6, h5)).toFixed(4)}`,
+      acceptanceCriteria: 'Ideal max|Δ|=0, noise=0; BW-limited |H(45Hz)| < 0.2|H(5Hz)|',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // CT-20: Channel Phase Distortion & Frequency-Selective Multipath
+  {
+    const fs = 500;
+    const N = 1000;
+    const tone = new Float64Array(N);
+    for (let i = 0; i < N; i++) {
+      tone[i] = Math.cos(2 * Math.PI * 25 * (i / fs));
+    }
+    const notchCh = applyCommunicationChannel(tone, {
+      mode: 'impaired',
+      gain: 1.0,
+      noiseEnabled: false,
+      fs,
+      isBaseband: true,
+      bandwidthLimitEnabled: true,
+      bandwidthHz: 80,
+      freqSelectiveEnabled: true,
+      freqSelectiveTiltDb: 0,
+      freqSelectiveNotchDepthDb: 18,
+      freqSelectiveNotchOffsetHz: 25,
+    });
+    const idx25 = notchCh.responseFreqsHz.findIndex((f) => f >= 25);
+    const h25Db = idx25 >= 0 ? notchCh.responseMagDb[idx25] : 0;
+
+    const phaseCh = applyCommunicationChannel(tone, {
+      mode: 'impaired',
+      gain: 1.0,
+      noiseEnabled: false,
+      fs,
+      isBaseband: true,
+      phaseDistortionDeg: 55,
+    });
+    const perfPhase = computePerformanceComparison(tone, phaseCh.received, 0.05);
+    const passed = h25Db < -12 && perfPhase.correlation < 0.75;
+
+    results.push({
+      id: 'CT-20',
+      name: 'Channel Phase Distortion & Frequency-Selective Multipath',
+      category: 'Communication Channel',
+      inputParams: 'Baseband 25 Hz tone, Δθ_ch=55°, Multipath notch=18 dB @ 25 Hz',
+      theoretical: 'Multipath notch reduces |H_ch(25Hz)| by >12 dB; 55° phase distortion shifts waveform',
+      measured: `|H(25Hz)|=${h25Db.toFixed(2)} dB, Phase-distorted ρ=${perfPhase.correlation.toFixed(4)}`,
+      errorDesc: `Notch depth=${Math.abs(h25Db).toFixed(1)} dB`,
+      acceptanceCriteria: 'Notch attenuation > 12 dB & phase shift alters waveform correlation < 0.75',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // CT-21: Performance KPIs & Error Waveform Consistency
+  {
+    const N = 1000;
+    const orig = new Float64Array(N);
+    const rec = new Float64Array(N);
+    for (let i = 0; i < N; i++) {
+      const th = 2 * Math.PI * 5 * (i / 500);
+      orig[i] = 2.0 * Math.cos(th);
+      rec[i] = 1.8 * Math.cos(th) + 0.15 * Math.sin(th);
+    }
+    const perf = computePerformanceComparison(orig, rec, 0);
+    let maxErrWaveDiff = 0;
+    for (let i = 0; i < N; i++) {
+      const d = Math.abs(perf.errorSignal[i] - (rec[i] - orig[i]));
+      if (d > maxErrWaveDiff) maxErrWaveDiff = d;
+    }
+    const rmseSqErr = Math.abs(perf.rmse * perf.rmse - perf.mse);
+    const powErr = Math.abs(perf.origStats.avgPowerW - 2.0);
+    const passed =
+      maxErrWaveDiff < 1e-12 &&
+      powErr < 0.01 &&
+      rmseSqErr < 1e-12 &&
+      perf.correlation > 0.99 &&
+      perf.outputSnrDb > 18;
+
+    results.push({
+      id: 'CT-21',
+      name: 'Performance KPIs & Error Waveform Consistency',
+      category: 'Performance Analysis',
+      inputParams: 'Original x(t)=2cos(2π·5t) vs distorted y(t)=1.8cos(2π·5t)+0.15sin(2π·5t)',
+      theoretical: 'e(t)=y(t)−x(t), RMS_orig=√2 V, AvgP=2.0 W, RMSE²=MSE, high ρ',
+      measured: `P_orig=${perf.origStats.avgPowerW.toFixed(3)} W, RMSE=${perf.rmse.toFixed(4)} V, OutSNR=${perf.outputSnrDb.toFixed(1)} dB`,
+      errorDesc: `max|Δe|=${maxErrWaveDiff.toExponential(1)}, |RMSE²−MSE|=${rmseSqErr.toExponential(1)}`,
+      acceptanceCriteria: 'max|e(t)−(y−x)| < 1e-12, |P_orig−2.0| < 0.01 W, |RMSE²−MSE| < 1e-12',
       status: passed ? 'PASS' : 'FAIL',
       passed,
     });

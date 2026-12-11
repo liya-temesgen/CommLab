@@ -6,11 +6,15 @@ import {
   FlaskConical,
   GitCompare,
   Radio,
+  RefreshCw,
   RotateCcw,
   Waves,
 } from 'lucide-react';
 import type { Data } from 'plotly.js';
+import { ChannelAnalysisPanel } from '../components/ChannelAnalysisPanel';
+import { ChannelControlsCard } from '../components/ChannelControlsCard';
 import { ControlSlider } from '../components/ControlSlider';
+import { CtSignalControls } from '../components/CtSignalControls';
 import {
   AudioPlaybackComparisonCard,
   AudioSourceControls,
@@ -19,11 +23,21 @@ import {
   VideoTransmissionStageCard,
   type LabInputSource,
 } from '../components/MediaInputPanel';
+import {
+  PerformanceAnalysisPanel,
+  type PerformanceExtraMetric,
+} from '../components/PerformanceAnalysisPanel';
 import { PlotlyChart } from '../components/PlotlyChart';
 import { PmFmComparisonPanel } from '../components/PmFmComparisonPanel';
 import { TestReportPanel } from '../components/TestReportPanel';
 import { KNOWN_J0_NULL_BETAS } from '../dsp/angleMod';
+import {
+  DEFAULT_CT_MESSAGE_CONFIG,
+  generateCtMessageSamples,
+  type CtMessageConfig,
+} from '../dsp/ctMessageAdapter';
 import type { LabTestReportRow } from '../dsp/dsbScTests';
+import type { PerformanceTableRow } from '../dsp/performance';
 import {
   decodeMultiChannelAudioFile,
   extractAudioInterval,
@@ -66,11 +80,17 @@ export const DEFAULT_PM_PARAMS: PmParams = {
   carrierFrequency: 600,
   carrierPhaseDeg: 0,
   kp: 1.2,
+  channelMode: 'impaired',
   channelGain: 1.0,
   noiseEnabled: false,
   channelSnrDb: 28,
   channelPhaseDisturbanceDeg: 0,
   channelFreqOffsetHz: 0,
+  channelBandwidthEnabled: false,
+  channelBandwidthHz: 900,
+  channelFreqSelectiveEnabled: false,
+  channelFreqSelectiveTiltDb: 0,
+  channelFreqSelectiveNotchDepthDb: 0,
   noiseSeed: 42,
   limiterEnabled: true,
   pllBandwidthHz: 200,
@@ -80,7 +100,7 @@ export const DEFAULT_PM_PARAMS: PmParams = {
   windowType: 'hann',
 };
 
-type PmViewTab = 'tx' | 'spectrum' | 'rx' | 'compare' | 'all';
+type PmViewTab = 'tx' | 'spectrum' | 'channel' | 'rx' | 'performance' | 'compare' | 'all';
 
 function toDbArray(arr: Float64Array): number[] {
   return Array.from(arr, (v) => 20 * Math.log10(Math.max(v, 1e-6)));
@@ -88,6 +108,13 @@ function toDbArray(arr: Float64Array): number[] {
 
 export function PmLab() {
   const [inputSource, setInputSource] = useState<LabInputSource>('math');
+  const [mathMode, setMathMode] = useState<'classic' | 'ct'>('classic');
+  const [ctConfig, setCtConfig] = useState<CtMessageConfig>(() => ({
+    ...DEFAULT_CT_MESSAGE_CONFIG,
+    amplitude: 1.5,
+    frequencyHz: 25,
+    durationSec: 0.16,
+  }));
   const [params, setParams] = useState<PmParams>(DEFAULT_PM_PARAMS);
   const [viewTab, setViewTab] = useState<PmViewTab>('tx');
   const [bottomTab, setBottomTab] = useState<'experiments' | 'tests' | 'theory'>('experiments');
@@ -204,12 +231,29 @@ export function PmLab() {
         rawMessageSamples: Float64Array.from(videoExtracted.samples),
       };
     }
+    if (inputSource === 'math' && mathMode === 'ct') {
+      const fsCt = 16000;
+      const ctGen = generateCtMessageSamples(ctConfig, fsCt, params.durationSec);
+      return {
+        ...params,
+        messageAmplitude: ctConfig.amplitude,
+        messageFrequency: ctConfig.frequencyHz,
+        messageBandwidthHz: ctGen.bandwidthHz,
+        durationSec: params.durationSec,
+        rawMessageSamples: ctGen.samples,
+        rawMessageSampleRate: fsCt,
+        audioNormalize: false,
+        audioGain: 1.0,
+      };
+    }
     return {
       ...params,
       rawMessageSamples: null,
     };
   }, [
     inputSource,
+    mathMode,
+    ctConfig,
     params,
     audioClip.rawSamples,
     audioData.sampleRate,
@@ -430,6 +474,7 @@ export function PmLab() {
     setIsSteppingFrames(false);
     setActiveExpId(id);
     setInputSource('math');
+    setMathMode('classic');
     switch (id) {
       case 'tx-kp':
         setParams({ ...DEFAULT_PM_PARAMS, kp: 2.6, messageAmplitude: 1.5, carrierFrequency: 600 });
@@ -747,6 +792,7 @@ export function PmLab() {
             onClick={() => {
               setIsSteppingFrames(false);
               setInputSource('math');
+              setMathMode('classic');
               setParams(DEFAULT_PM_PARAMS);
               setActiveExpId(null);
             }}
@@ -789,120 +835,171 @@ export function PmLab() {
 
           {inputSource === 'math' && (
             <div className="space-y-3 border-t border-slate-100 pt-3">
-              <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                1. Message Generator m(t)
-              </div>
-              <div>
-                <label className="mb-1 block text-[11px] font-medium text-slate-600">
-                  Waveform Shape
-                </label>
-                <select
-                  value={params.messageWaveform}
-                  onChange={(e) =>
-                    setParams((p) => ({
-                      ...p,
-                      messageWaveform: e.target.value as PmMessageWaveform,
-                    }))
-                  }
-                  className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800"
-                >
-                  <option value="cosine">Cosine Wave — Am cos(2πfmt + φm)</option>
-                  <option value="sine">Sine Wave — Am sin(2πfmt + φm)</option>
-                  <option value="triangle">Triangle Wave</option>
-                  <option value="square">Square Wave</option>
-                  <option value="composite">Two-Tone Composite</option>
-                </select>
-              </div>
-
-              {params.messageWaveform === 'square' && (
-                <div className="rounded-md border border-amber-200 bg-amber-50 p-2.5 space-y-1.5 text-[11px] text-amber-900">
-                  <label className="flex items-center justify-between gap-2 font-semibold cursor-pointer">
-                    <span>Band-Limited Smoothing (Physical Edge)</span>
-                    <input
-                      type="checkbox"
-                      checked={params.smoothSquare}
-                      onChange={(e) =>
-                        setParams((p) => ({ ...p, smoothSquare: e.target.checked }))
-                      }
-                      className="rounded border-slate-300 text-blue-600"
-                    />
-                  </label>
-                  <p className="leading-snug text-amber-800">
-                    An ideal square wave has step discontinuities where dm/dt → ±∞, creating
-                    impulse spikes in fi(t). Enable smoothing to inspect finite rise-time physics.
-                  </p>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  1. Message Generator m(t)
+                </span>
+                <div className="flex items-center gap-1 rounded bg-slate-100 p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setMathMode('classic')}
+                    className={`rounded px-2 py-0.5 text-[11px] font-medium ${
+                      mathMode === 'classic'
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Preset (5)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMathMode('ct')}
+                    className={`rounded px-2 py-0.5 text-[11px] font-medium ${
+                      mathMode === 'ct'
+                        ? 'bg-white text-blue-700 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    All 11 CT
+                  </button>
                 </div>
-              )}
+              </div>
 
-              <ControlSlider
-                label="Message Amplitude Am"
-                value={params.messageAmplitude}
-                min={0.2}
-                max={3.0}
-                step={0.1}
-                unit="V"
-                decimals={1}
-                onChange={(v) => setParams((p) => ({ ...p, messageAmplitude: v }))}
-              />
-              <ControlSlider
-                label="Message Frequency fm"
-                value={params.messageFrequency}
-                min={5}
-                max={100}
-                step={1}
-                unit="Hz"
-                decimals={0}
-                onChange={(v) => setParams((p) => ({ ...p, messageFrequency: v }))}
-              />
-              <ControlSlider
-                label="Message Phase φm"
-                value={params.messagePhaseDeg}
-                min={-180}
-                max={180}
-                step={5}
-                unit="°"
-                decimals={0}
-                onChange={(v) => setParams((p) => ({ ...p, messagePhaseDeg: v }))}
-              />
-
-              {params.messageWaveform === 'composite' && (
-                <div className="space-y-2.5 rounded-md border border-slate-200 bg-slate-50 p-2.5">
-                  <div className="text-[11px] font-semibold text-slate-700">
-                    Second Tone Component
+              {mathMode === 'classic' ? (
+                <>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                      Waveform Shape
+                    </label>
+                    <select
+                      value={params.messageWaveform}
+                      onChange={(e) =>
+                        setParams((p) => ({
+                          ...p,
+                          messageWaveform: e.target.value as PmMessageWaveform,
+                        }))
+                      }
+                      className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800"
+                    >
+                      <option value="cosine">Cosine Wave — Am cos(2πfmt + φm)</option>
+                      <option value="sine">Sine Wave — Am sin(2πfmt + φm)</option>
+                      <option value="triangle">Triangle Wave</option>
+                      <option value="square">Square Wave</option>
+                      <option value="composite">Two-Tone Composite</option>
+                    </select>
                   </div>
+
+                  {params.messageWaveform === 'square' && (
+                    <div className="rounded-md border border-amber-200 bg-amber-50 p-2.5 space-y-1.5 text-[11px] text-amber-900">
+                      <label className="flex items-center justify-between gap-2 font-semibold cursor-pointer">
+                        <span>Band-Limited Smoothing (Physical Edge)</span>
+                        <input
+                          type="checkbox"
+                          checked={params.smoothSquare}
+                          onChange={(e) =>
+                            setParams((p) => ({ ...p, smoothSquare: e.target.checked }))
+                          }
+                          className="rounded border-slate-300 text-blue-600"
+                        />
+                      </label>
+                      <p className="leading-snug text-amber-800">
+                        An ideal square wave has step discontinuities where dm/dt → ±∞, creating
+                        impulse spikes in fi(t). Enable smoothing to inspect finite rise-time physics.
+                      </p>
+                    </div>
+                  )}
+
                   <ControlSlider
-                    label="Tone 2 Amplitude"
-                    value={params.comp2Amplitude}
-                    min={0.1}
-                    max={2.0}
-                    step={0.05}
+                    label="Message Amplitude Am"
+                    value={params.messageAmplitude}
+                    min={0.2}
+                    max={3.0}
+                    step={0.1}
                     unit="V"
-                    decimals={2}
-                    onChange={(v) => setParams((p) => ({ ...p, comp2Amplitude: v }))}
+                    decimals={1}
+                    onChange={(v) => setParams((p) => ({ ...p, messageAmplitude: v }))}
                   />
                   <ControlSlider
-                    label="Tone 2 Frequency"
-                    value={params.comp2Frequency}
-                    min={10}
-                    max={150}
-                    step={5}
+                    label="Message Frequency fm"
+                    value={params.messageFrequency}
+                    min={5}
+                    max={100}
+                    step={1}
                     unit="Hz"
                     decimals={0}
-                    onChange={(v) => setParams((p) => ({ ...p, comp2Frequency: v }))}
+                    onChange={(v) => setParams((p) => ({ ...p, messageFrequency: v }))}
                   />
-                </div>
-              )}
+                  <ControlSlider
+                    label="Message Phase φm"
+                    value={params.messagePhaseDeg}
+                    min={-180}
+                    max={180}
+                    step={5}
+                    unit="°"
+                    decimals={0}
+                    onChange={(v) => setParams((p) => ({ ...p, messagePhaseDeg: v }))}
+                  />
 
-              <ControlSlider
-                label="Simulation Duration T"
-                value={params.durationSec}
-                min={0.04}
-                max={0.4}
-                step={0.02}
-                unit="s"
-                decimals={2}
-                onChange={(v) => setParams((p) => ({ ...p, durationSec: v }))}
-              />
+                  {params.messageWaveform === 'composite' && (
+                    <div className="space-y-2.5 rounded-md border border-slate-200 bg-slate-50 p-2.5">
+                      <div className="text-[11px] font-semibold text-slate-700">
+                        Second Tone Component
+                      </div>
+                      <ControlSlider
+                        label="Tone 2 Amplitude"
+                        value={params.comp2Amplitude}
+                        min={0.1}
+                        max={2.0}
+                        step={0.05}
+                        unit="V"
+                        decimals={2}
+                        onChange={(v) => setParams((p) => ({ ...p, comp2Amplitude: v }))}
+                      />
+                      <ControlSlider
+                        label="Tone 2 Frequency"
+                        value={params.comp2Frequency}
+                        min={10}
+                        max={150}
+                        step={5}
+                        unit="Hz"
+                        decimals={0}
+                        onChange={(v) => setParams((p) => ({ ...p, comp2Frequency: v }))}
+                      />
+                    </div>
+                  )}
+
+                  <ControlSlider
+                    label="Simulation Duration T"
+                    value={params.durationSec}
+                    min={0.04}
+                    max={0.4}
+                    step={0.02}
+                    unit="s"
+                    decimals={2}
+                    onChange={(v) => setParams((p) => ({ ...p, durationSec: v }))}
+                  />
+                </>
+              ) : (
+                <>
+                  <CtSignalControls
+                    config={ctConfig}
+                    onChange={setCtConfig}
+                    freqRange={{ min: 5, max: 100, step: 1 }}
+                    amplitudeRange={{ min: 0.2, max: 3.0, step: 0.1 }}
+                    label="Continuous-Time Message m(t)"
+                  />
+                  <ControlSlider
+                    label="Simulation Duration T"
+                    value={params.durationSec}
+                    min={0.04}
+                    max={0.4}
+                    step={0.02}
+                    unit="s"
+                    decimals={2}
+                    onChange={(v) => setParams((p) => ({ ...p, durationSec: v }))}
+                  />
+                </>
+              )}
             </div>
           )}
 
@@ -1026,64 +1123,65 @@ export function PmLab() {
           {/* Channel */}
           <div className="space-y-3 border-t border-slate-100 pt-3">
             <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-              3. Communication Channel
+              3. 06. Communication Channel
             </div>
-            <ControlSlider
-              label="Channel Gain / Attenuation"
-              value={params.channelGain}
-              min={0.1}
-              max={1.5}
-              step={0.05}
-              unit="×"
-              decimals={2}
-              onChange={(v) => setParams((p) => ({ ...p, channelGain: v }))}
+            <ChannelControlsCard
+              channelMode={params.channelMode ?? 'impaired'}
+              onChannelModeChange={(m) => setParams((p) => ({ ...p, channelMode: m }))}
+              channelGain={params.channelGain}
+              onChannelGainChange={(v) => setParams((p) => ({ ...p, channelGain: v }))}
+              noiseEnabled={params.noiseEnabled}
+              onNoiseEnabledChange={(v) => setParams((p) => ({ ...p, noiseEnabled: v }))}
+              channelSnrDb={params.channelSnrDb}
+              onChannelSnrDbChange={(v) => setParams((p) => ({ ...p, channelSnrDb: v }))}
+              bandwidthLimitEnabled={params.channelBandwidthEnabled ?? false}
+              onBandwidthLimitEnabledChange={(v) =>
+                setParams((p) => ({ ...p, channelBandwidthEnabled: v }))
+              }
+              channelBandwidthHz={params.channelBandwidthHz ?? 900}
+              onChannelBandwidthHzChange={(v) =>
+                setParams((p) => ({ ...p, channelBandwidthHz: v }))
+              }
+              bwMinHz={inputSource === 'audio' ? 400 : 40}
+              bwMaxHz={inputSource === 'audio' ? 12000 : 2500}
+              bwStepHz={inputSource === 'audio' ? 100 : 20}
+              phaseDistortionDeg={params.channelPhaseDisturbanceDeg}
+              onPhaseDistortionDegChange={(v) =>
+                setParams((p) => ({ ...p, channelPhaseDisturbanceDeg: v }))
+              }
+              showFreqOffset
+              freqOffsetHz={params.channelFreqOffsetHz}
+              onFreqOffsetHzChange={(v) => setParams((p) => ({ ...p, channelFreqOffsetHz: v }))}
+              freqOffsetMaxHz={250}
+              freqSelectiveEnabled={params.channelFreqSelectiveEnabled ?? false}
+              onFreqSelectiveEnabledChange={(v) =>
+                setParams((p) => ({ ...p, channelFreqSelectiveEnabled: v }))
+              }
+              freqSelectiveTiltDb={params.channelFreqSelectiveTiltDb ?? 0}
+              onFreqSelectiveTiltDbChange={(v) =>
+                setParams((p) => ({ ...p, channelFreqSelectiveTiltDb: v }))
+              }
+              freqSelectiveNotchDepthDb={params.channelFreqSelectiveNotchDepthDb ?? 0}
+              onFreqSelectiveNotchDepthDbChange={(v) =>
+                setParams((p) => ({ ...p, channelFreqSelectiveNotchDepthDb: v }))
+              }
             />
-            <label className="flex items-center justify-between text-xs font-medium text-slate-700 cursor-pointer">
-              <span>Enable AWGN Channel Noise</span>
-              <input
-                type="checkbox"
-                checked={params.noiseEnabled}
-                onChange={(e) => setParams((p) => ({ ...p, noiseEnabled: e.target.checked }))}
-                className="rounded border-slate-300 text-blue-600"
-              />
-            </label>
-            <ControlSlider
-              label="Channel SNR"
-              value={params.channelSnrDb}
-              min={2}
-              max={40}
-              step={1}
-              unit="dB"
-              decimals={0}
-              disabled={!params.noiseEnabled}
-              onChange={(v) => setParams((p) => ({ ...p, channelSnrDb: v }))}
-            />
-            <ControlSlider
-              label="Channel Phase Disturbance"
-              value={params.channelPhaseDisturbanceDeg}
-              min={-90}
-              max={90}
-              step={5}
-              unit="°"
-              decimals={0}
-              onChange={(v) => setParams((p) => ({ ...p, channelPhaseDisturbanceDeg: v }))}
-            />
-            <ControlSlider
-              label="Carrier Frequency Offset Δf_ch"
-              value={params.channelFreqOffsetHz}
-              min={-250}
-              max={250}
-              step={5}
-              unit="Hz"
-              decimals={0}
-              onChange={(v) => setParams((p) => ({ ...p, channelFreqOffsetHz: v }))}
-            />
+            {(params.channelMode ?? 'impaired') !== 'ideal' && params.noiseEnabled && (
+              <button
+                type="button"
+                onClick={() => setParams((p) => ({ ...p, noiseSeed: p.noiseSeed + 1 }))}
+                className="flex items-center gap-1.5 text-[11px] font-medium text-blue-700 hover:text-blue-800"
+              >
+                <RefreshCw className="h-3 w-3" />
+                Resample Noise Realization
+              </button>
+            )}
           </div>
 
           {/* Receiver */}
           <div className="space-y-3 border-t border-slate-100 pt-3">
             <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-              4. PM Receiver (Limiter + PLL)
+              4. 07. PM Receiver (Limiter + PLL)
             </div>
             <label className="flex items-center justify-between text-xs font-medium text-slate-700 cursor-pointer">
               <span>Amplitude Limiter Active</span>
@@ -1163,7 +1261,9 @@ export function PmLab() {
                 [
                   { id: 'tx', label: 'Transmitter & Phase', Icon: Radio },
                   { id: 'spectrum', label: 'Spectrum & Bessel', Icon: Waves },
+                  { id: 'channel', label: 'Channel', Icon: Activity },
                   { id: 'rx', label: 'Receiver & PLL', Icon: Activity },
+                  { id: 'performance', label: 'Performance Analysis', Icon: ClipboardCheck },
                   { id: 'compare', label: 'PM vs FM', Icon: GitCompare },
                   { id: 'all', label: 'All Signals', Icon: Activity },
                 ] as { id: PmViewTab; label: string; Icon: typeof Radio }[]
@@ -1172,7 +1272,7 @@ export function PmLab() {
                   key={id}
                   type="button"
                   onClick={() => setViewTab(id)}
-                  className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
                     viewTab === id
                       ? 'bg-blue-600 text-white'
                       : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
@@ -1461,6 +1561,43 @@ export function PmLab() {
             </div>
           )}
 
+          {/* Channel Analysis View */}
+          {(viewTab === 'channel' || viewTab === 'all') && (
+            <ChannelAnalysisPanel
+              title="06. Communication Channel — PM Constant-Envelope Link"
+              channelMode={params.channelMode ?? 'impaired'}
+              t={sim.t}
+              transmitted={sim.pmSignal}
+              received={sim.received}
+              noise={sim.noise}
+              channelFreqsHz={sim.channelFreqsHz}
+              channelResponseMag={sim.channelResponseMag}
+              spectrumTx={sim.spectrumPm}
+              spectrumRx={sim.spectrumReceived}
+              minSpectrumFreqHz={Math.max(
+                0,
+                effectiveParams.carrierFrequency - sim.metrics.carsonBandwidthHz * 1.1
+              )}
+              maxSpectrumFreqHz={Math.min(
+                sim.metrics.sampleRateHz * 0.5,
+                effectiveParams.carrierFrequency + sim.metrics.carsonBandwidthHz * 1.1
+              )}
+              txPowerW={sim.metrics.transmittedPowerW}
+              rxPowerW={sim.metrics.receivedPowerW}
+              noisePowerW={sim.metrics.noisePowerW}
+              measuredSnrDb={sim.metrics.measuredChannelSnrDb}
+              effectiveBandwidthHz={sim.metrics.channelEffectiveBandwidthHz}
+              effectiveGain={params.channelMode === 'ideal' ? 1 : params.channelGain}
+              phaseDistortionDeg={
+                params.channelMode === 'ideal' ? 0 : params.channelPhaseDisturbanceDeg
+              }
+              freqOffsetHz={params.channelMode === 'ideal' ? 0 : params.channelFreqOffsetHz}
+              hasFreqSelective={
+                params.channelMode !== 'ideal' && Boolean(params.channelFreqSelectiveEnabled)
+              }
+            />
+          )}
+
           {/* Receiver & PLL View */}
           {(viewTab === 'rx' || viewTab === 'all') && (
             <div className="space-y-4">
@@ -1517,6 +1654,114 @@ export function PmLab() {
                 height={300}
               />
             </div>
+          )}
+
+          {/* Performance Analysis View */}
+          {viewTab === 'performance' && (
+            <PerformanceAnalysisPanel
+              title="08. Performance Analysis — PM Link, PLL Tracking & Fidelity"
+              t={sim.t}
+              originalSignal={sim.message}
+              recoveredSignal={sim.recoveredMessagePll}
+              originalLabel="Original Message m(t)"
+              recoveredLabel="PLL Recovered m̂(t)"
+              transmittedPowerW={sim.metrics.transmittedPowerW}
+              receivedPowerW={sim.metrics.receivedPowerW}
+              noisePowerW={sim.metrics.noisePowerW}
+              channelSnrDb={sim.metrics.measuredChannelSnrDb}
+              theoreticalBandwidthHz={sim.metrics.carsonBandwidthHz}
+              measuredBandwidthHz={sim.metrics.measuredBandwidthHz}
+              extraMetrics={(() => {
+                const list: PerformanceExtraMetric[] = [
+                  {
+                    label: 'Peak Phase Dev Δφ',
+                    value: `${sim.metrics.peakPhaseDeviationRad.toFixed(3)} rad`,
+                    sublabel: `βp = ${sim.metrics.pmModulationIndex.toFixed(3)} (${sim.metrics.isNarrowband ? 'NBPM' : 'WBPM'})`,
+                  },
+                  {
+                    label: 'Peak Freq Dev Δf',
+                    value: `${sim.metrics.peakFrequencyDeviationHz.toFixed(1)} Hz`,
+                    sublabel: `Carson BW ${sim.metrics.carsonBandwidthHz.toFixed(1)} Hz`,
+                  },
+                  {
+                    label: 'PLL Phase Err RMS',
+                    value: `${sim.metrics.phaseEstimationErrorRadRms.toFixed(4)} rad`,
+                    sublabel: sim.metrics.pllLocked ? 'PLL Locked' : 'Unlocked / Slipping',
+                  },
+                  {
+                    label: 'Limiter Envelope Var',
+                    value: `${sim.metrics.envelopeAfterLimiterVarPct.toFixed(2)}%`,
+                    sublabel: `Pre-limiter ${sim.metrics.envelopeBeforeLimiterVarPct.toFixed(2)}%`,
+                  },
+                ];
+                if (inputSource === 'audio' && audioPlayback) {
+                  list.push({
+                    label: 'Audio Playback SNR',
+                    value: `${audioPlayback.outputSnrDb.toFixed(2)} dB`,
+                    sublabel: `ρ = ${audioPlayback.correlation.toFixed(4)}`,
+                  });
+                }
+                if (inputSource === 'video' && videoFrameResult) {
+                  list.push({
+                    label: 'Video Frame PSNR',
+                    value: `${videoFrameResult.psnrDb.toFixed(2)} dB`,
+                    sublabel: `ρ = ${videoFrameResult.correlation.toFixed(4)}`,
+                  });
+                }
+                return list;
+              })()}
+              tableRows={(() => {
+                const rows: PerformanceTableRow[] = [
+                  {
+                    parameter: 'Peak Phase Deviation Δφ = kp·max|m|',
+                    measured: sim.metrics.peakPhaseDeviationRad.toFixed(4),
+                    expected: `${(params.kp * params.messageAmplitude).toFixed(4)}`,
+                    unit: 'rad',
+                    notes: `PM Index βp = ${sim.metrics.pmModulationIndex.toFixed(3)}`,
+                  },
+                  {
+                    parameter: 'Carson Bandwidth B_PM = 2(Δf + W)',
+                    measured: sim.metrics.measuredBandwidthHz.toFixed(1),
+                    expected: sim.metrics.carsonBandwidthHz.toFixed(1),
+                    unit: 'Hz',
+                    notes: `${sim.metrics.besselSignificantSidebandPairs} significant Bessel sideband pairs`,
+                  },
+                  {
+                    parameter: 'Amplitude Limiter Suppression',
+                    measured: `${sim.metrics.envelopeBeforeLimiterVarPct.toFixed(2)}% → ${sim.metrics.envelopeAfterLimiterVarPct.toFixed(2)}%`,
+                    expected: '< 2% post-limiter',
+                    unit: '% var',
+                    notes: params.limiterEnabled ? 'Hard limiter strips AM noise' : 'Limiter bypassed',
+                  },
+                  {
+                    parameter: 'PLL vs. Freq-Det + Integrator',
+                    measured: `ρ=${sim.metrics.correlation.toFixed(4)} / ρ=${sim.metrics.freqIntCorrelation.toFixed(4)}`,
+                    expected: `RMSE ${sim.metrics.rmseV.toFixed(4)} vs ${sim.metrics.freqIntRmseV.toFixed(4)} V`,
+                    unit: '—',
+                    notes: `PLL ${sim.metrics.pllLocked ? 'Locked' : 'Unlocked'} (err ${sim.metrics.phaseEstimationErrorRadRms.toFixed(4)} rad)`,
+                  },
+                ];
+                if (inputSource === 'audio' && audioPlayback) {
+                  rows.push({
+                    parameter: 'Full Audio Clip Output SNR',
+                    measured: audioPlayback.outputSnrDb.toFixed(2),
+                    expected: 'High fidelity audio',
+                    unit: 'dB',
+                    notes: `RMSE = ${audioPlayback.rmse.toFixed(4)} V, ρ = ${audioPlayback.correlation.toFixed(4)}`,
+                  });
+                }
+                if (inputSource === 'video' && videoFrameResult) {
+                  rows.push({
+                    parameter: 'Reconstructed Video Frame PSNR',
+                    measured: videoFrameResult.psnrDb.toFixed(2),
+                    expected: '> 25 dB',
+                    unit: 'dB',
+                    notes: `Pixel MSE = ${videoFrameResult.mse.toExponential(3)}, ρ = ${videoFrameResult.correlation.toFixed(4)}`,
+                  });
+                }
+                return rows;
+              })()}
+            />
           )}
 
           {/* PM vs FM Comparison */}

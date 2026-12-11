@@ -9,14 +9,13 @@ import {
   generateCtMessageSamples,
 } from './ctMessageAdapter';
 import {
-  computeSampledArrayCTFT,
-  computeSampledArrayHilbert,
   extractAudioInterval,
   extractFrameScanline,
   extractTemporalVideoSignal,
   generateSyntheticStereoTestAudio,
   generateSyntheticVideoFrames,
 } from './mediaInputs';
+import { computePerformanceComparison } from './performance';
 import type { VerificationResult } from './types';
 
 export interface LabTestReportRow extends VerificationResult {
@@ -222,6 +221,30 @@ export function createNotTestedDsbReport(): LabTestReportRow[] {
       inputParams: 'Sequential runs across Math → Audio → Video → Math',
       theoretical: 'No NaN/state contamination across input-source switches',
       acceptanceCriteria: 'All metrics finite, Math baseline exact before & after switching',
+    },
+    {
+      id: 'DSB-21',
+      name: 'Extended Continuous-Time Signals (Sawtooth & Exponential)',
+      category: 'Media Input · CT Signals',
+      inputParams: 'Sawtooth (25 Hz) & Causal Exponential (a=-12) via DSB-SC fc=500 Hz',
+      theoretical: 'Coherent ρ > 0.96 & suppressed carrier (>30 dB) for arbitrary CT messages',
+      acceptanceCriteria: 'ρ > 0.96 for sawtooth/exponential and carrier suppression > 30 dB',
+    },
+    {
+      id: 'DSB-22',
+      name: 'DSB-SC Channel Mode (Ideal vs BW-Limited & Frequency-Selective)',
+      category: 'Communication Channel',
+      inputParams: 'Ideal bypass vs 60 Hz BW limit & 18 dB multipath notch on DSB-SC',
+      theoretical: 'Ideal noise=0, ρ>0.999; Narrow BW & notch attenuate sideband energy',
+      acceptanceCriteria: 'Ideal SNR=∞ & ρ>0.999; Impaired BW/notch attenuates received power',
+    },
+    {
+      id: 'DSB-23',
+      name: 'DSB-SC Receiver AGC & Performance Error Waveform',
+      category: 'Receiver & Performance',
+      inputParams: 'g = 0.40 channel gain with AGC On vs Off → e(t) = m̂(t) − m(t)',
+      theoretical: 'AGC On recovers unity m(t) (ρ > 0.999, SNR_out > 28 dB); AGC Off leaves 0.4× gain',
+      acceptanceCriteria: 'AGC On RMSE < 0.02 V & AGC Off RMSE > 10 × AGC On RMSE',
     },
   ];
 
@@ -937,54 +960,91 @@ export function runDsbScTestSuite(): LabTestReportRow[] {
     });
   }
 
-  // DSB-22: DSB-SC Signal CTFT & Hilbert Analytic Envelope
+  // DSB-22: DSB-SC Channel Mode (Ideal vs BW-Limited & Frequency-Selective)
   {
-    const simBase = simulateDsbSc(BASE_DSB_TEST_PARAMS);
-    const ctft = computeSampledArrayCTFT(simBase.transmitted, simBase.t, 650, 301);
-    const hilb = computeSampledArrayHilbert(simBase.transmitted, simBase.t);
+    const idealSim = simulateDsbSc({
+      ...BASE_DSB_TEST_PARAMS,
+      channelMode: 'ideal',
+      channelGain: 0.3,
+      noiseEnabled: true,
+      channelSnrDb: 4,
+    });
+    const bwNotchSim = simulateDsbSc({
+      ...BASE_DSB_TEST_PARAMS,
+      messageWaveform: 'composite',
+      messageFrequency: 25,
+      comp2Frequency: 60,
+      channelMode: 'impaired',
+      channelGain: 1.0,
+      noiseEnabled: false,
+      channelBandwidthEnabled: true,
+      channelBandwidthHz: 60,
+      channelFreqSelectiveEnabled: true,
+      channelFreqSelectiveTiltDb: -6,
+      channelFreqSelectiveNotchDepthDb: 18,
+    });
+    const cleanComp = simulateDsbSc({
+      ...BASE_DSB_TEST_PARAMS,
+      messageWaveform: 'composite',
+      messageFrequency: 25,
+      comp2Frequency: 60,
+      channelMode: 'ideal',
+    });
 
-    // Sidebands should dominate at +475 Hz and +525 Hz in the positive spectrum
-    const posPeaks = ctft.dominantFrequencies.filter((p) => p.frequencyHz > 0);
-    const f1 = posPeaks[0]?.frequencyHz ?? 0;
-    const f2 = posPeaks[1]?.frequencyHz ?? 0;
-    const nearUsbOrLsb =
-      (Math.abs(f1 - 475) <= 6 || Math.abs(f1 - 525) <= 6) &&
-      (Math.abs(f2 - 475) <= 6 || Math.abs(f2 - 525) <= 6);
-
-    // Analytic envelope |z(t)| should correlate strongly with Ac * |m(t)|
-    const skip = Math.round(hilb.instantaneousAmplitude.length * 0.08);
-    const end = hilb.instantaneousAmplitude.length - skip;
-    let mA = 0;
-    let mB = 0;
-    const n = Math.max(1, end - skip);
-    for (let i = skip; i < end; i++) {
-      mA += hilb.instantaneousAmplitude[i];
-      mB += Math.abs(2.0 * simBase.message[i]);
-    }
-    mA /= n;
-    mB /= n;
-    let cov = 0;
-    let va = 0;
-    let vb = 0;
-    for (let i = skip; i < end; i++) {
-      const da = hilb.instantaneousAmplitude[i] - mA;
-      const db = Math.abs(2.0 * simBase.message[i]) - mB;
-      cov += da * db;
-      va += da * da;
-      vb += db * db;
-    }
-    const envCorr = va > 1e-12 && vb > 1e-12 ? cov / Math.sqrt(va * vb) : 0;
-    const passed = nearUsbOrLsb && envCorr > 0.96;
+    const passed =
+      idealSim.metrics.noisePowerW === 0 &&
+      idealSim.metrics.channelSnrDb === Infinity &&
+      idealSim.metrics.correlation > 0.999 &&
+      bwNotchSim.metrics.channelEffectiveBandwidthHz === 60 &&
+      bwNotchSim.metrics.receivedPowerW < cleanComp.metrics.receivedPowerW * 0.85;
 
     results.push({
       id: 'DSB-22',
-      name: 'DSB-SC CTFT Sideband Peaks & Hilbert Envelope |z(t)|',
-      category: 'Transforms · FT & Hilbert',
-      inputParams: 'Sine 25 Hz DSB-SC at fc=500 Hz → CTFT & Analytic Signal z(t)',
-      theoretical: 'CTFT peaks at 475 & 525 Hz; Analytic |z(t)| tracks Ac|m(t)| (ρ > 0.96)',
-      measured: `Peaks=${f1.toFixed(1)} & ${f2.toFixed(1)} Hz, |z(t)| ρ=${envCorr.toFixed(4)}`,
-      errorDesc: `Env tracking error = ${(1 - envCorr).toFixed(4)}`,
-      acceptanceCriteria: 'Sideband peaks within ±6 Hz & analytic envelope ρ > 0.96',
+      name: 'DSB-SC Channel Mode (Ideal vs BW-Limited & Frequency-Selective)',
+      category: 'Communication Channel',
+      inputParams: 'Ideal bypass vs 60 Hz BW limit & 18 dB multipath notch on DSB-SC',
+      theoretical: 'Ideal noise=0, ρ>0.999; Narrow BW & notch attenuate sideband energy',
+      measured: `Ideal ρ=${idealSim.metrics.correlation.toFixed(4)}, Clean Rx=${cleanComp.metrics.receivedPowerW.toFixed(3)} W → Impaired Rx=${bwNotchSim.metrics.receivedPowerW.toFixed(3)} W`,
+      errorDesc: `BW=${bwNotchSim.metrics.channelEffectiveBandwidthHz} Hz`,
+      acceptanceCriteria: 'Ideal SNR=∞ & ρ>0.999; Impaired BW/notch attenuates received power',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // DSB-23: DSB-SC Receiver AGC & Performance Error Waveform
+  {
+    const agcOn = simulateDsbSc({
+      ...BASE_DSB_TEST_PARAMS,
+      channelMode: 'impaired',
+      channelGain: 0.4,
+      noiseEnabled: false,
+      agcEnabled: true,
+    });
+    const agcOff = simulateDsbSc({
+      ...BASE_DSB_TEST_PARAMS,
+      channelMode: 'impaired',
+      channelGain: 0.4,
+      noiseEnabled: false,
+      agcEnabled: false,
+    });
+    const perfOn = computePerformanceComparison(agcOn.message, agcOn.recoveredMessage);
+    const perfOff = computePerformanceComparison(agcOff.message, agcOff.recoveredMessage);
+    const passed =
+      perfOn.correlation > 0.999 &&
+      perfOn.rmse < 0.02 &&
+      perfOn.outputSnrDb > 28 &&
+      perfOff.rmse > perfOn.rmse * 10;
+
+    results.push({
+      id: 'DSB-23',
+      name: 'DSB-SC Receiver AGC & Performance Error Waveform',
+      category: 'Receiver & Performance',
+      inputParams: 'g = 0.40 channel gain with AGC On vs Off → e(t) = m̂(t) − m(t)',
+      theoretical: 'AGC On recovers unity m(t) (ρ > 0.999, SNR_out > 28 dB); AGC Off leaves 0.4× gain',
+      measured: `AGC On RMSE=${perfOn.rmse.toFixed(4)} V (SNR=${perfOn.outputSnrDb.toFixed(1)} dB) | AGC Off RMSE=${perfOff.rmse.toFixed(4)} V`,
+      errorDesc: `MSE_on=${perfOn.mse.toExponential(2)} V²`,
+      acceptanceCriteria: 'AGC On RMSE < 0.02 V & AGC Off RMSE > 10 × AGC On RMSE',
       status: passed ? 'PASS' : 'FAIL',
       passed,
     });

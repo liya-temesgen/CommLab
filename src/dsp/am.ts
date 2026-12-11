@@ -1,5 +1,5 @@
 import { resampleSignal, zeroPhaseLowPass4th } from './audioTx';
-import { applyAWGNChannel } from './channel';
+import { applyAWGNChannel, applyCommunicationChannel } from './channel';
 import { computeSpectrum, findDominantPeak } from './fft';
 import type { ExtractedVideoFrameData } from './mediaInputs';
 import { evaluateWaveform } from './signals';
@@ -236,37 +236,32 @@ export function simulateAM(params: AMParams): AMSimulationResult {
     sumModSq += sVal * sVal;
   }
 
-  // Communication Channel: attenuation g + optional AWGN
-  const channelGain = Math.max(0.01, params.channelGain ?? 1.0);
-  const noiseEnabled = params.noiseEnabled ?? false;
-  let received: Float64Array;
-  let noise: Float64Array;
-  let channelMeasuredSnrDb = Infinity;
-
-  if (noiseEnabled) {
-    const chRes = applyAWGNChannel(
-      modulated,
-      channelGain,
-      params.channelSnrDb ?? 25,
-      params.noiseSeed
-    );
-    received = chRes.received;
-    noise = chRes.noise;
-    channelMeasuredSnrDb = chRes.measuredSnrDb;
-  } else if (Math.abs(channelGain - 1.0) > 1e-6) {
-    received = new Float64Array(N);
-    noise = new Float64Array(N);
-    for (let n = 0; n < N; n++) {
-      received[n] = channelGain * modulated[n];
-    }
-  } else {
-    received = modulated;
-    noise = new Float64Array(N);
-  }
+  // Communication Channel: ideal bypass or gain + BW limit + phase distortion + freq selectivity + AWGN
+  const channelMode = params.channelMode ?? 'impaired';
+  const chRes = applyCommunicationChannel(modulated, {
+    mode: channelMode,
+    gain: params.channelGain ?? 1.0,
+    noiseEnabled: params.noiseEnabled ?? false,
+    snrDb: params.channelSnrDb ?? 25,
+    noiseSeed: params.noiseSeed,
+    fs,
+    isBaseband: false,
+    centerFreqHz: fc,
+    bandwidthLimitEnabled: params.channelBandwidthEnabled ?? false,
+    bandwidthHz: params.channelBandwidthHz,
+    phaseDistortionDeg: params.channelPhaseDisturbanceDeg ?? 0,
+    freqSelectiveEnabled: params.channelFreqSelectiveEnabled ?? false,
+    freqSelectiveTiltDb: params.channelFreqSelectiveTiltDb ?? 0,
+    freqSelectiveNotchDepthDb: params.channelFreqSelectiveNotchDepthDb ?? 0,
+  });
+  const received = chRes.received;
+  const noise = chRes.noise;
+  const channelMeasuredSnrDb = chRes.measuredSnrDb;
+  const effGain = chRes.effectiveGain;
 
   const shouldApplyAgc =
-    params.agcEnabled ?? (hasCustomMessage || Math.abs(channelGain - 1.0) > 1e-6);
-  const agcScale = shouldApplyAgc ? 1 / channelGain : 1;
+    params.agcEnabled ?? (hasCustomMessage || Math.abs(effGain - 1.0) > 1e-6);
+  const agcScale = shouldApplyAgc ? 1 / effGain : 1;
 
   // 1. Numerical Diode + RC Envelope Detector on actual received signal r(t)
   const tauSec = Math.max(1e-5, params.envelopeTauMs / 1000);
@@ -305,8 +300,16 @@ export function simulateAM(params: AMParams): AMSimulationResult {
     Math.max(5, params.lpfCutoffHz ?? defaultCutoffHz)
   );
 
+  const isChannelLossless =
+    channelMode === 'ideal' ||
+    (!(params.noiseEnabled ?? false) &&
+      Math.abs(effGain - 1.0) <= 1e-6 &&
+      !chRes.hasBandwidthLimit &&
+      !chRes.hasPhaseDistortion &&
+      !chRes.hasFreqSelective);
+
   let lpfOut: Float64Array;
-  if (!hasCustomMessage && !noiseEnabled && Math.abs(channelGain - 1.0) <= 1e-6) {
+  if (!hasCustomMessage && isChannelLossless) {
     // Exact steady-state pre/post RF pad for noise-free math verification tests
     const normFc = Math.min(0.45, Math.max(0.001, cutoffHz / fs));
     const pad = Math.min(Math.max(48, Math.round(2.5 / normFc)), 512);
@@ -361,6 +364,12 @@ export function simulateAM(params: AMParams): AMSimulationResult {
     targetFft
   );
   const spectrumModulated = computeSpectrum(
+    modulated,
+    fs,
+    params.windowType,
+    targetFft
+  );
+  const spectrumReceived = computeSpectrum(
     received,
     fs,
     params.windowType,
@@ -484,6 +493,9 @@ export function simulateAM(params: AMParams): AMSimulationResult {
     recommendedTauMs,
     nyquistCarrierValid,
     channelMeasuredSnrDb,
+    channelNoisePowerW: chRes.noisePowerW,
+    channelReceivedPowerW: chRes.attenuatedSignalPowerW + chRes.noisePowerW,
+    channelEffectiveBandwidthHz: chRes.effectiveBandwidthHz,
     lpfCutoffUsedHz: cutoffHz,
   };
 
@@ -496,6 +508,8 @@ export function simulateAM(params: AMParams): AMSimulationResult {
     modulated,
     received,
     noise,
+    channelFreqsHz: chRes.responseFreqsHz,
+    channelResponseMag: chRes.responseMag,
     idealEnvelopeUpper,
     idealEnvelopeLower,
     diodeEnvelopeRaw,
@@ -503,6 +517,7 @@ export function simulateAM(params: AMParams): AMSimulationResult {
     demodCoherent,
     spectrumMessage,
     spectrumModulated,
+    spectrumReceived,
     spectrumEnvelope,
     spectrumCoherent,
     metrics,

@@ -1,4 +1,4 @@
-import { applyAWGNChannel } from './channel';
+import { applyCommunicationChannel, type ChannelMode } from './channel';
 import { zeroPhaseLowPass4th } from './audioTx';
 import {
   evaluateCTSignal,
@@ -6,6 +6,7 @@ import {
   type CTSignalParams,
   type CTSignalType,
 } from './continuousTime';
+import { computeSpectrum } from './fft';
 import { computeHilbertTransform } from './hilbert';
 import {
   getAudioChannelArray,
@@ -13,6 +14,7 @@ import {
   type ExtractedVideoFrameData,
   type MultiChannelAudioData,
 } from './mediaInputs';
+import type { SpectrumResult } from './types';
 
 export const ALL_CT_WAVEFORMS: { id: CTSignalType; label: string }[] = [
   { id: 'cosine', label: 'Cosine' },
@@ -399,9 +401,16 @@ export interface CtTransmissionStageOptions {
   carrierFrequencyHz: number;
   carrierAmplitude: number;
   modulationIndex: number;
+  channelMode?: ChannelMode;
   channelGain: number;
   noiseEnabled: boolean;
   channelSnrDb: number;
+  channelBandwidthEnabled?: boolean;
+  channelBandwidthHz?: number;
+  channelPhaseDisturbanceDeg?: number;
+  channelFreqSelectiveEnabled?: boolean;
+  channelFreqSelectiveTiltDb?: number;
+  channelFreqSelectiveNotchDepthDb?: number;
   agcEnabled: boolean;
   rxLpfCutoffHz: number;
   noiseSeed?: number;
@@ -414,6 +423,13 @@ export interface CtTransmissionStageResult {
   receivedChannel: number[];
   noise: number[];
   recoveredRx: number[];
+  errorWaveform: number[];
+  channelFreqsHz: number[];
+  channelResponseMag: number[];
+  spectrumOrig: SpectrumResult;
+  spectrumTx: SpectrumResult;
+  spectrumRx: SpectrumResult;
+  spectrumRec: SpectrumResult;
   measuredChannelSnrDb: number;
   outputSnrDb: number;
   mse: number;
@@ -423,6 +439,7 @@ export interface CtTransmissionStageResult {
   rxPowerW: number;
   noisePowerW: number;
   estimatedBandwidthHz: number;
+  channelEffectiveBandwidthHz: number;
   fsUsedHz: number;
 }
 
@@ -437,6 +454,7 @@ export function simulateCtTransmissionStage(
 ): CtTransmissionStageResult {
   const M = Math.min(tInput.length, xInput.length);
   if (M < 8) {
+    const emptySpec = computeSpectrum(new Float64Array(64), 100, 'hann', 64);
     return {
       t: [0],
       basebandTx: [0],
@@ -444,6 +462,13 @@ export function simulateCtTransmissionStage(
       receivedChannel: [0],
       noise: [0],
       recoveredRx: [0],
+      errorWaveform: [0],
+      channelFreqsHz: [0, 50],
+      channelResponseMag: [1, 1],
+      spectrumOrig: emptySpec,
+      spectrumTx: emptySpec,
+      spectrumRx: emptySpec,
+      spectrumRec: emptySpec,
       measuredChannelSnrDb: Infinity,
       outputSnrDb: 0,
       mse: 0,
@@ -453,6 +478,7 @@ export function simulateCtTransmissionStage(
       rxPowerW: 0,
       noisePowerW: 0,
       estimatedBandwidthHz: 0,
+      channelEffectiveBandwidthHz: Infinity,
       fsUsedHz: 1,
     };
   }
@@ -522,12 +548,30 @@ export function simulateCtTransmissionStage(
     }
   }
 
-  // Channel: gain + AWGN
-  const g = Math.max(0.02, opts.channelGain);
-  const effectiveSnr = opts.noiseEnabled ? opts.channelSnrDb : 120;
-  const ch = applyAWGNChannel(tx, g, effectiveSnr, opts.noiseSeed ?? 77);
+  // Full Communication Channel: ideal bypass or gain + BW limit + phase distortion + freq-selective + AWGN
+  const chMode: ChannelMode = opts.channelMode ?? 'impaired';
+  const ch = applyCommunicationChannel(tx, {
+    mode: chMode,
+    gain: opts.channelGain,
+    noiseEnabled: opts.noiseEnabled,
+    snrDb: opts.channelSnrDb,
+    noiseSeed: opts.noiseSeed ?? 77,
+    fs,
+    isBaseband: opts.modulationMode === 'direct',
+    centerFreqHz:
+      opts.modulationMode === 'ssb-usb'
+        ? fc + opts.rxLpfCutoffHz * 0.5
+        : fc,
+    bandwidthLimitEnabled: opts.channelBandwidthEnabled ?? false,
+    bandwidthHz: opts.channelBandwidthHz,
+    phaseDistortionDeg: opts.channelPhaseDisturbanceDeg ?? 0,
+    freqSelectiveEnabled: opts.channelFreqSelectiveEnabled ?? false,
+    freqSelectiveTiltDb: opts.channelFreqSelectiveTiltDb ?? 0,
+    freqSelectiveNotchDepthDb: opts.channelFreqSelectiveNotchDepthDb ?? 0,
+  });
   const rx = ch.received;
-  const noise = opts.noiseEnabled ? ch.noise : new Float64Array(targetN);
+  const noise = ch.noise;
+  const g = ch.effectiveGain;
 
   // Receiver
   const agcFactor = opts.agcEnabled ? 1 / g : 1;
@@ -537,7 +581,10 @@ export function simulateCtTransmissionStage(
   if (opts.modulationMode === 'direct') {
     const scaled = new Float64Array(targetN);
     for (let i = 0; i < targetN; i++) scaled[i] = rx[i] * agcFactor;
-    recovered = zeroPhaseLowPass4th(scaled, fs, safeCutoff);
+    recovered =
+      chMode === 'ideal' && !opts.noiseEnabled
+        ? scaled
+        : zeroPhaseLowPass4th(scaled, fs, safeCutoff);
   } else if (opts.modulationMode === 'am') {
     const mixer = new Float64Array(targetN);
     for (let i = 0; i < targetN; i++) {
@@ -552,7 +599,9 @@ export function simulateCtTransmissionStage(
   } else {
     const mixer = new Float64Array(targetN);
     const scale =
-      opts.modulationMode === 'ssb-usb' ? 2 / (Ac * (opts.agcEnabled ? g : 1)) : 1 / (Ac * (opts.agcEnabled ? g : 1));
+      opts.modulationMode === 'ssb-usb'
+        ? 2 / (Ac * (opts.agcEnabled ? g : 1))
+        : 1 / (Ac * (opts.agcEnabled ? g : 1));
     for (let i = 0; i < targetN; i++) {
       mixer[i] = rx[i] * 2 * Math.cos(2 * Math.PI * fc * (tGrid[i] - t0));
     }
@@ -569,6 +618,7 @@ export function simulateCtTransmissionStage(
   const decRx = new Array<number>(M);
   const decNoise = new Array<number>(M);
   const decRec = new Array<number>(M);
+  const errorWaveform = new Array<number>(M);
 
   for (let i = 0; i < M; i++) {
     const srcIdx = M > 1 ? Math.round((i / (M - 1)) * (targetN - 1)) : 0;
@@ -577,10 +627,18 @@ export function simulateCtTransmissionStage(
     decRx[i] = rx[srcIdx];
     decNoise[i] = noise[srcIdx];
     decRec[i] = recovered[srcIdx];
+    errorWaveform[i] = decRec[i] - decBase[i];
   }
 
+  // Spectra for channel & performance views
+  const minFft = Math.min(8192, Math.max(1024, targetN * 2));
+  const spectrumOrig = computeSpectrum(baseband, fs, 'hann', minFft);
+  const spectrumTx = computeSpectrum(tx, fs, 'hann', minFft);
+  const spectrumRx = computeSpectrum(rx, fs, 'hann', minFft);
+  const spectrumRec = computeSpectrum(recovered, fs, 'hann', minFft);
+
   // Compute Performance Metrics over full oversampled signal (avoiding edge 3% filter transient)
-  const skip = Math.floor(targetN * 0.03);
+  const skip = chMode === 'ideal' ? 0 : Math.floor(targetN * 0.03);
   const count = Math.max(1, targetN - 2 * skip);
   let sumErrSq = 0;
   let sumRefSq = 0;
@@ -613,8 +671,8 @@ export function simulateCtTransmissionStage(
     varR > 1e-12 && varY > 1e-12 ? cov / Math.sqrt(varR * varY) : 0;
   const outputSnrDb =
     mse > 1e-15 && sumRefSq > 0
-      ? 10 * Math.log10(sumRefSq / count / mse)
-      : 80;
+      ? Math.min(120, 10 * Math.log10(sumRefSq / count / mse))
+      : 100;
 
   const estimatedBandwidthHz =
     opts.modulationMode === 'am' || opts.modulationMode === 'dsb-sc'
@@ -628,15 +686,23 @@ export function simulateCtTransmissionStage(
     receivedChannel: decRx,
     noise: decNoise,
     recoveredRx: decRec,
-    measuredChannelSnrDb: opts.noiseEnabled ? ch.measuredSnrDb : Infinity,
+    errorWaveform,
+    channelFreqsHz: Array.from(ch.responseFreqsHz),
+    channelResponseMag: Array.from(ch.responseMag),
+    spectrumOrig,
+    spectrumTx,
+    spectrumRx,
+    spectrumRec,
+    measuredChannelSnrDb: ch.measuredSnrDb,
     outputSnrDb,
     mse,
     rmse,
     correlation,
     txPowerW: ch.transmittedPowerW,
     rxPowerW: ch.attenuatedSignalPowerW,
-    noisePowerW: opts.noiseEnabled ? ch.noisePowerW : 0,
+    noisePowerW: ch.noisePowerW,
     estimatedBandwidthHz,
+    channelEffectiveBandwidthHz: ch.effectiveBandwidthHz,
     fsUsedHz: fs,
   };
 }

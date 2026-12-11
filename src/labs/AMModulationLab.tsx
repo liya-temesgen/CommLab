@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
 import type { Data, Layout } from 'plotly.js';
 import { ControlSlider } from '../components/ControlSlider';
+import { ChannelAnalysisPanel } from '../components/ChannelAnalysisPanel';
+import { ChannelControlsCard } from '../components/ChannelControlsCard';
 import { CtSignalControls } from '../components/CtSignalControls';
 import { LabEducationalPanel } from '../components/LabEducationalPanel';
 import {
@@ -12,8 +14,8 @@ import {
   VideoTransmissionStageCard,
   type LabInputSource,
 } from '../components/MediaInputPanel';
+import { PerformanceAnalysisPanel } from '../components/PerformanceAnalysisPanel';
 import { PlotlyChart } from '../components/PlotlyChart';
-import { SignalTransformsPanel } from '../components/SignalTransformsPanel';
 import { TestReportPanel } from '../components/TestReportPanel';
 import {
   DEFAULT_CT_MESSAGE_CONFIG,
@@ -65,9 +67,16 @@ export const DEFAULT_AM_PARAMS: AMParams = {
   loPhaseErrorDeg: 0,
   loFreqOffsetHz: 0,
   windowType: 'hann',
+  channelMode: 'impaired',
   channelGain: 1.0,
   noiseEnabled: false,
   channelSnrDb: 25,
+  channelBandwidthEnabled: false,
+  channelBandwidthHz: 160,
+  channelPhaseDisturbanceDeg: 0,
+  channelFreqSelectiveEnabled: false,
+  channelFreqSelectiveTiltDb: 0,
+  channelFreqSelectiveNotchDepthDb: 0,
   agcEnabled: true,
   lpfCutoffHz: 240,
   messageBandwidthHz: 1500,
@@ -84,8 +93,9 @@ export function AMModulationLab() {
   }));
   const [params, setParams] = useState<AMParams>(DEFAULT_AM_PARAMS);
   const [activeStageTab, setActiveStageTab] = useState<
-    'mod' | 'spectrum' | 'demod' | 'transforms' | 'tests'
+    'mod' | 'spectrum' | 'channel' | 'demod' | 'performance' | 'tests'
   >('mod');
+  const [perfDetector, setPerfDetector] = useState<'coherent' | 'envelope'>('coherent');
 
   // Plot overlays
   const [showCarrierTrace, setShowCarrierTrace] = useState(false);
@@ -1144,6 +1154,17 @@ export function AMModulationLab() {
           </button>
           <button
             type="button"
+            onClick={() => setActiveStageTab('channel')}
+            className={`rounded px-3 py-1 text-xs font-medium whitespace-nowrap ${
+              activeStageTab === 'channel'
+                ? 'bg-white text-slate-900 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Channel
+          </button>
+          <button
+            type="button"
             onClick={() => setActiveStageTab('demod')}
             className={`rounded px-3 py-1 text-xs font-medium whitespace-nowrap ${
               activeStageTab === 'demod'
@@ -1151,18 +1172,18 @@ export function AMModulationLab() {
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            Envelope vs. Coherent
+            Receiver Systems
           </button>
           <button
             type="button"
-            onClick={() => setActiveStageTab('transforms')}
+            onClick={() => setActiveStageTab('performance')}
             className={`rounded px-3 py-1 text-xs font-medium whitespace-nowrap ${
-              activeStageTab === 'transforms'
+              activeStageTab === 'performance'
                 ? 'bg-white text-slate-900 shadow-xs'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            Transforms (FT &amp; Hilbert)
+            Performance Analysis
           </button>
           <button
             type="button"
@@ -1391,46 +1412,46 @@ export function AMModulationLab() {
 
           {/* Communication Channel Controls */}
           <div className="space-y-3 border-t border-slate-100 pt-4">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                Channel (Gain &amp; AWGN)
-              </span>
-              <label className="flex items-center gap-1.5 text-[11px] font-medium text-slate-700 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={params.noiseEnabled ?? false}
-                  onChange={(e) =>
-                    setParams((p) => ({ ...p, noiseEnabled: e.target.checked }))
-                  }
-                  className="rounded border-slate-300 text-blue-600"
-                />
-                <span>Enable AWGN</span>
-              </label>
-            </div>
-
-            <ControlSlider
-              label="Channel Gain (g)"
-              value={params.channelGain ?? 1.0}
-              min={0.1}
-              max={1.5}
-              step={0.05}
-              unit="×"
-              decimals={2}
-              onChange={(v) => setParams((p) => ({ ...p, channelGain: v }))}
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 block">
+              06. Communication Channel
+            </span>
+            <ChannelControlsCard
+              channelMode={params.channelMode ?? 'impaired'}
+              onChannelModeChange={(m) => setParams((p) => ({ ...p, channelMode: m }))}
+              channelGain={params.channelGain ?? 1.0}
+              onChannelGainChange={(v) => setParams((p) => ({ ...p, channelGain: v }))}
+              noiseEnabled={params.noiseEnabled ?? false}
+              onNoiseEnabledChange={(v) => setParams((p) => ({ ...p, noiseEnabled: v }))}
+              channelSnrDb={params.channelSnrDb ?? 25}
+              onChannelSnrDbChange={(v) => setParams((p) => ({ ...p, channelSnrDb: v }))}
+              bandwidthLimitEnabled={params.channelBandwidthEnabled ?? false}
+              onBandwidthLimitEnabledChange={(v) =>
+                setParams((p) => ({ ...p, channelBandwidthEnabled: v }))
+              }
+              channelBandwidthHz={params.channelBandwidthHz ?? 160}
+              onChannelBandwidthHzChange={(v) =>
+                setParams((p) => ({ ...p, channelBandwidthHz: v }))
+              }
+              bwMinHz={inputSource === 'audio' ? 500 : 20}
+              bwMaxHz={inputSource === 'audio' ? 12000 : 1200}
+              bwStepHz={inputSource === 'audio' ? 100 : 10}
+              phaseDistortionDeg={params.channelPhaseDisturbanceDeg ?? 0}
+              onPhaseDistortionDegChange={(v) =>
+                setParams((p) => ({ ...p, channelPhaseDisturbanceDeg: v }))
+              }
+              freqSelectiveEnabled={params.channelFreqSelectiveEnabled ?? false}
+              onFreqSelectiveEnabledChange={(v) =>
+                setParams((p) => ({ ...p, channelFreqSelectiveEnabled: v }))
+              }
+              freqSelectiveTiltDb={params.channelFreqSelectiveTiltDb ?? 0}
+              onFreqSelectiveTiltDbChange={(v) =>
+                setParams((p) => ({ ...p, channelFreqSelectiveTiltDb: v }))
+              }
+              freqSelectiveNotchDepthDb={params.channelFreqSelectiveNotchDepthDb ?? 0}
+              onFreqSelectiveNotchDepthDbChange={(v) =>
+                setParams((p) => ({ ...p, channelFreqSelectiveNotchDepthDb: v }))
+              }
             />
-
-            {params.noiseEnabled && (
-              <ControlSlider
-                label="Channel SNR"
-                value={params.channelSnrDb ?? 25}
-                min={0}
-                max={45}
-                step={1}
-                unit="dB"
-                decimals={0}
-                onChange={(v) => setParams((p) => ({ ...p, channelSnrDb: v }))}
-              />
-            )}
 
             <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
               <input
@@ -1812,11 +1833,46 @@ export function AMModulationLab() {
             </div>
           )}
 
+          {activeStageTab === 'channel' && (
+            <ChannelAnalysisPanel
+              title="06. Communication Channel — AM Passband Link"
+              channelMode={params.channelMode ?? 'impaired'}
+              t={sim.t}
+              transmitted={sim.modulated}
+              received={sim.received}
+              noise={sim.noise}
+              channelFreqsHz={sim.channelFreqsHz}
+              channelResponseMag={sim.channelResponseMag}
+              spectrumTx={sim.spectrumModulated}
+              spectrumRx={sim.spectrumReceived}
+              minSpectrumFreqHz={Math.max(0, effectiveParams.carrierFrequency - (inputSource === 'audio' ? 5000 : 250))}
+              maxSpectrumFreqHz={Math.min(
+                effectiveParams.samplingRate * 0.5,
+                effectiveParams.carrierFrequency + (inputSource === 'audio' ? 5000 : 250)
+              )}
+              txPowerW={metrics.measuredTotalPowerW}
+              rxPowerW={metrics.channelReceivedPowerW}
+              noisePowerW={metrics.channelNoisePowerW}
+              measuredSnrDb={metrics.channelMeasuredSnrDb}
+              effectiveBandwidthHz={metrics.channelEffectiveBandwidthHz}
+              effectiveGain={(params.channelMode ?? 'impaired') === 'ideal' ? 1 : params.channelGain ?? 1}
+              phaseDistortionDeg={
+                (params.channelMode ?? 'impaired') === 'ideal'
+                  ? 0
+                  : params.channelPhaseDisturbanceDeg ?? 0
+              }
+              hasFreqSelective={
+                (params.channelMode ?? 'impaired') === 'impaired' &&
+                Boolean(params.channelFreqSelectiveEnabled)
+              }
+            />
+          )}
+
           {activeStageTab === 'demod' && (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-xs text-slate-700">
                 <span className="font-semibold text-slate-900">
-                  Detector Traces
+                  07. Receiver Systems — Envelope vs. Coherent Detector
                 </span>
                 <div className="flex flex-wrap items-center gap-4">
                   <label className="flex items-center gap-1.5 cursor-pointer">
@@ -1871,28 +1927,133 @@ export function AMModulationLab() {
             </div>
           )}
 
-          {activeStageTab === 'transforms' && (
-            <SignalTransformsPanel
-              primaryLabel="Conditioned Message m(t)"
-              primaryTime={sim.t}
-              primarySignal={sim.message}
-              secondaryLabel="AM Modulated s(t)"
-              secondaryTime={sim.t}
-              secondarySignal={sim.modulated}
-              defaultMaxFreqHz={Math.min(
-                effectiveParams.samplingRate / 2,
-                effectiveParams.carrierFrequency + 500
-              )}
-              freqSpanMaxHz={effectiveParams.samplingRate / 2}
-              timeUnit="ms"
-            />
+          {activeStageTab === 'performance' && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-xs">
+                <span className="font-semibold text-slate-900">
+                  Evaluate AM Receiver Output:
+                </span>
+                <div className="flex items-center gap-1 rounded-md bg-slate-100 p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setPerfDetector('coherent')}
+                    className={`rounded px-2.5 py-1 text-xs font-medium ${
+                      perfDetector === 'coherent'
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Coherent Synchronous
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPerfDetector('envelope')}
+                    className={`rounded px-2.5 py-1 text-xs font-medium ${
+                      perfDetector === 'envelope'
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Diode Envelope Detector
+                  </button>
+                </div>
+              </div>
+
+              <PerformanceAnalysisPanel
+                title="08. Performance Analysis — AM Modulation & Recovery Fidelity"
+                t={sim.t}
+                originalSignal={sim.normalizedMessage.map(
+                  (mn) => effectiveParams.carrierAmplitude * effectiveMu * mn
+                )}
+                recoveredSignal={
+                  perfDetector === 'coherent' ? sim.demodCoherent : sim.demodEnvelope
+                }
+                originalLabel="Expected Demodulated Ac·μ·m_n(t)"
+                recoveredLabel={
+                  perfDetector === 'coherent'
+                    ? 'Coherent Detector Output'
+                    : 'Envelope Detector Output'
+                }
+                transmittedPowerW={metrics.measuredTotalPowerW}
+                receivedPowerW={metrics.channelReceivedPowerW}
+                noisePowerW={metrics.channelNoisePowerW}
+                channelSnrDb={metrics.channelMeasuredSnrDb}
+                theoreticalBandwidthHz={metrics.theoreticalBandwidthHz}
+                measuredBandwidthHz={metrics.measuredBandwidthHz}
+                extraMetrics={[
+                  {
+                    label: 'Modulation Index (μ)',
+                    value: effectiveMu.toFixed(3),
+                    sublabel: metrics.modulationRegime,
+                  },
+                  {
+                    label: 'Carrier Power (Pc)',
+                    value: `${metrics.carrierPowerW.toFixed(3)} W`,
+                    sublabel: `Peak = ${metrics.measuredCarrierPeakV.toFixed(3)} V`,
+                  },
+                  {
+                    label: 'Sideband Power (Psb)',
+                    value: `${metrics.sidebandPowerW.toFixed(3)} W`,
+                    sublabel: `USB = ${metrics.measuredUpperSidebandV.toFixed(3)} V`,
+                  },
+                  {
+                    label: 'Power Efficiency (η)',
+                    value: `${metrics.powerEfficiencyPct.toFixed(2)}%`,
+                    sublabel: 'Max 33.33% for single-tone',
+                  },
+                  {
+                    label: 'Env vs Coh RMSE',
+                    value: `${metrics.envelopeRmseV.toFixed(3)} / ${metrics.coherentRmseV.toFixed(3)} V`,
+                    sublabel: `ρ = ${metrics.envelopeCorrelation.toFixed(3)} / ${metrics.coherentCorrelation.toFixed(3)}`,
+                  },
+                ]}
+                tableRows={[
+                  {
+                    parameter: 'Modulation Index (μ)',
+                    measured: effectiveMu.toFixed(3),
+                    expected: '≤ 1.000 for envelope',
+                    unit: '—',
+                    notes: metrics.modulationRegime,
+                  },
+                  {
+                    parameter: 'Carrier / Sideband / Total Power',
+                    measured: `${metrics.carrierPowerW.toFixed(3)} / ${metrics.sidebandPowerW.toFixed(3)} / ${metrics.measuredTotalPowerW.toFixed(3)}`,
+                    expected: `${metrics.theoreticalTotalPowerW.toFixed(3)} W total`,
+                    unit: 'W',
+                    notes: `AM efficiency η = ${metrics.powerEfficiencyPct.toFixed(2)}%`,
+                  },
+                  ...(audioPlaybackResult
+                    ? [
+                        {
+                          parameter: 'Audio Reconstruction Quality',
+                          measured: `SNR ${audioPlaybackResult.outputSnrDb.toFixed(2)} dB · ρ=${audioPlaybackResult.correlation.toFixed(3)}`,
+                          expected: 'High fidelity',
+                          unit: 'dB',
+                          notes: `RMSE = ${audioPlaybackResult.rmse.toFixed(4)}`,
+                        },
+                      ]
+                    : []),
+                  ...(videoFrameResult
+                    ? [
+                        {
+                          parameter: 'Video Frame Reconstruction PSNR',
+                          measured: `${videoFrameResult.psnrDb.toFixed(2)} dB · ρ=${videoFrameResult.correlation.toFixed(3)}`,
+                          expected: '> 25 dB',
+                          unit: 'dB',
+                          notes: `MSE = ${videoFrameResult.mse.toExponential(2)}`,
+                        },
+                      ]
+                    : []),
+                ]}
+              />
+            </div>
           )}
 
           {activeStageTab === 'tests' && (
             <div className="rounded-lg border border-slate-200 bg-white p-5">
               <TestReportPanel
                 title="AM Modulation & Demodulation Lab Verification Suite"
-                subtitle="Validates mathematical AM, continuous-time waveforms, over-modulation, quadrature null, audio/video extraction, audio/video AM transmission, Fourier/Hilbert transforms, and channel noise effects."
+                subtitle="Validates mathematical AM, continuous-time waveforms, over-modulation, quadrature null, audio/video extraction, audio/video AM transmission, and channel noise effects."
                 rows={testRows}
                 onExecute={() => setTestRows(runAmLabTestSuite())}
                 onReset={() => setTestRows(createNotTestedAmReport())}

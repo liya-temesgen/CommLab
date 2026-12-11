@@ -1,5 +1,5 @@
 import { resampleSignal, zeroPhaseLowPass4th } from './audioTx';
-import { applyAWGNChannel } from './channel';
+import { applyAWGNChannel, applyCommunicationChannel, type ChannelMode } from './channel';
 import { applySelectableLowPass, type DsbFilterType } from './dsbSc';
 import { computeSpectrum, fftInPlace, findDominantPeak, nextPowerOfTwo } from './fft';
 import { computeHilbertTransform } from './hilbert';
@@ -47,10 +47,16 @@ export interface SsbScParams {
   phaseShiftErrorDeg: number; // Quadrature phase-shifter error (0 deg = ideal)
 
   // Channel
+  channelMode?: ChannelMode;
   channelGain: number;
   noiseEnabled: boolean;
   channelSnrDb: number;
   channelPhaseDisturbanceDeg: number;
+  channelBandwidthEnabled?: boolean;
+  channelBandwidthHz?: number;
+  channelFreqSelectiveEnabled?: boolean;
+  channelFreqSelectiveTiltDb?: number;
+  channelFreqSelectiveNotchDepthDb?: number;
   noiseSeed: number;
 
   // Receiver
@@ -60,6 +66,7 @@ export interface SsbScParams {
   lpfCutoffHz: number;
   lpfOrder: number;
   lpfType: DsbFilterType;
+  agcEnabled?: boolean;
 
   windowType: WindowType;
 }
@@ -88,6 +95,8 @@ export interface SsbScMetrics {
   theoreticalSsbPowerW: number; // (Ac^2 / 4) * Pm
   measuredSsbPowerW: number;
   receivedPowerW: number;
+  noisePowerW: number;
+  channelEffectiveBandwidthHz: number;
 
   channelSnrDb: number;
   recoveredSnrDb: number;
@@ -121,6 +130,8 @@ export interface SsbScResult {
   // Channel & Receiver
   received: Float64Array;
   noise: Float64Array;
+  channelFreqsHz: Float64Array;
+  channelResponseMag: Float64Array;
   localOscillator: Float64Array;
   productOutput: Float64Array;
   lpfOutput: Float64Array; // ~ (Ac/2)*[m(t)cos(phi) +/- m_hat(t)sin(phi)] (scaled by g*A'c)
@@ -132,6 +143,7 @@ export interface SsbScResult {
   spectrumUsb: SpectrumResult;
   spectrumLsb: SpectrumResult;
   spectrumTransmitted: SpectrumResult;
+  spectrumReceived: SpectrumResult;
   spectrumRecovered: SpectrumResult;
   filterResponseFreqs: Float64Array;
   filterResponseMag: Float64Array;
@@ -482,29 +494,30 @@ export function simulateSsbSc(params: SsbScParams): SsbScResult {
   let sumSsbSq = 0;
   for (let n = 0; n < N; n++) sumSsbSq += transmitted[n] * transmitted[n];
 
-  // Channel: optional RF phase disturbance + gain + AWGN
-  let txPhaseDisturbed: Float64Array = transmitted;
-  if (Math.abs(params.channelPhaseDisturbanceDeg) > 1e-6) {
-    const thetaRad = (params.channelPhaseDisturbanceDeg * Math.PI) / 180;
-    const hilbTx = computeHilbertTransform(transmitted);
-    const rotated = new Float64Array(N);
-    const cosT = Math.cos(thetaRad);
-    const sinT = Math.sin(thetaRad);
-    for (let n = 0; n < N; n++) {
-      rotated[n] = transmitted[n] * cosT - hilbTx[n] * sinT;
-    }
-    txPhaseDisturbed = rotated;
-  }
-
-  const effectiveSnrDb = params.noiseEnabled ? params.channelSnrDb : 120;
-  const channelOut = applyAWGNChannel(
-    txPhaseDisturbed,
-    params.channelGain,
-    effectiveSnrDb,
-    params.noiseSeed
-  );
+  // Channel: ideal bypass or gain + BW limit + phase distortion + freq selectivity + AWGN
+  const ssbCenterHz =
+    params.sideband === 'USB'
+      ? fc + Math.max(10, W * 0.5)
+      : Math.max(20, fc - Math.max(10, W * 0.5));
+  const channelOut = applyCommunicationChannel(transmitted, {
+    mode: params.channelMode ?? 'impaired',
+    gain: params.channelGain,
+    noiseEnabled: params.noiseEnabled,
+    snrDb: params.channelSnrDb,
+    noiseSeed: params.noiseSeed,
+    fs,
+    isBaseband: false,
+    centerFreqHz: ssbCenterHz,
+    bandwidthLimitEnabled: params.channelBandwidthEnabled ?? false,
+    bandwidthHz: params.channelBandwidthHz,
+    phaseDistortionDeg: params.channelPhaseDisturbanceDeg,
+    freqSelectiveEnabled: params.channelFreqSelectiveEnabled ?? false,
+    freqSelectiveTiltDb: params.channelFreqSelectiveTiltDb ?? 0,
+    freqSelectiveNotchDepthDb: params.channelFreqSelectiveNotchDepthDb ?? 0,
+  });
   const received = channelOut.received;
-  const noise = params.noiseEnabled ? channelOut.noise : new Float64Array(N);
+  const noise = channelOut.noise;
+  const effGain = channelOut.effectiveGain;
 
   // Coherent Receiver
   const loAmp = Math.max(0.1, params.loAmplitude);
@@ -529,7 +542,8 @@ export function simulateSsbSc(params: SsbScParams): SsbScResult {
   );
 
   // Gain normalization: since LPF output has amplitude (Ac/2)*A'c*g, normalize by 2 / (g*Ac*A'c)
-  const normScale = 2 / Math.max(1e-6, params.channelGain * Ac * loAmp);
+  const agcGain = params.agcEnabled === false ? 1 : effGain;
+  const normScale = 2 / Math.max(1e-6, agcGain * Ac * loAmp);
   const recoveredMessage = new Float64Array(N);
   for (let n = 0; n < N; n++) {
     recoveredMessage[n] = lpfOutput[n] * normScale;
@@ -542,6 +556,7 @@ export function simulateSsbSc(params: SsbScParams): SsbScResult {
   const spectrumUsb = computeSpectrum(usbSignal, fs, params.windowType, targetFft);
   const spectrumLsb = computeSpectrum(lsbSignal, fs, params.windowType, targetFft);
   const spectrumTransmitted = params.sideband === 'USB' ? spectrumUsb : spectrumLsb;
+  const spectrumReceived = computeSpectrum(received, fs, params.windowType, targetFft);
   const spectrumRecovered = computeSpectrum(recoveredMessage, fs, params.windowType, targetFft);
 
   // Compute exact frequency response of active bandpass filter on the same single-sided freq axis
@@ -686,6 +701,8 @@ export function simulateSsbSc(params: SsbScParams): SsbScResult {
     transmitted,
     received,
     noise,
+    channelFreqsHz: channelOut.responseFreqsHz,
+    channelResponseMag: channelOut.responseMag,
     localOscillator,
     productOutput,
     lpfOutput,
@@ -695,6 +712,7 @@ export function simulateSsbSc(params: SsbScParams): SsbScResult {
     spectrumUsb,
     spectrumLsb,
     spectrumTransmitted,
+    spectrumReceived,
     spectrumRecovered,
     filterResponseFreqs,
     filterResponseMag,
@@ -719,9 +737,10 @@ export function simulateSsbSc(params: SsbScParams): SsbScResult {
       theoreticalDsbPowerW,
       theoreticalSsbPowerW,
       measuredSsbPowerW,
-      receivedPowerW:
-        channelOut.attenuatedSignalPowerW + (params.noiseEnabled ? channelOut.noisePowerW : 0),
-      channelSnrDb: params.noiseEnabled ? channelOut.measuredSnrDb : Infinity,
+      receivedPowerW: channelOut.attenuatedSignalPowerW + channelOut.noisePowerW,
+      noisePowerW: channelOut.noisePowerW,
+      channelEffectiveBandwidthHz: channelOut.effectiveBandwidthHz,
+      channelSnrDb: channelOut.measuredSnrDb,
       recoveredSnrDb,
       mseV2,
       rmseV,

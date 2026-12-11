@@ -10,6 +10,8 @@ import {
   Waves,
 } from 'lucide-react';
 import type { Data, Layout } from 'plotly.js';
+import { ChannelAnalysisPanel } from '../components/ChannelAnalysisPanel';
+import { ChannelControlsCard } from '../components/ChannelControlsCard';
 import { ControlSlider } from '../components/ControlSlider';
 import { CtSignalControls } from '../components/CtSignalControls';
 import {
@@ -20,9 +22,13 @@ import {
   VideoTransmissionStageCard,
   type LabInputSource,
 } from '../components/MediaInputPanel';
+import {
+  PerformanceAnalysisPanel,
+  type PerformanceExtraMetric,
+} from '../components/PerformanceAnalysisPanel';
 import { PlotlyChart } from '../components/PlotlyChart';
-import { SignalTransformsPanel } from '../components/SignalTransformsPanel';
 import { TestReportPanel } from '../components/TestReportPanel';
+import type { PerformanceTableRow } from '../dsp/performance';
 import {
   DEFAULT_CT_MESSAGE_CONFIG,
   generateCtMessageSamples,
@@ -71,10 +77,16 @@ export const DEFAULT_DSB_PARAMS: DsbScParams = {
   carrierAmplitude: 2.0,
   carrierFrequency: 500,
   carrierPhaseDeg: 0,
+  channelMode: 'impaired',
   channelGain: 1.0,
   noiseEnabled: false,
   channelSnrDb: 28,
   channelPhaseDisturbanceDeg: 0,
+  channelBandwidthEnabled: false,
+  channelBandwidthHz: 800,
+  channelFreqSelectiveEnabled: false,
+  channelFreqSelectiveTiltDb: 0,
+  channelFreqSelectiveNotchDepthDb: 0,
   noiseSeed: 42,
   loAmplitude: 1.0,
   loPhaseErrorDeg: 0,
@@ -82,6 +94,7 @@ export const DEFAULT_DSB_PARAMS: DsbScParams = {
   lpfCutoffHz: 180,
   lpfOrder: 4,
   lpfType: 'fir-blackman',
+  agcEnabled: true,
   costasInitPhaseDeg: 35,
   costasLoopGain: 1.5,
   squaringPhaseFlip180: false,
@@ -92,7 +105,7 @@ type DsbViewTab =
   | 'tx-spectrum'
   | 'channel-rx'
   | 'carrier-recovery'
-  | 'transforms'
+  | 'performance'
   | 'all-plots';
 type DsbSinglePlotKey =
   | 'overlay'
@@ -1157,7 +1170,7 @@ export function DsbScLab() {
                 { id: 'tx-spectrum', label: 'Transmitter & Spectrum' },
                 { id: 'channel-rx', label: 'Channel & Receiver' },
                 { id: 'carrier-recovery', label: 'Carrier Recovery' },
-                { id: 'transforms', label: 'Transforms (FT & Hilbert)' },
+                { id: 'performance', label: 'Performance Analysis' },
                 { id: 'all-plots', label: 'Plot Inspector (10)' },
               ] as { id: DsbViewTab; label: string }[]
             ).map((tab) => (
@@ -1459,69 +1472,62 @@ export function DsbScLab() {
 
           {/* C. Channel */}
           <div className="space-y-3 border-t border-slate-100 pt-4">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                C. Communication Channel
-              </span>
-              <label className="flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={params.noiseEnabled}
-                  onChange={(e) => updateParam('noiseEnabled', e.target.checked)}
-                  className="rounded border-slate-300 text-blue-600"
-                />
-                <span>AWGN Noise</span>
-              </label>
+            <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              C. 06. Communication Channel
             </div>
-            <ControlSlider
-              label="Channel Gain (g)"
-              value={params.channelGain}
-              min={0.1}
-              max={1.5}
-              step={0.05}
-              unit="×"
-              decimals={2}
-              onChange={(v) => updateParam('channelGain', v)}
+            <ChannelControlsCard
+              channelMode={params.channelMode ?? 'impaired'}
+              onChannelModeChange={(m) => updateParam('channelMode', m)}
+              channelGain={params.channelGain}
+              onChannelGainChange={(v) => updateParam('channelGain', v)}
+              noiseEnabled={params.noiseEnabled}
+              onNoiseEnabledChange={(v) => updateParam('noiseEnabled', v)}
+              channelSnrDb={params.channelSnrDb}
+              onChannelSnrDbChange={(v) => updateParam('channelSnrDb', v)}
+              bandwidthLimitEnabled={params.channelBandwidthEnabled ?? false}
+              onBandwidthLimitEnabledChange={(v) => updateParam('channelBandwidthEnabled', v)}
+              channelBandwidthHz={params.channelBandwidthHz ?? 800}
+              onChannelBandwidthHzChange={(v) => updateParam('channelBandwidthHz', v)}
+              bwMinHz={inputSource === 'audio' ? 400 : 20}
+              bwMaxHz={inputSource === 'audio' ? 12000 : 1200}
+              bwStepHz={inputSource === 'audio' ? 100 : 10}
+              phaseDistortionDeg={params.channelPhaseDisturbanceDeg}
+              onPhaseDistortionDegChange={(v) => updateParam('channelPhaseDisturbanceDeg', v)}
+              freqSelectiveEnabled={params.channelFreqSelectiveEnabled ?? false}
+              onFreqSelectiveEnabledChange={(v) => updateParam('channelFreqSelectiveEnabled', v)}
+              freqSelectiveTiltDb={params.channelFreqSelectiveTiltDb ?? 0}
+              onFreqSelectiveTiltDbChange={(v) => updateParam('channelFreqSelectiveTiltDb', v)}
+              freqSelectiveNotchDepthDb={params.channelFreqSelectiveNotchDepthDb ?? 0}
+              onFreqSelectiveNotchDepthDbChange={(v) =>
+                updateParam('channelFreqSelectiveNotchDepthDb', v)
+              }
             />
-            {params.noiseEnabled && (
-              <div className="space-y-2">
-                <ControlSlider
-                  label="Channel SNR"
-                  value={params.channelSnrDb}
-                  min={0}
-                  max={45}
-                  step={1}
-                  unit="dB"
-                  decimals={0}
-                  onChange={(v) => updateParam('channelSnrDb', v)}
-                />
-                <button
-                  type="button"
-                  onClick={() => updateParam('noiseSeed', params.noiseSeed + 1)}
-                  className="flex items-center gap-1.5 text-[11px] font-medium text-blue-700 hover:text-blue-800"
-                >
-                  <RefreshCw className="h-3 w-3" />
-                  Resample Noise Realization
-                </button>
-              </div>
+            {(params.channelMode ?? 'impaired') !== 'ideal' && params.noiseEnabled && (
+              <button
+                type="button"
+                onClick={() => updateParam('noiseSeed', params.noiseSeed + 1)}
+                className="flex items-center gap-1.5 text-[11px] font-medium text-blue-700 hover:text-blue-800"
+              >
+                <RefreshCw className="h-3 w-3" />
+                Resample Noise Realization
+              </button>
             )}
-            <ControlSlider
-              label="Channel Phase Disturbance"
-              value={params.channelPhaseDisturbanceDeg}
-              min={-180}
-              max={180}
-              step={10}
-              unit="deg"
-              decimals={0}
-              onChange={(v) => updateParam('channelPhaseDisturbanceDeg', v)}
-            />
           </div>
 
           {/* D. Coherent Receiver & LPF */}
           <div className="space-y-3 border-t border-slate-100 pt-4">
             <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-              D. Coherent Receiver &amp; LPF
+              D. 07. Coherent Receiver &amp; LPF
             </div>
+            <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={params.agcEnabled ?? true}
+                onChange={(e) => updateParam('agcEnabled', e.target.checked)}
+                className="rounded border-slate-300 text-blue-600"
+              />
+              <span>Receiver AGC (compensate channel gain 1/g)</span>
+            </label>
             <ControlSlider
               label="LO Amplitude (A'c)"
               value={params.loAmplitude}
@@ -1799,40 +1805,83 @@ export function DsbScLab() {
             </div>
           )}
 
-          {/* Tab 2: Channel & Coherent Receiver */}
+          {/* Tab 2: 06. Communication Channel & 07. Coherent Receiver */}
           {activeTab === 'channel-rx' && (
-            <div className="space-y-4">
-              <PlotlyChart
-                data={recoveryCompareTraces}
-                layout={{
-                  title: {
-                    text: `Original m(t) vs. Recovered m̂(t) (φ = ${params.loPhaseErrorDeg}°, Δf = ${params.loFreqOffsetHz} Hz, ρ = ${metrics.correlation.toFixed(4)})`,
-                  },
-                  xaxis: { title: { text: 'Time t (ms)' } },
-                  yaxis: { title: { text: 'Amplitude (V)' } },
-                }}
-                height={300}
+            <div className="space-y-5">
+              <ChannelAnalysisPanel
+                title="06. Communication Channel — DSB-SC Passband Link"
+                channelMode={params.channelMode ?? 'impaired'}
+                t={sim.t}
+                transmitted={sim.transmitted}
+                received={sim.received}
+                noise={sim.noise}
+                channelFreqsHz={sim.channelFreqsHz}
+                channelResponseMag={sim.channelResponseMag}
+                spectrumTx={sim.spectrumTransmitted}
+                spectrumRx={sim.spectrumReceived}
+                minSpectrumFreqHz={Math.max(
+                  0,
+                  effectiveParams.carrierFrequency - Math.max(300, metrics.messageBandwidthHz * 2)
+                )}
+                maxSpectrumFreqHz={Math.min(
+                  metrics.sampleRateHz * 0.5,
+                  effectiveParams.carrierFrequency + Math.max(300, metrics.messageBandwidthHz * 2)
+                )}
+                txPowerW={metrics.measuredTxPowerW}
+                rxPowerW={metrics.receivedPowerW}
+                noisePowerW={metrics.noisePowerW}
+                measuredSnrDb={metrics.channelSnrDb}
+                effectiveBandwidthHz={metrics.channelEffectiveBandwidthHz}
+                effectiveGain={params.channelMode === 'ideal' ? 1 : params.channelGain}
+                phaseDistortionDeg={
+                  params.channelMode === 'ideal' ? 0 : params.channelPhaseDisturbanceDeg
+                }
+                hasFreqSelective={
+                  params.channelMode !== 'ideal' && Boolean(params.channelFreqSelectiveEnabled)
+                }
               />
-              <PlotlyChart
-                data={detectorStageTraces}
-                layout={{
-                  title: {
-                    text: `Product Detector Output Before & After LPF (fc_LPF = ${params.lpfCutoffHz} Hz, Order ${params.lpfOrder})`,
-                  },
-                  xaxis: { title: { text: 'Time t (ms)' } },
-                  yaxis: { title: { text: 'Voltage (V)' } },
-                }}
-                height={270}
-              />
-              <PlotlyChart
-                data={channelCompareTraces}
-                layout={{
-                  title: { text: 'Channel Comparison: Transmitted s(t) vs. Received r(t)' },
-                  xaxis: { title: { text: 'Time t (ms)' } },
-                  yaxis: { title: { text: 'Voltage (V)' } },
-                }}
-                height={240}
-              />
+
+              <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-4">
+                <div>
+                  <h3 className="text-sm font-semibold text-slate-900">
+                    07. Receiver Systems — Coherent Product Detection &amp; Low-Pass Filtering
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Product mixer 2r(t)·c_LO(t), baseband LPF (cutoff {params.lpfCutoffHz} Hz, order {params.lpfOrder}), and {params.agcEnabled === false ? 'raw uncompensated' : 'AGC-normalized'} recovery.
+                  </p>
+                </div>
+                <PlotlyChart
+                  data={recoveryCompareTraces}
+                  layout={{
+                    title: {
+                      text: `Original m(t) vs. Recovered m̂(t) (φ = ${params.loPhaseErrorDeg}°, Δf = ${params.loFreqOffsetHz} Hz, ρ = ${metrics.correlation.toFixed(4)})`,
+                    },
+                    xaxis: { title: { text: 'Time t (ms)' } },
+                    yaxis: { title: { text: 'Amplitude (V)' } },
+                  }}
+                  height={300}
+                />
+                <PlotlyChart
+                  data={detectorStageTraces}
+                  layout={{
+                    title: {
+                      text: `Product Detector Output Before & After LPF (fc_LPF = ${params.lpfCutoffHz} Hz, Order ${params.lpfOrder})`,
+                    },
+                    xaxis: { title: { text: 'Time t (ms)' } },
+                    yaxis: { title: { text: 'Voltage (V)' } },
+                  }}
+                  height={270}
+                />
+                <PlotlyChart
+                  data={channelCompareTraces}
+                  layout={{
+                    title: { text: 'Channel Comparison: Transmitted s(t) vs. Received r(t)' },
+                    xaxis: { title: { text: 'Time t (ms)' } },
+                    yaxis: { title: { text: 'Voltage (V)' } },
+                  }}
+                  height={240}
+                />
+              </div>
             </div>
           )}
 
@@ -1919,21 +1968,111 @@ export function DsbScLab() {
             </div>
           )}
 
-          {/* Tab 4: Fourier & Hilbert Signal Transforms */}
-          {activeTab === 'transforms' && (
-            <SignalTransformsPanel
-              primaryLabel="Message m(t)"
-              primaryTime={sim.t}
-              primarySignal={sim.message}
-              secondaryLabel="DSB-SC Modulated s(t)"
-              secondaryTime={sim.t}
-              secondarySignal={sim.transmitted}
-              defaultMaxFreqHz={Math.min(
-                metrics.sampleRateHz / 2,
-                effectiveParams.carrierFrequency + Math.max(400, metrics.messageBandwidthHz * 2)
-              )}
-              freqSpanMaxHz={metrics.sampleRateHz / 2}
-              timeUnit="ms"
+          {/* Tab 4: 08. Performance Analysis */}
+          {activeTab === 'performance' && (
+            <PerformanceAnalysisPanel
+              title="08. Performance Analysis — DSB-SC Fidelity, Error Waveform & Link Budget"
+              t={sim.t}
+              originalSignal={sim.message}
+              recoveredSignal={sim.recoveredMessage}
+              originalLabel="Original Message m(t)"
+              recoveredLabel="Coherently Recovered m̂(t)"
+              transmittedPowerW={metrics.measuredTxPowerW}
+              receivedPowerW={metrics.receivedPowerW}
+              noisePowerW={metrics.noisePowerW}
+              channelSnrDb={metrics.channelSnrDb}
+              theoreticalBandwidthHz={metrics.transmittedBandwidthHz}
+              measuredBandwidthHz={metrics.measuredBandwidthHz}
+              extraMetrics={(() => {
+                const list: PerformanceExtraMetric[] = [
+                  {
+                    label: 'Carrier Suppression',
+                    value: `${metrics.carrierSuppressionDb.toFixed(1)} dB`,
+                    sublabel: `Residual ${metrics.residualCarrierV.toExponential(1)} V`,
+                  },
+                  {
+                    label: 'Phase Scale cos(φ)',
+                    value: metrics.theoreticalPhaseScale.toFixed(3),
+                    sublabel: `LO error ${params.loPhaseErrorDeg}°`,
+                  },
+                  {
+                    label: 'Costas Settled Error',
+                    value: `${metrics.costasFinalPhaseErrDeg.toFixed(2)}°`,
+                    sublabel: `Squaring ÷2: ${metrics.squaringRecoveredFreqHz.toFixed(1)} Hz`,
+                  },
+                  {
+                    label: 'Amplitude Error',
+                    value: `${metrics.recoveryAmplitudeErrorPct.toFixed(2)}%`,
+                    sublabel: `${metrics.recoveryAmplitudeErrorV.toFixed(4)} V`,
+                  },
+                ];
+                if (inputSource === 'audio' && audioPlaybackResult) {
+                  list.push({
+                    label: 'Audio Playback SNR',
+                    value: `${audioPlaybackResult.outputSnrDb.toFixed(2)} dB`,
+                    sublabel: `ρ = ${audioPlaybackResult.correlation.toFixed(4)}`,
+                  });
+                }
+                if (inputSource === 'video' && videoFrameResult) {
+                  list.push({
+                    label: 'Video Frame PSNR',
+                    value: `${videoFrameResult.psnrDb.toFixed(2)} dB`,
+                    sublabel: `ρ = ${videoFrameResult.correlation.toFixed(4)}`,
+                  });
+                }
+                return list;
+              })()}
+              tableRows={(() => {
+                const rows: PerformanceTableRow[] = [
+                  {
+                    parameter: 'Carrier Suppression Ratio',
+                    measured: metrics.carrierSuppressionDb.toFixed(2),
+                    expected: '> 40 dB (suppressed)',
+                    unit: 'dB',
+                    notes: `Residual tone at fc = ${metrics.residualCarrierV.toExponential(2)} V`,
+                  },
+                  {
+                    parameter: 'DSB-SC Sideband Peaks (LSB / USB)',
+                    measured: `${metrics.measuredLsbPeakV.toFixed(4)} / ${metrics.measuredUsbPeakV.toFixed(4)}`,
+                    expected: 'Balanced symmetric sidebands',
+                    unit: 'V',
+                    notes: `Bands [${metrics.lsbRangeHz[0].toFixed(0)}–${metrics.lsbRangeHz[1].toFixed(0)}] & [${metrics.usbRangeHz[0].toFixed(0)}–${metrics.usbRangeHz[1].toFixed(0)}] Hz`,
+                  },
+                  {
+                    parameter: 'Coherent Phase Scale cos(φ)',
+                    measured: metrics.theoreticalPhaseScale.toFixed(4),
+                    expected: '1.0000 (φ = 0°)',
+                    unit: '—',
+                    notes: `Receiver LO error φ = ${params.loPhaseErrorDeg}°, Δf = ${params.loFreqOffsetHz} Hz`,
+                  },
+                  {
+                    parameter: 'Costas Loop Final Phase Error',
+                    measured: metrics.costasFinalPhaseErrDeg.toFixed(2),
+                    expected: '→ 0°',
+                    unit: 'deg',
+                    notes: `Init ${params.costasInitPhaseDeg}°, loop gain ${params.costasLoopGain.toFixed(1)}×`,
+                  },
+                ];
+                if (inputSource === 'audio' && audioPlaybackResult) {
+                  rows.push({
+                    parameter: 'Full Audio Clip Output SNR',
+                    measured: audioPlaybackResult.outputSnrDb.toFixed(2),
+                    expected: 'High fidelity audio',
+                    unit: 'dB',
+                    notes: `RMSE = ${audioPlaybackResult.rmse.toFixed(4)} V, ρ = ${audioPlaybackResult.correlation.toFixed(4)}`,
+                  });
+                }
+                if (inputSource === 'video' && videoFrameResult) {
+                  rows.push({
+                    parameter: 'Reconstructed Video Frame PSNR',
+                    measured: videoFrameResult.psnrDb.toFixed(2),
+                    expected: '> 25 dB',
+                    unit: 'dB',
+                    notes: `Pixel MSE = ${videoFrameResult.mse.toExponential(3)}, ρ = ${videoFrameResult.correlation.toFixed(4)}`,
+                  });
+                }
+                return rows;
+              })()}
             />
           )}
 

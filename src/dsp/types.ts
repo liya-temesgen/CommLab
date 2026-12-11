@@ -72,10 +72,17 @@ export interface AMParams {
   loFreqOffsetHz: number; // Coherent detector LO frequency offset (Hz)
   windowType: WindowType;
   // Optional channel, filter & external audio/video message parameters
+  channelMode?: 'ideal' | 'impaired'; // Ideal bypass vs. impaired physical channel
   channelGain?: number; // g (default 1.0)
   noiseEnabled?: boolean; // Enable AWGN channel (default false)
   channelSnrDb?: number; // Target SNR in dB when noiseEnabled (default 25)
   noiseSeed?: number; // Deterministic PRNG seed for reproducible tests
+  channelBandwidthEnabled?: boolean; // Enable channel passband bandwidth limit
+  channelBandwidthHz?: number; // Total passband width around fc (Hz)
+  channelPhaseDisturbanceDeg?: number; // Channel phase shift/distortion (deg)
+  channelFreqSelectiveEnabled?: boolean; // Enable passband tilt / notch
+  channelFreqSelectiveTiltDb?: number; // Spectral tilt across passband (dB)
+  channelFreqSelectiveNotchDepthDb?: number; // Multipath notch depth (dB)
   agcEnabled?: boolean; // Compensate channel gain g at receiver (default true when channelGain != 1)
   lpfCutoffHz?: number; // Coherent detector LPF cutoff (Hz)
   messageBandwidthHz?: number; // Conditioning LPF bandwidth W for external audio/video input (Hz)
@@ -103,6 +110,9 @@ export interface AMMetrics {
   recommendedTauMs: number;
   nyquistCarrierValid: boolean;
   channelMeasuredSnrDb: number;
+  channelNoisePowerW: number;
+  channelReceivedPowerW: number;
+  channelEffectiveBandwidthHz: number;
   lpfCutoffUsedHz: number;
 }
 
@@ -115,6 +125,8 @@ export interface AMSimulationResult {
   modulated: Float64Array;
   received: Float64Array;
   noise: Float64Array;
+  channelFreqsHz: Float64Array;
+  channelResponseMag: Float64Array;
   idealEnvelopeUpper: Float64Array;
   idealEnvelopeLower: Float64Array;
   diodeEnvelopeRaw: Float64Array; // Rectified + RC output before DC removal
@@ -122,6 +134,7 @@ export interface AMSimulationResult {
   demodCoherent: Float64Array; // Synchronous product + LPF output
   spectrumMessage: SpectrumResult;
   spectrumModulated: SpectrumResult;
+  spectrumReceived: SpectrumResult;
   spectrumEnvelope: SpectrumResult;
   spectrumCoherent: SpectrumResult;
   metrics: AMMetrics;

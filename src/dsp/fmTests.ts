@@ -3,9 +3,14 @@ import {
   evaluateArmstrongDesign,
   KNOWN_J0_NULL_BETAS,
 } from './angleMod';
+import {
+  DEFAULT_CT_MESSAGE_CONFIG,
+  generateCtMessageSamples,
+} from './ctMessageAdapter';
 import type { LabTestReportRow } from './dsbScTests';
 import { simulateFm, simulateFmAudioPlayback, type FmParams } from './fm';
 import { extractAudioInterval, generateSyntheticStereoTestAudio } from './mediaInputs';
+import { computePerformanceComparison } from './performance';
 
 const BASE_FM_PARAMS: FmParams = {
   messageWaveform: 'cosine',
@@ -220,6 +225,20 @@ const FM_TEST_DEFINITIONS: Array<{
     category: 'Media Input · Audio',
     inputParams: '1.0 s audio clip → FM Tx → AWGN (30 dB) → PLL FM Rx',
     acceptanceCriteria: 'Audio correlation ρ > 0.95, output SNR > 14 dB',
+  },
+  {
+    id: 'FM-26',
+    name: 'Extended Continuous-Time Signals via FM (Triangle & Rect Pulse)',
+    category: 'Media Input · CT Signals',
+    inputParams: 'Triangle (25 Hz) & Rect Pulse (0.04 s) via FM kf=60 Hz/V',
+    acceptanceCriteria: 'Constant envelope (<2% var) & PLL recovery ρ > 0.95 for CT waveforms',
+  },
+  {
+    id: 'FM-27',
+    name: 'FM Channel Modes (Ideal vs Impaired BW/Notch) & Error Waveform',
+    category: 'Channel & Performance',
+    inputParams: 'Ideal bypass vs 220 Hz BW + 16 dB multipath notch → computePerformanceComparison',
+    acceptanceCriteria: 'Ideal noise=0 & ρ>0.994; BW/notch degrades Rx power & produces valid errorSignal',
   },
 ];
 
@@ -796,6 +815,97 @@ export function runFmTestSuite(): LabTestReportRow[] {
       theoretical: 'Audio correlation ρ > 0.95, output SNR > 14 dB',
       measured: `ρ = ${playRes.correlation.toFixed(4)}, SNR_out = ${playRes.outputSnrDb.toFixed(1)} dB`,
       errorDesc: `RMSE = ${playRes.rmse.toFixed(4)}`,
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // FM-26: Extended Continuous-Time Signals via FM (Triangle & Rect Pulse)
+  {
+    const tri = generateCtMessageSamples(
+      { ...DEFAULT_CT_MESSAGE_CONFIG, signalType: 'triangle', frequencyHz: 25, amplitude: 1.4 },
+      8000,
+      0.16
+    );
+    const rect = generateCtMessageSamples(
+      { ...DEFAULT_CT_MESSAGE_CONFIG, signalType: 'rect', pulseWidthSec: 0.04, amplitude: 1.4 },
+      8000,
+      0.16
+    );
+    const simTri = simulateFm({
+      ...BASE_FM_PARAMS,
+      rawMessageSamples: tri.samples,
+      rawMessageSampleRate: 8000,
+      messageBandwidthHz: tri.bandwidthHz,
+      audioNormalize: false,
+      audioGain: 1.0,
+      kf: 60,
+      lpfCutoffHz: 220,
+      pllBandwidthHz: 340,
+      pllTrackingRangeHz: 400,
+    });
+    const simRect = simulateFm({
+      ...BASE_FM_PARAMS,
+      rawMessageSamples: rect.samples,
+      rawMessageSampleRate: 8000,
+      messageBandwidthHz: rect.bandwidthHz,
+      audioNormalize: false,
+      audioGain: 1.0,
+      kf: 60,
+      lpfCutoffHz: 220,
+      pllBandwidthHz: 340,
+      pllTrackingRangeHz: 400,
+    });
+    const passed =
+      simTri.metrics.constantEnvelopeVariationPct < 2.0 &&
+      simTri.metrics.correlation > 0.95 &&
+      simRect.metrics.correlation > 0.95;
+    results.push({
+      ...FM_TEST_DEFINITIONS[25],
+      theoretical: 'Constant envelope (<2% var), ρ > 0.95 for triangle & rect pulse',
+      measured: `ρ_tri=${simTri.metrics.correlation.toFixed(4)}, ρ_rect=${simRect.metrics.correlation.toFixed(4)}, EnvVar=${simTri.metrics.constantEnvelopeVariationPct.toFixed(2)}%`,
+      errorDesc: `Δf_tri=${simTri.metrics.peakFrequencyDeviationHz.toFixed(1)} Hz`,
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // FM-27: FM Channel Modes (Ideal vs Impaired BW/Notch) & Error Waveform
+  {
+    const idealSim = simulateFm({
+      ...BASE_FM_PARAMS,
+      channelMode: 'ideal',
+      channelGain: 0.4,
+      noiseEnabled: true,
+      channelSnrDb: 4,
+    });
+    const impairedSim = simulateFm({
+      ...BASE_FM_PARAMS,
+      channelMode: 'impaired',
+      channelGain: 1.0,
+      noiseEnabled: false,
+      channelBandwidthEnabled: true,
+      channelBandwidthHz: 220,
+      channelFreqSelectiveEnabled: true,
+      channelFreqSelectiveTiltDb: -6,
+      channelFreqSelectiveNotchDepthDb: 16,
+      kf: 90,
+    });
+    const perfIdeal = computePerformanceComparison(idealSim.message, idealSim.recoveredMessage);
+    const perfImp = computePerformanceComparison(impairedSim.message, impairedSim.recoveredMessage);
+    const passed =
+      idealSim.metrics.noisePowerW === 0 &&
+      idealSim.metrics.measuredChannelSnrDb === Infinity &&
+      perfIdeal.correlation > 0.994 &&
+      impairedSim.metrics.channelEffectiveBandwidthHz === 220 &&
+      impairedSim.metrics.receivedPowerW < idealSim.metrics.transmittedPowerW &&
+      perfImp.errorSignal.length === impairedSim.message.length;
+
+    results.push({
+      ...FM_TEST_DEFINITIONS[26],
+      theoretical: 'Ideal lossless (SNR=∞, ρ>0.994); Impaired BW=220 Hz + 16 dB notch reduces Rx power',
+      measured: `Ideal ρ=${perfIdeal.correlation.toFixed(4)}, TxP=${idealSim.metrics.transmittedPowerW.toFixed(3)} W → Impaired RxP=${impairedSim.metrics.receivedPowerW.toFixed(3)} W`,
+      errorDesc: `Imp RMSE=${perfImp.rmse.toFixed(4)} V`,
       status: passed ? 'PASS' : 'FAIL',
       passed,
     });

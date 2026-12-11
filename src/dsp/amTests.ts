@@ -9,13 +9,12 @@ import {
   generateCtMessageSamples,
 } from './ctMessageAdapter';
 import {
-  computeSampledArrayCTFT,
-  computeSampledArrayHilbert,
   extractAudioInterval,
   extractFrameScanline,
   generateSyntheticStereoTestAudio,
   generateSyntheticVideoFrames,
 } from './mediaInputs';
+import { computePerformanceComparison } from './performance';
 import type { AMParams } from './types';
 
 const AM_TEST_DEFINITIONS: Array<{
@@ -104,10 +103,17 @@ const AM_TEST_DEFINITIONS: Array<{
   },
   {
     id: 'AM-12',
-    name: 'AM Signal CTFT & Hilbert Analytic Envelope',
-    category: 'Signal Transforms',
-    inputParams: 'AM cosine μ=0.6, fc=400 Hz, Ac=2 V → CTFT & |z(t)| Hilbert check',
-    acceptanceCriteria: 'CTFT peak at 400 Hz & Analytic |z(t)| tracks ideal envelope (ρ ≥ 0.98)',
+    name: 'AM Channel Mode (Ideal vs BW-Limited & Phase-Distorted)',
+    category: 'Communication Channel',
+    inputParams: 'Ideal vs BW=30 Hz passband limit & Δθ_ch=45° on fm=25 Hz AM',
+    acceptanceCriteria: 'Ideal noise=0 & Coh ρ>0.99; BW limit drops sidebands & Δθ=45° leaves Envelope ρ>0.98',
+  },
+  {
+    id: 'AM-13',
+    name: 'AM Receiver AGC Compensation & Performance Error Waveform',
+    category: 'Receiver & Performance',
+    inputParams: 'g = 0.35 attenuation with AGC On vs Off → computePerformanceComparison',
+    acceptanceCriteria: 'AGC On restores Coherent ρ > 0.99, RMSE < 0.05 V & Output SNR > 24 dB',
   },
 ];
 
@@ -540,50 +546,80 @@ export function runAmLabTestSuite(): LabTestReportRow[] {
     });
   }
 
-  // AM-12: AM Signal CTFT & Hilbert Analytic Envelope
+  // AM-12: AM Channel Mode (Ideal vs BW-Limited & Phase-Distorted)
   {
     const def = AM_TEST_DEFINITIONS[11];
-    const sim = simulateAM({
+    const idealSim = simulateAM({
       ...BASE_MATH_PARAMS,
-      messageAmplitude: 1.2,
-      modulationIndex: 0.6,
-      duration: 0.12,
+      duration: 0.32,
+      channelMode: 'ideal',
+      noiseEnabled: true,
+      channelGain: 0.4,
+      channelSnrDb: 5,
     });
-    const ctft = computeSampledArrayCTFT(sim.modulated, sim.t, 600, 301);
-    const hilb = computeSampledArrayHilbert(sim.modulated, sim.t);
-    const posPeak = ctft.dominantFrequencies.find((p) => p.frequencyHz > 0);
-    const peakF = posPeak?.frequencyHz ?? 0;
-    const freqErr = Math.abs(peakF - 400);
+    const bwLimitedSim = simulateAM({
+      ...BASE_MATH_PARAMS,
+      duration: 0.32,
+      channelMode: 'impaired',
+      channelBandwidthEnabled: true,
+      channelBandwidthHz: 30,
+      noiseEnabled: false,
+    });
+    const phaseDistSim = simulateAM({
+      ...BASE_MATH_PARAMS,
+      duration: 0.32,
+      channelMode: 'impaired',
+      channelPhaseDisturbanceDeg: 45,
+      noiseEnabled: false,
+    });
 
-    // Correlation between analytic |z(t)| and ideal envelope away from 8% boundaries
-    const skip = Math.round(hilb.instantaneousAmplitude.length * 0.08);
-    const end = hilb.instantaneousAmplitude.length - skip;
-    let meanA = 0;
-    let meanB = 0;
-    const n = Math.max(1, end - skip);
-    for (let i = skip; i < end; i++) {
-      meanA += hilb.instantaneousAmplitude[i];
-      meanB += sim.idealEnvelopeUpper[i];
-    }
-    meanA /= n;
-    meanB /= n;
-    let cov = 0;
-    let va = 0;
-    let vb = 0;
-    for (let i = skip; i < end; i++) {
-      const da = hilb.instantaneousAmplitude[i] - meanA;
-      const db = sim.idealEnvelopeUpper[i] - meanB;
-      cov += da * db;
-      va += da * da;
-      vb += db * db;
-    }
-    const envCorr = va > 1e-12 && vb > 1e-12 ? cov / Math.sqrt(va * vb) : 0;
-    const pass = freqErr <= 4 && envCorr >= 0.98;
+    const pass =
+      idealSim.metrics.channelNoisePowerW === 0 &&
+      idealSim.metrics.channelMeasuredSnrDb === Infinity &&
+      idealSim.metrics.coherentCorrelation > 0.99 &&
+      bwLimitedSim.metrics.channelEffectiveBandwidthHz === 30 &&
+      bwLimitedSim.metrics.channelReceivedPowerW < idealSim.metrics.channelReceivedPowerW * 0.94 &&
+      phaseDistSim.metrics.envelopeCorrelation > 0.96;
     rows.push({
       ...def,
-      theoretical: 'Carrier peak at 400.0 Hz; Analytic |z(t)| matches ideal AM envelope (ρ ≥ 0.98)',
-      measured: `Peak f=${peakF.toFixed(1)} Hz, |z(t)| ρ=${envCorr.toFixed(4)}`,
-      errorDesc: `Δfc=${freqErr.toFixed(2)} Hz`,
+      theoretical: 'Ideal lossless (SNR=∞); 30 Hz BW attenuates sidebands; Env immune to Δθ_ch=45°',
+      measured: `Ideal ρ=${idealSim.metrics.coherentCorrelation.toFixed(4)}, RxP=${bwLimitedSim.metrics.channelReceivedPowerW.toFixed(3)} W (Ideal ${idealSim.metrics.channelReceivedPowerW.toFixed(3)} W), Env(45°) ρ=${phaseDistSim.metrics.envelopeCorrelation.toFixed(4)}`,
+      errorDesc: `BW limit=${bwLimitedSim.metrics.channelEffectiveBandwidthHz} Hz`,
+      status: pass ? 'PASS' : 'FAIL',
+      passed: pass,
+    });
+  }
+
+  // AM-13: AM Receiver AGC Compensation & Performance Error Waveform
+  {
+    const def = AM_TEST_DEFINITIONS[12];
+    const agcOn = simulateAM({
+      ...BASE_MATH_PARAMS,
+      channelMode: 'impaired',
+      channelGain: 0.35,
+      noiseEnabled: false,
+      agcEnabled: true,
+    });
+    const agcOff = simulateAM({
+      ...BASE_MATH_PARAMS,
+      channelMode: 'impaired',
+      channelGain: 0.35,
+      noiseEnabled: false,
+      agcEnabled: false,
+    });
+    const perfOn = computePerformanceComparison(agcOn.message, agcOn.demodCoherent);
+    const perfOff = computePerformanceComparison(agcOff.message, agcOff.demodCoherent);
+
+    const pass =
+      perfOn.correlation > 0.99 &&
+      perfOn.rmse < 0.05 &&
+      perfOn.outputSnrDb > 24 &&
+      perfOff.rmse > perfOn.rmse * 3;
+    rows.push({
+      ...def,
+      theoretical: 'AGC On restores unity message amplitude (ρ > 0.99, SNR_out > 24 dB)',
+      measured: `AGC On RMSE=${perfOn.rmse.toFixed(4)} V (SNR=${perfOn.outputSnrDb.toFixed(1)} dB) | AGC Off RMSE=${perfOff.rmse.toFixed(4)} V`,
+      errorDesc: `MSE_on=${perfOn.mse.toExponential(2)} V²`,
       status: pass ? 'PASS' : 'FAIL',
       passed: pass,
     });

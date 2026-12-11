@@ -8,7 +8,7 @@ import {
   type BesselSidebandRow,
 } from './angleMod';
 import { zeroPhaseLowPass4th } from './audioTx';
-import { applyAWGNChannel } from './channel';
+import { applyAWGNChannel, applyCommunicationChannel, type ChannelMode } from './channel';
 import { computeFFT, computeIFFT, computeSpectrum } from './fft';
 import { computeHilbertTransform } from './hilbert';
 import type { ExtractedVideoFrameData } from './mediaInputs';
@@ -42,11 +42,17 @@ export interface PmParams {
   kp: number; // Phase sensitivity (rad/V)
 
   // Channel
+  channelMode?: ChannelMode;
   channelGain: number; // Linear gain (0.1 .. 1.5)
   noiseEnabled: boolean;
   channelSnrDb: number; // Target SNR (dB)
   channelPhaseDisturbanceDeg: number; // Static/perturbation phase shift (deg)
   channelFreqOffsetHz: number; // Carrier frequency offset Delta f (Hz)
+  channelBandwidthEnabled?: boolean;
+  channelBandwidthHz?: number;
+  channelFreqSelectiveEnabled?: boolean;
+  channelFreqSelectiveTiltDb?: number;
+  channelFreqSelectiveNotchDepthDb?: number;
   noiseSeed: number;
 
   // Receiver — Limiter & PLL
@@ -79,6 +85,7 @@ export interface PmMetrics {
   transmittedPowerW: number;
   receivedPowerW: number;
   noisePowerW: number;
+  channelEffectiveBandwidthHz: number;
   measuredChannelSnrDb: number;
   recoveredSnrDb: number;
   mseV2: number;
@@ -107,6 +114,8 @@ export interface PmSimulationResult {
   noise: Float64Array;
   received: Float64Array;
   limitedSignal: Float64Array;
+  channelFreqsHz: Float64Array;
+  channelResponseMag: Float64Array;
 
   // Receiver — PLL stages
   pllPhaseDetectorOut: Float64Array;
@@ -124,6 +133,7 @@ export interface PmSimulationResult {
   // Spectra & Bessel
   spectrumMessage: SpectrumResult;
   spectrumPm: SpectrumResult;
+  spectrumReceived: SpectrumResult;
   spectrumNarrowbandApprox: SpectrumResult;
   spectrumRecovered: SpectrumResult;
   besselRows: BesselSidebandRow[];
@@ -382,35 +392,34 @@ export function simulatePm(params: PmParams): PmSimulationResult {
     if (Math.abs(dmdt) > maxAbsDmdt) maxAbsDmdt = Math.abs(dmdt);
   }
 
-  // Channel: Optional carrier frequency offset + phase disturbance + gain + AWGN
-  const chOffsetHz = params.channelFreqOffsetHz;
-  const chPhaseDistRad = (params.channelPhaseDisturbanceDeg * Math.PI) / 180;
+  // Channel: ideal bypass or carrier freq offset + phase disturbance + gain + BW limit + freq-selective + AWGN
+  const chMode: ChannelMode = params.channelMode ?? 'impaired';
+  const chOffsetHz = chMode === 'ideal' ? 0 : params.channelFreqOffsetHz;
+  const chPhaseDistRad =
+    chMode === 'ideal' ? 0 : (params.channelPhaseDisturbanceDeg * Math.PI) / 180;
   const txWithChannelPhase = new Float64Array(N);
   for (let n = 0; n < N; n++) {
     const wcT = 2 * Math.PI * (fc + chOffsetHz) * t[n] + phiC + chPhaseDistRad;
     txWithChannelPhase[n] = Ac * Math.cos(wcT + phaseDeviationRad[n]);
   }
 
-  const chResult = params.noiseEnabled
-    ? applyAWGNChannel(txWithChannelPhase, params.channelGain, params.channelSnrDb, params.noiseSeed)
-    : (() => {
-        const g = Math.max(0.01, params.channelGain);
-        const rx = new Float64Array(N);
-        let sumTx = 0;
-        for (let n = 0; n < N; n++) {
-          rx[n] = g * txWithChannelPhase[n];
-          sumTx += txWithChannelPhase[n] * txWithChannelPhase[n];
-        }
-        const txP = sumTx / N;
-        return {
-          received: rx,
-          noise: new Float64Array(N),
-          transmittedPowerW: txP,
-          attenuatedSignalPowerW: g * g * txP,
-          noisePowerW: 0,
-          measuredSnrDb: Infinity,
-        };
-      })();
+  const chResult = applyCommunicationChannel(txWithChannelPhase, {
+    mode: chMode,
+    gain: params.channelGain,
+    noiseEnabled: params.noiseEnabled,
+    snrDb: params.channelSnrDb,
+    noiseSeed: params.noiseSeed,
+    fs,
+    isBaseband: false,
+    centerFreqHz: fc + chOffsetHz,
+    bandwidthLimitEnabled: params.channelBandwidthEnabled ?? false,
+    bandwidthHz: params.channelBandwidthHz,
+    phaseDistortionDeg: 0,
+    freqOffsetHz: 0,
+    freqSelectiveEnabled: params.channelFreqSelectiveEnabled ?? false,
+    freqSelectiveTiltDb: params.channelFreqSelectiveTiltDb ?? 0,
+    freqSelectiveNotchDepthDb: params.channelFreqSelectiveNotchDepthDb ?? 0,
+  });
 
   const received = chResult.received;
   const noise = chResult.noise;
@@ -588,6 +597,7 @@ export function simulatePm(params: PmParams): PmSimulationResult {
   const minFft = Math.max(4096, N);
   const spectrumMessage = computeSpectrum(message, fs, params.windowType, minFft);
   const spectrumPm = computeSpectrum(pmSignal, fs, params.windowType, minFft);
+  const spectrumReceived = computeSpectrum(received, fs, params.windowType, minFft);
   const spectrumNarrowbandApprox = computeSpectrum(
     narrowbandApprox,
     fs,
@@ -631,6 +641,8 @@ export function simulatePm(params: PmParams): PmSimulationResult {
     noise,
     received,
     limitedSignal,
+    channelFreqsHz: chResult.responseFreqsHz,
+    channelResponseMag: chResult.responseMag,
     pllPhaseDetectorOut,
     pllLoopFilterOut,
     pllTrackedCarrier,
@@ -642,6 +654,7 @@ export function simulatePm(params: PmParams): PmSimulationResult {
     recoveredMessageFreqInt,
     spectrumMessage,
     spectrumPm,
+    spectrumReceived,
     spectrumNarrowbandApprox,
     spectrumRecovered,
     besselRows: besselInfo.rows,
@@ -663,8 +676,9 @@ export function simulatePm(params: PmParams): PmSimulationResult {
       envelopeBeforeLimiterVarPct,
       envelopeAfterLimiterVarPct,
       transmittedPowerW: chResult.transmittedPowerW,
-      receivedPowerW: chResult.attenuatedSignalPowerW,
+      receivedPowerW: chResult.attenuatedSignalPowerW + chResult.noisePowerW,
       noisePowerW: chResult.noisePowerW,
+      channelEffectiveBandwidthHz: chResult.effectiveBandwidthHz,
       measuredChannelSnrDb: chResult.measuredSnrDb,
       recoveredSnrDb,
       mseV2,

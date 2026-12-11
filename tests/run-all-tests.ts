@@ -1,18 +1,18 @@
 import { runAmLabTestSuite } from '../src/dsp/amTests';
-import { runAudioTxTestSuite } from '../src/dsp/audioTxTests';
 import { runContinuousTimeTestSuite } from '../src/dsp/continuousTimeTests';
 import { runDsbScTestSuite } from '../src/dsp/dsbScTests';
+import { runFmTestSuite } from '../src/dsp/fmTests';
+import { runPmTestSuite } from '../src/dsp/pmTests';
 import { runSsbScTestSuite } from '../src/dsp/ssbScTests';
 import { runMathVerificationSuite } from '../src/dsp/verification';
-import { runVideoTxTestSuite } from '../src/dsp/videoTxTests';
 
 const suites = [
-  { name: 'Lab 1: Continuous-Time Signals, Links & Transforms', rows: runContinuousTimeTestSuite() },
+  { name: 'Lab 1: Continuous-Time Signals, Channel & Transforms', rows: runContinuousTimeTestSuite() },
   { name: 'Lab 2: AM Modulation & Demodulation', rows: runAmLabTestSuite() },
   { name: 'Lab 3: DSB-SC Modulation & Demodulation', rows: runDsbScTestSuite() },
   { name: 'Lab 4: SSB-SC Modulation & Demodulation', rows: runSsbScTestSuite() },
-  { name: 'Lab 5: Audio Input & Transmission', rows: runAudioTxTestSuite() },
-  { name: 'Lab 6: Video Frame Transmission', rows: runVideoTxTestSuite() },
+  { name: 'Lab 5: PM Modulation & Demodulation', rows: runPmTestSuite() },
+  { name: 'Lab 6: FM Modulation & Demodulation', rows: runFmTestSuite() },
   { name: 'Core Dashboard Math Suite', rows: runMathVerificationSuite() },
 ];
 

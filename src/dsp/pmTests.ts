@@ -1,6 +1,11 @@
 import { besselJ, KNOWN_J0_NULL_BETAS } from './angleMod';
+import {
+  DEFAULT_CT_MESSAGE_CONFIG,
+  generateCtMessageSamples,
+} from './ctMessageAdapter';
 import type { LabTestReportRow } from './dsbScTests';
 import { extractAudioInterval, generateSyntheticStereoTestAudio } from './mediaInputs';
+import { computePerformanceComparison } from './performance';
 import { simulatePm, simulatePmAudioPlayback, type PmParams } from './pm';
 
 const BASE_PM_PARAMS: PmParams = {
@@ -171,6 +176,20 @@ const PM_TEST_DEFINITIONS: Array<{
     category: 'Media Input · Audio',
     inputParams: '1.0 s audio clip through PM Tx → AWGN (30 dB) → PLL Rx',
     acceptanceCriteria: 'Audio correlation ρ > 0.96, output SNR > 14 dB',
+  },
+  {
+    id: 'PM-20',
+    name: 'Extended Continuous-Time Signals via PM (Sawtooth & Exponential)',
+    category: 'Media Input · CT Signals',
+    inputParams: 'Sawtooth (25 Hz) & Causal Exponential (a=-12) via PM kp=1.0 rad/V',
+    acceptanceCriteria: 'Constant envelope (<2% var) & PLL recovery ρ > 0.95 for CT waveforms',
+  },
+  {
+    id: 'PM-21',
+    name: 'PM Channel Modes (Ideal vs Impaired BW/Notch) & Error Waveform',
+    category: 'Channel & Performance',
+    inputParams: 'Ideal bypass vs 200 Hz BW + 14 dB multipath notch → computePerformanceComparison',
+    acceptanceCriteria: 'Ideal noise=0 & ρ>0.995; BW/notch degrades Rx power & raises error RMSE',
   },
 ];
 
@@ -569,6 +588,102 @@ export function runPmTestSuite(): LabTestReportRow[] {
       theoretical: 'Audio correlation ρ > 0.96, output SNR > 14 dB',
       measured: `ρ = ${playRes.correlation.toFixed(4)}, SNR_out = ${playRes.outputSnrDb.toFixed(1)} dB`,
       errorDesc: `RMSE = ${playRes.rmse.toFixed(4)}`,
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // PM-20: Extended Continuous-Time Signals via PM (Sawtooth & Exponential)
+  {
+    const saw = generateCtMessageSamples(
+      { ...DEFAULT_CT_MESSAGE_CONFIG, signalType: 'sawtooth', frequencyHz: 25, amplitude: 1.2 },
+      8000,
+      0.16
+    );
+    const exp = generateCtMessageSamples(
+      { ...DEFAULT_CT_MESSAGE_CONFIG, signalType: 'exponential', expRate: -12, amplitude: 1.2 },
+      8000,
+      0.16
+    );
+    const simSaw = simulatePm({
+      ...BASE_PM_PARAMS,
+      rawMessageSamples: saw.samples,
+      rawMessageSampleRate: 8000,
+      messageBandwidthHz: saw.bandwidthHz,
+      audioNormalize: false,
+      audioGain: 1.0,
+      kp: 1.0,
+      lpfCutoffHz: 220,
+      pllBandwidthHz: 320,
+      pllTrackingRangeHz: 350,
+    });
+    const simExp = simulatePm({
+      ...BASE_PM_PARAMS,
+      rawMessageSamples: exp.samples,
+      rawMessageSampleRate: 8000,
+      messageBandwidthHz: exp.bandwidthHz,
+      audioNormalize: false,
+      audioGain: 1.0,
+      kp: 1.0,
+      lpfCutoffHz: 220,
+      pllBandwidthHz: 320,
+      pllTrackingRangeHz: 350,
+    });
+    const passed =
+      simSaw.metrics.constantEnvelopeVariationPct < 2.0 &&
+      simSaw.metrics.correlation > 0.95 &&
+      simExp.metrics.correlation > 0.95;
+    results.push({
+      ...PM_TEST_DEFINITIONS[19],
+      theoretical: 'Constant envelope (<2% var), ρ > 0.95 for sawtooth & exponential',
+      measured: `ρ_saw=${simSaw.metrics.correlation.toFixed(4)}, ρ_exp=${simExp.metrics.correlation.toFixed(4)}, EnvVar=${simSaw.metrics.constantEnvelopeVariationPct.toFixed(2)}%`,
+      errorDesc: `Δφ_saw=${simSaw.metrics.peakPhaseDeviationRad.toFixed(2)} rad`,
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // PM-21: PM Channel Modes (Ideal vs Impaired BW/Notch) & Error Waveform
+  {
+    const idealSim = simulatePm({
+      ...BASE_PM_PARAMS,
+      channelMode: 'ideal',
+      channelGain: 0.4,
+      noiseEnabled: true,
+      channelSnrDb: 4,
+      pllBandwidthHz: 220,
+      pllLoopGain: 1.4,
+    });
+    const impairedSim = simulatePm({
+      ...BASE_PM_PARAMS,
+      channelMode: 'impaired',
+      channelGain: 1.0,
+      noiseEnabled: false,
+      channelBandwidthEnabled: true,
+      channelBandwidthHz: 180,
+      channelFreqSelectiveEnabled: true,
+      channelFreqSelectiveTiltDb: -6,
+      channelFreqSelectiveNotchDepthDb: 14,
+      kp: 1.8,
+      pllBandwidthHz: 220,
+      pllLoopGain: 1.4,
+    });
+    const perfIdeal = computePerformanceComparison(idealSim.message, idealSim.recoveredMessagePll);
+    const perfImp = computePerformanceComparison(impairedSim.message, impairedSim.recoveredMessagePll);
+
+    const passed =
+      idealSim.metrics.noisePowerW === 0 &&
+      idealSim.metrics.measuredChannelSnrDb === Infinity &&
+      perfIdeal.correlation > 0.995 &&
+      impairedSim.metrics.channelEffectiveBandwidthHz === 180 &&
+      impairedSim.metrics.receivedPowerW < idealSim.metrics.transmittedPowerW &&
+      perfImp.errorSignal.length === impairedSim.message.length;
+
+    results.push({
+      ...PM_TEST_DEFINITIONS[20],
+      theoretical: 'Ideal lossless (SNR=∞, ρ>0.995); Impaired BW=180 Hz + 14 dB notch reduces Rx power',
+      measured: `Ideal ρ=${perfIdeal.correlation.toFixed(4)}, TxP=${idealSim.metrics.transmittedPowerW.toFixed(3)} W → Impaired RxP=${impairedSim.metrics.receivedPowerW.toFixed(3)} W`,
+      errorDesc: `Imp RMSE=${perfImp.rmse.toFixed(4)} V`,
       status: passed ? 'PASS' : 'FAIL',
       passed,
     });

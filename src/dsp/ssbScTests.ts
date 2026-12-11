@@ -4,14 +4,13 @@ import {
 } from './ctMessageAdapter';
 import { computeHilbertTransform } from './hilbert';
 import {
-  computeSampledArrayCTFT,
-  computeSampledArrayHilbert,
   extractAudioInterval,
   extractFrameScanline,
   extractTemporalVideoSignal,
   generateSyntheticStereoTestAudio,
   generateSyntheticVideoFrames,
 } from './mediaInputs';
+import { computePerformanceComparison } from './performance';
 import {
   simulateSsbSc,
   simulateSsbScAudioPlayback,
@@ -230,6 +229,30 @@ export function createNotTestedSsbReport(): LabTestReportRow[] {
       inputParams: 'Sequential runs across Math → Audio → Video → Math',
       theoretical: 'No NaN/state contamination across input-source switches',
       acceptanceCriteria: 'All metrics finite, Math baseline exact before & after switching',
+    },
+    {
+      id: 'SSB-22',
+      name: 'Extended Continuous-Time Signals (Sawtooth & Rect)',
+      category: 'Media Input · CT Signals',
+      inputParams: 'Sawtooth (400 Hz, USB) & Rect Pulse (12 ms, LSB) @ fc=8000 Hz',
+      theoretical: 'Coherent ρ > 0.96 & sideband suppression > 22 dB for CT waveforms',
+      acceptanceCriteria: 'ρ > 0.96 for sawtooth/rect and sideband suppression > 22 dB',
+    },
+    {
+      id: 'SSB-23',
+      name: 'SSB-SC Channel Mode (Ideal vs BW-Limited & Frequency-Selective)',
+      category: 'Communication Channel',
+      inputParams: 'Ideal bypass vs 1200 Hz BW limit & 18 dB multipath notch on composite SSB-USB',
+      theoretical: 'Ideal noise=0, ρ>0.999; Narrow BW & notch attenuate USB received power',
+      acceptanceCriteria: 'Ideal SNR=∞ & ρ>0.999; Impaired BW/notch attenuates received power',
+    },
+    {
+      id: 'SSB-24',
+      name: 'SSB-SC Receiver AGC & Performance Error Waveform',
+      category: 'Receiver & Performance',
+      inputParams: 'g = 0.50 channel gain with AGC On vs Off → e(t) = m̂(t) − m(t)',
+      theoretical: 'AGC On recovers unity m(t) (ρ > 0.999, SNR_out > 28 dB); AGC Off leaves 0.5× gain',
+      acceptanceCriteria: 'AGC On RMSE < 0.02 V & AGC Off RMSE > 10 × AGC On RMSE',
     },
   ];
 
@@ -1057,47 +1080,90 @@ export function runSsbScTestSuite(): LabTestReportRow[] {
     });
   }
 
-  // SSB-23: SSB Analytic Envelope & CTFT Single-Sideband Peak
+  // SSB-23: SSB-SC Channel Mode (Ideal vs BW-Limited & Frequency-Selective)
   {
-    const simTone = simulateSsbSc({
+    const idealSim = simulateSsbSc({
       ...BASE_SSB_TEST_PARAMS,
-      messageWaveform: 'sinusoid',
-      messageAmplitude: 1.5,
-      messageFrequency: 500,
-      carrierAmplitude: 2.0,
-      carrierFrequency: 8000,
-      sideband: 'USB',
-      method: 'phase-shift',
+      channelMode: 'ideal',
+      channelGain: 0.35,
+      noiseEnabled: true,
+      channelSnrDb: 4,
     });
-    const ctft = computeSampledArrayCTFT(simTone.transmitted, simTone.t, 10000, 351);
-    const hilb = computeSampledArrayHilbert(simTone.transmitted, simTone.t);
-    const peakFreq = ctft.dominantFrequencies[0]?.frequencyHz ?? 0;
-    const freqErr = Math.abs(peakFreq - 8500);
-
-    // Pure single-tone SSB is a complex exponential real part with constant envelope Ac*Am/2 = 1.5 V
-    const skip = Math.round(hilb.instantaneousAmplitude.length * 0.12);
-    const end = hilb.instantaneousAmplitude.length - skip;
-    let sumEnv = 0;
-    let sumSqErr = 0;
-    const n = Math.max(1, end - skip);
-    for (let i = skip; i < end; i++) {
-      sumEnv += hilb.instantaneousAmplitude[i];
-      const d = hilb.instantaneousAmplitude[i] - 1.5;
-      sumSqErr += d * d;
-    }
-    const meanEnv = sumEnv / n;
-    const envRmse = Math.sqrt(sumSqErr / n);
-    const passed = freqErr <= 45 && envRmse < 0.08;
+    const cleanComp = simulateSsbSc({
+      ...BASE_SSB_TEST_PARAMS,
+      messageWaveform: 'composite',
+      messageFrequency: 500,
+      comp2Frequency: 1500,
+      channelMode: 'ideal',
+    });
+    const bwNotchSim = simulateSsbSc({
+      ...BASE_SSB_TEST_PARAMS,
+      messageWaveform: 'composite',
+      messageFrequency: 500,
+      comp2Frequency: 1500,
+      channelMode: 'impaired',
+      channelGain: 1.0,
+      noiseEnabled: false,
+      channelBandwidthEnabled: true,
+      channelBandwidthHz: 700,
+      channelFreqSelectiveEnabled: true,
+      channelFreqSelectiveTiltDb: 0,
+      channelFreqSelectiveNotchDepthDb: 18,
+    });
+    const passed =
+      idealSim.metrics.noisePowerW === 0 &&
+      idealSim.metrics.channelSnrDb === Infinity &&
+      idealSim.metrics.correlation > 0.999 &&
+      bwNotchSim.metrics.channelEffectiveBandwidthHz === 700 &&
+      bwNotchSim.metrics.receivedPowerW < cleanComp.metrics.receivedPowerW * 0.8;
 
     results.push({
       id: 'SSB-23',
-      name: 'SSB Analytic Signal Envelope |z(t)| & CTFT Verification',
-      category: 'Transforms · FT & Hilbert',
-      inputParams: 'Sine 500 Hz USB (fc=8000 Hz, Ac=2 V, Am=1.5 V) → CTFT & |z(t)|',
-      theoretical: 'Single spectral peak at 8500 Hz; constant analytic envelope |z(t)| = 1.50 V',
-      measured: `Peak=${peakFreq.toFixed(1)} Hz, mean |z(t)|=${meanEnv.toFixed(3)} V`,
-      errorDesc: `Δf=${freqErr.toFixed(1)} Hz, env RMSE=${envRmse.toFixed(4)} V`,
-      acceptanceCriteria: 'USB CTFT peak at fc+fm (±45 Hz) & constant envelope RMSE < 0.08 V',
+      name: 'SSB-SC Channel Mode (Ideal vs BW-Limited & Frequency-Selective)',
+      category: 'Communication Channel',
+      inputParams: 'Ideal bypass vs 700 Hz BW limit & 18 dB multipath notch on composite SSB-USB',
+      theoretical: 'Ideal noise=0, ρ>0.999; Narrow BW & notch attenuate USB received power',
+      measured: `Ideal ρ=${idealSim.metrics.correlation.toFixed(4)}, Clean Rx=${cleanComp.metrics.receivedPowerW.toFixed(3)} W → Impaired Rx=${bwNotchSim.metrics.receivedPowerW.toFixed(3)} W`,
+      errorDesc: `BW=${bwNotchSim.metrics.channelEffectiveBandwidthHz} Hz`,
+      acceptanceCriteria: 'Ideal SNR=∞ & ρ>0.999; Impaired BW/notch attenuates received power',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // SSB-24: SSB-SC Receiver AGC & Performance Error Waveform
+  {
+    const agcOn = simulateSsbSc({
+      ...BASE_SSB_TEST_PARAMS,
+      channelMode: 'impaired',
+      channelGain: 0.5,
+      noiseEnabled: false,
+      agcEnabled: true,
+    });
+    const agcOff = simulateSsbSc({
+      ...BASE_SSB_TEST_PARAMS,
+      channelMode: 'impaired',
+      channelGain: 0.5,
+      noiseEnabled: false,
+      agcEnabled: false,
+    });
+    const perfOn = computePerformanceComparison(agcOn.message, agcOn.recoveredMessage);
+    const perfOff = computePerformanceComparison(agcOff.message, agcOff.recoveredMessage);
+    const passed =
+      perfOn.correlation > 0.999 &&
+      perfOn.rmse < 0.02 &&
+      perfOn.outputSnrDb > 28 &&
+      perfOff.rmse > perfOn.rmse * 10;
+
+    results.push({
+      id: 'SSB-24',
+      name: 'SSB-SC Receiver AGC & Performance Error Waveform',
+      category: 'Receiver & Performance',
+      inputParams: 'g = 0.50 channel gain with AGC On vs Off → e(t) = m̂(t) − m(t)',
+      theoretical: 'AGC On recovers unity m(t) (ρ > 0.999, SNR_out > 28 dB); AGC Off leaves 0.5× gain',
+      measured: `AGC On RMSE=${perfOn.rmse.toFixed(4)} V (SNR=${perfOn.outputSnrDb.toFixed(1)} dB) | AGC Off RMSE=${perfOff.rmse.toFixed(4)} V`,
+      errorDesc: `MSE_on=${perfOn.mse.toExponential(2)} V²`,
+      acceptanceCriteria: 'AGC On RMSE < 0.02 V & AGC Off RMSE > 10 × AGC On RMSE',
       status: passed ? 'PASS' : 'FAIL',
       passed,
     });

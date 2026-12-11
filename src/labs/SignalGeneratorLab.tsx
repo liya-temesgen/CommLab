@@ -14,8 +14,11 @@ import {
   Sparkles,
   Waves,
   XCircle,
+  BarChart3,
 } from 'lucide-react';
 import type { Data, Layout } from 'plotly.js';
+import { ChannelAnalysisPanel } from '../components/ChannelAnalysisPanel';
+import { ChannelControlsCard } from '../components/ChannelControlsCard';
 import { ControlSlider } from '../components/ControlSlider';
 import {
   AudioPlaybackComparisonCard,
@@ -25,7 +28,9 @@ import {
   VideoTransmissionStageCard,
   type LabInputSource,
 } from '../components/MediaInputPanel';
+import { PerformanceAnalysisPanel } from '../components/PerformanceAnalysisPanel';
 import { PlotlyChart } from '../components/PlotlyChart';
+import type { ChannelMode } from '../dsp/channel';
 import {
   simulateCtTransmissionStage,
   type CtLinkModulationMode,
@@ -148,7 +153,9 @@ interface GuidedExperiment {
 export function SignalGeneratorLab() {
   const [inputSource, setInputSource] = useState<CTInputSource>('math');
   const [params, setParams] = useState<CTSignalParams>(DEFAULT_CT_PARAMS);
-  const [activeView, setActiveView] = useState<'time' | 'fourier' | 'hilbert' | 'channel'>('time');
+  const [activeView, setActiveView] = useState<
+    'time' | 'fourier' | 'hilbert' | 'channel' | 'performance'
+  >('time');
   const [comparisonMode, setComparisonMode] = useState(true);
   const [fourierSubTab, setFourierSubTab] = useState<'mag-phase' | 'real-imag'>('mag-phase');
   const [hilbertSubTab, setHilbertSubTab] = useState<'pair-analytic' | 'instantaneous'>(
@@ -160,13 +167,20 @@ export function SignalGeneratorLab() {
   const [generationNonce, setGenerationNonce] = useState(0);
   const [testReport, setTestReport] = useState<CTTestReportRow[]>(() => createNotTestedCTReport());
 
-  // Concept 3 & 4: Transmitter -> Channel -> Receiver link controls
+  // Concept 6, 7, 8: Transmitter -> Channel -> Receiver & Performance controls
   const [linkMode, setLinkMode] = useState<CtLinkModulationMode>('am');
   const [linkCarrierHz, setLinkCarrierHz] = useState(90);
   const [linkModIndex, setLinkModIndex] = useState(0.75);
+  const [linkChannelMode, setLinkChannelMode] = useState<ChannelMode>('impaired');
   const [linkGain, setLinkGain] = useState(0.8);
   const [linkNoiseEnabled, setLinkNoiseEnabled] = useState(true);
   const [linkSnrDb, setLinkSnrDb] = useState(20);
+  const [linkBwEnabled, setLinkBwEnabled] = useState(false);
+  const [linkBwHz, setLinkBwHz] = useState(40);
+  const [linkPhaseDistDeg, setLinkPhaseDistDeg] = useState(0);
+  const [linkFreqSelEnabled, setLinkFreqSelEnabled] = useState(false);
+  const [linkFreqSelTiltDb, setLinkFreqSelTiltDb] = useState(0);
+  const [linkFreqSelNotchDb, setLinkFreqSelNotchDb] = useState(0);
   const [linkAgcEnabled, setLinkAgcEnabled] = useState(true);
   const [linkLpfHz, setLinkLpfHz] = useState(24);
 
@@ -466,6 +480,9 @@ export function SignalGeneratorLab() {
   const effectiveLinkLpfHz =
     inputSource === 'audio' ? Math.max(800, linkLpfHz) : linkLpfHz;
 
+  const effectiveLinkBwHz =
+    inputSource === 'audio' ? Math.max(800, linkBwHz) : linkBwHz;
+
   const linkStageResult = useMemo(
     () =>
       simulateCtTransmissionStage(signalData.t, signalData.x, {
@@ -473,9 +490,16 @@ export function SignalGeneratorLab() {
         carrierFrequencyHz: effectiveLinkCarrierHz,
         carrierAmplitude: 2.0,
         modulationIndex: linkModIndex,
+        channelMode: linkChannelMode,
         channelGain: linkGain,
         noiseEnabled: linkNoiseEnabled,
         channelSnrDb: linkSnrDb,
+        channelBandwidthEnabled: linkBwEnabled,
+        channelBandwidthHz: effectiveLinkBwHz,
+        channelPhaseDisturbanceDeg: linkPhaseDistDeg,
+        channelFreqSelectiveEnabled: linkFreqSelEnabled,
+        channelFreqSelectiveTiltDb: linkFreqSelTiltDb,
+        channelFreqSelectiveNotchDepthDb: linkFreqSelNotchDb,
         agcEnabled: linkAgcEnabled,
         rxLpfCutoffHz: effectiveLinkLpfHz,
         noiseSeed: 77,
@@ -485,18 +509,25 @@ export function SignalGeneratorLab() {
       linkMode,
       effectiveLinkCarrierHz,
       linkModIndex,
+      linkChannelMode,
       linkGain,
       linkNoiseEnabled,
       linkSnrDb,
+      linkBwEnabled,
+      effectiveLinkBwHz,
+      linkPhaseDistDeg,
+      linkFreqSelEnabled,
+      linkFreqSelTiltDb,
+      linkFreqSelNotchDb,
       linkAgcEnabled,
       effectiveLinkLpfHz,
     ]
   );
 
-  // Also synthesize playable recovered WAV when in Audio mode on Channel tab
+  // Also synthesize playable recovered WAV when in Audio mode on Channel/Performance tab
   const [recAudioPlayUrl, setRecAudioPlayUrl] = useState<string | null>(null);
   useEffect(() => {
-    if (inputSource !== 'audio' || activeView !== 'channel') {
+    if (inputSource !== 'audio' || (activeView !== 'channel' && activeView !== 'performance')) {
       setRecAudioPlayUrl(null);
       return;
     }
@@ -1270,7 +1301,23 @@ export function SignalGeneratorLab() {
             }`}
           >
             <Radio className="h-3.5 w-3.5" />
-            TX → Channel → RX
+            Channel &amp; Receiver
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setGenerationNonce((n) => n + 1);
+              setActiveView('performance');
+            }}
+            className={`flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
+              activeView === 'performance'
+                ? 'border-slate-900 bg-slate-900 text-white'
+                : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            <BarChart3 className="h-3.5 w-3.5" />
+            Performance Analysis
           </button>
 
           <button
@@ -1678,39 +1725,31 @@ export function SignalGeneratorLab() {
               />
             )}
 
-            <ControlSlider
-              label="Channel Gain (g)"
-              value={linkGain}
-              min={0.1}
-              max={1.5}
-              step={0.05}
-              unit="×"
-              decimals={2}
-              onChange={setLinkGain}
+            <ChannelControlsCard
+              channelMode={linkChannelMode}
+              onChannelModeChange={setLinkChannelMode}
+              channelGain={linkGain}
+              onChannelGainChange={setLinkGain}
+              noiseEnabled={linkNoiseEnabled}
+              onNoiseEnabledChange={setLinkNoiseEnabled}
+              channelSnrDb={linkSnrDb}
+              onChannelSnrDbChange={setLinkSnrDb}
+              bandwidthLimitEnabled={linkBwEnabled}
+              onBandwidthLimitEnabledChange={setLinkBwEnabled}
+              channelBandwidthHz={effectiveLinkBwHz}
+              onChannelBandwidthHzChange={setLinkBwHz}
+              bwMinHz={inputSource === 'audio' ? 800 : 4}
+              bwMaxHz={inputSource === 'audio' ? 6000 : 120}
+              bwStepHz={inputSource === 'audio' ? 100 : 2}
+              phaseDistortionDeg={linkPhaseDistDeg}
+              onPhaseDistortionDegChange={setLinkPhaseDistDeg}
+              freqSelectiveEnabled={linkFreqSelEnabled}
+              onFreqSelectiveEnabledChange={setLinkFreqSelEnabled}
+              freqSelectiveTiltDb={linkFreqSelTiltDb}
+              onFreqSelectiveTiltDbChange={setLinkFreqSelTiltDb}
+              freqSelectiveNotchDepthDb={linkFreqSelNotchDb}
+              onFreqSelectiveNotchDepthDbChange={setLinkFreqSelNotchDb}
             />
-
-            <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={linkNoiseEnabled}
-                onChange={(e) => setLinkNoiseEnabled(e.target.checked)}
-                className="rounded border-slate-300 text-indigo-600"
-              />
-              <span>Enable Channel AWGN Noise</span>
-            </label>
-
-            {linkNoiseEnabled && (
-              <ControlSlider
-                label="Channel SNR"
-                value={linkSnrDb}
-                min={0}
-                max={40}
-                step={1}
-                unit="dB"
-                decimals={0}
-                onChange={setLinkSnrDb}
-              />
-            )}
 
             <ControlSlider
               label="Receiver LPF Cutoff"
@@ -2057,13 +2096,13 @@ export function SignalGeneratorLab() {
             </div>
           )}
 
-          {/* TX -> Communication Channel -> RX Stage View */}
+          {/* 06. Communication Channel & 07. Receiver Systems View */}
           {activeView === 'channel' && (
-            <div className="space-y-4">
+            <div className="space-y-5">
               {inputSource === 'audio' && (
                 <AudioPlaybackComparisonCard
                   title="CT Link Audio Playback (Original vs Recovered Receiver Output)"
-                  subtitle={`Selected interval transmitted via ${linkMode.toUpperCase()} through AWGN channel (SNR = ${linkNoiseEnabled ? `${linkSnrDb} dB` : 'Noise Off'})`}
+                  subtitle={`Selected interval transmitted via ${linkMode.toUpperCase()} through ${linkChannelMode.toUpperCase()} channel`}
                   channelLabel={audioChannel.toUpperCase()}
                   recoveredLabel={`Recovered (${linkMode.toUpperCase()})`}
                   origUrl={audioPlayUrl}
@@ -2074,109 +2113,144 @@ export function SignalGeneratorLab() {
                 />
               )}
 
-              <PlotlyChart
-                data={[
-                  {
-                    x: linkStageResult.t,
-                    y: linkStageResult.modulatedTx,
-                    type: 'scatter',
-                    mode: 'lines',
-                    name: `Transmitter Output s(t) [${linkMode.toUpperCase()}]`,
-                    line: { color: '#2563eb', width: 1.6 },
-                  },
-                  {
-                    x: linkStageResult.t,
-                    y: linkStageResult.receivedChannel,
-                    type: 'scatter',
-                    mode: 'lines',
-                    name: 'Channel Output r(t) = g·s(t) + n(t)',
-                    line: { color: '#7c3aed', width: 1.4 },
-                    opacity: 0.85,
-                  },
-                ]}
-                layout={{
-                  title: {
-                    text: `Transmitter & AWGN Channel Stage (${linkMode.toUpperCase()}, g=${linkGain.toFixed(2)}, ${linkNoiseEnabled ? `SNR=${linkSnrDb} dB` : 'Clean'})`,
-                  },
-                  xaxis: { title: { text: 'Time / Scan Axis' } },
-                  yaxis: { title: { text: 'Amplitude (V)' } },
-                }}
-                height={300}
+              <ChannelAnalysisPanel
+                title={`06. Communication Channel — ${linkMode.toUpperCase()} Link`}
+                channelMode={linkChannelMode}
+                t={linkStageResult.t}
+                transmitted={linkStageResult.modulatedTx}
+                received={linkStageResult.receivedChannel}
+                noise={linkStageResult.noise}
+                channelFreqsHz={linkStageResult.channelFreqsHz}
+                channelResponseMag={linkStageResult.channelResponseMag}
+                spectrumTx={linkStageResult.spectrumTx}
+                spectrumRx={linkStageResult.spectrumRx}
+                maxSpectrumFreqHz={
+                  linkMode === 'direct'
+                    ? effectiveLinkLpfHz * 2.5
+                    : effectiveLinkCarrierHz + effectiveLinkLpfHz * 2.5
+                }
+                txPowerW={linkStageResult.txPowerW}
+                rxPowerW={linkStageResult.rxPowerW}
+                noisePowerW={linkStageResult.noisePowerW}
+                measuredSnrDb={linkStageResult.measuredChannelSnrDb}
+                effectiveBandwidthHz={linkStageResult.channelEffectiveBandwidthHz}
+                effectiveGain={linkChannelMode === 'ideal' ? 1 : linkGain}
+                phaseDistortionDeg={linkChannelMode === 'ideal' ? 0 : linkPhaseDistDeg}
+                hasFreqSelective={linkChannelMode === 'impaired' && linkFreqSelEnabled}
               />
 
-              <PlotlyChart
-                data={[
-                  {
-                    x: linkStageResult.t,
-                    y: linkStageResult.basebandTx,
-                    type: 'scatter',
-                    mode: 'lines',
-                    name: 'Original Input Signal x(t)',
-                    line: { color: '#0f172a', width: 2, dash: 'dash' },
-                  },
-                  {
-                    x: linkStageResult.t,
-                    y: linkStageResult.recoveredRx,
-                    type: 'scatter',
-                    mode: 'lines',
-                    name: 'Receiver Demodulated Output x̂(t)',
-                    line: { color: '#059669', width: 2 },
-                  },
-                ]}
-                layout={{
-                  title: { text: 'Receiver Output vs Original Continuous-Time Input Signal' },
-                  xaxis: { title: { text: 'Time / Scan Axis' } },
-                  yaxis: { title: { text: 'Amplitude (V)' } },
-                }}
-                height={300}
-              />
-
-              <div className="grid grid-cols-2 gap-4 rounded-lg border border-slate-200 bg-white p-4 sm:grid-cols-5">
-                <div className="rounded-md bg-slate-50 p-3">
-                  <div className="text-[11px] uppercase tracking-wider text-slate-500">
-                    Correlation (ρ)
-                  </div>
-                  <div className="mt-1 font-mono text-lg font-semibold text-emerald-700 tabular-nums">
-                    {linkStageResult.correlation.toFixed(4)}
-                  </div>
+              <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-3">
+                <div className="border-b border-slate-100 pb-2">
+                  <h3 className="text-sm font-semibold text-slate-900">
+                    07. Receiver Systems — Demodulation &amp; LPF Signal Reconstruction
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Recovered baseband output after {linkAgcEnabled ? 'AGC (1/g)' : 'unscaled'} detection and 4th-order zero-phase LPF ({effectiveLinkLpfHz} Hz).
+                  </p>
                 </div>
-                <div className="rounded-md bg-slate-50 p-3">
-                  <div className="text-[11px] uppercase tracking-wider text-slate-500">
-                    Output SNR
-                  </div>
-                  <div className="mt-1 font-mono text-lg font-semibold text-slate-900 tabular-nums">
-                    {linkStageResult.outputSnrDb.toFixed(1)}{' '}
-                    <span className="text-xs font-normal text-slate-500">dB</span>
-                  </div>
-                </div>
-                <div className="rounded-md bg-slate-50 p-3">
-                  <div className="text-[11px] uppercase tracking-wider text-slate-500">
-                    MSE / RMSE
-                  </div>
-                  <div className="mt-1 font-mono text-sm font-semibold text-slate-900 tabular-nums">
-                    {linkStageResult.mse.toFixed(4)} / {linkStageResult.rmse.toFixed(3)}
-                  </div>
-                </div>
-                <div className="rounded-md bg-slate-50 p-3">
-                  <div className="text-[11px] uppercase tracking-wider text-slate-500">
-                    TX / RX Power
-                  </div>
-                  <div className="mt-1 font-mono text-sm font-semibold text-slate-900 tabular-nums">
-                    {linkStageResult.txPowerW.toFixed(2)} / {linkStageResult.rxPowerW.toFixed(2)} W
-                  </div>
-                </div>
-                <div className="rounded-md bg-slate-50 p-3">
-                  <div className="text-[11px] uppercase tracking-wider text-slate-500">
-                    Channel SNR
-                  </div>
-                  <div className="mt-1 font-mono text-lg font-semibold text-slate-900 tabular-nums">
-                    {Number.isFinite(linkStageResult.measuredChannelSnrDb)
-                      ? `${linkStageResult.measuredChannelSnrDb.toFixed(1)} dB`
-                      : '∞ (Clean)'}
-                  </div>
-                </div>
+                <PlotlyChart
+                  data={[
+                    {
+                      x: linkStageResult.t,
+                      y: linkStageResult.basebandTx,
+                      type: 'scatter',
+                      mode: 'lines',
+                      name: 'Original Input Signal x(t)',
+                      line: { color: '#0f172a', width: 2, dash: 'dash' },
+                    },
+                    {
+                      x: linkStageResult.t,
+                      y: linkStageResult.recoveredRx,
+                      type: 'scatter',
+                      mode: 'lines',
+                      name: 'Receiver Demodulated Output x̂(t)',
+                      line: { color: '#059669', width: 2 },
+                    },
+                  ]}
+                  layout={{
+                    title: { text: 'Receiver Output vs Original Continuous-Time Input Signal' },
+                    xaxis: { title: { text: 'Time / Scan Axis' } },
+                    yaxis: { title: { text: 'Amplitude (V)' } },
+                  }}
+                  height={300}
+                />
               </div>
             </div>
+          )}
+
+          {/* 08. Performance Analysis View */}
+          {activeView === 'performance' && (
+            <PerformanceAnalysisPanel
+              title="08. Performance Analysis — Continuous-Time Signal & Link Evaluation"
+              t={linkStageResult.t}
+              originalSignal={linkStageResult.basebandTx}
+              recoveredSignal={linkStageResult.recoveredRx}
+              originalLabel="Original Signal x(t)"
+              recoveredLabel={`Recovered (${linkMode.toUpperCase()})`}
+              transmittedPowerW={linkStageResult.txPowerW}
+              receivedPowerW={linkStageResult.rxPowerW}
+              noisePowerW={linkStageResult.noisePowerW}
+              channelSnrDb={linkStageResult.measuredChannelSnrDb}
+              theoreticalBandwidthHz={linkStageResult.estimatedBandwidthHz}
+              measuredBandwidthHz={linkStageResult.estimatedBandwidthHz}
+              edgeSkipFraction={linkChannelMode === 'ideal' ? 0 : 0.03}
+              extraMetrics={[
+                {
+                  label: 'FT Dominant Peak',
+                  value:
+                    fourierData.dominantFrequencies.length > 0
+                      ? `${fourierData.dominantFrequencies[0].frequencyHz.toFixed(2)} Hz`
+                      : 'DC / Broadband',
+                  sublabel:
+                    fourierData.dominantFrequencies.length > 0
+                      ? `|X(f)| = ${fourierData.dominantFrequencies[0].magnitude.toFixed(3)} V·s`
+                      : 'Continuous spectrum',
+                },
+                {
+                  label: 'Hilbert Quadrature Shift',
+                  value:
+                    hilbertData.measuredPhaseShiftDeg !== null
+                      ? `${hilbertData.measuredPhaseShiftDeg.toFixed(2)}°`
+                      : 'N/A',
+                  sublabel: 'Target: −90.0°',
+                },
+                {
+                  label: 'Signal Energy ∫x²dt',
+                  value: `${signalData.energyEstimate.toFixed(3)} V²·s`,
+                  sublabel: `Mean = ${signalData.meanValue.toFixed(3)} V`,
+                },
+                {
+                  label: 'Link Mode & Fs',
+                  value: linkMode.toUpperCase(),
+                  sublabel: `Fs = ${linkStageResult.fsUsedHz.toFixed(0)} Hz`,
+                },
+              ]}
+              tableRows={[
+                {
+                  parameter: 'Fourier Transform Spectral Peak',
+                  measured:
+                    fourierData.dominantFrequencies.length > 0
+                      ? `${fourierData.dominantFrequencies[0].frequencyHz.toFixed(2)} Hz (${fourierData.dominantFrequencies[0].magnitude.toFixed(3)} V·s)`
+                      : 'Broadband',
+                  expected:
+                    inputSource === 'math' && (params.signalType === 'sine' || params.signalType === 'cosine')
+                      ? `±${params.frequencyHz.toFixed(2)} Hz`
+                      : 'Spectral energy locus',
+                  unit: 'Hz / V·s',
+                  notes: 'Continuous-time Fourier transform peak accuracy',
+                },
+                {
+                  parameter: 'Hilbert Quadrature Phase Shift',
+                  measured:
+                    hilbertData.measuredPhaseShiftDeg !== null
+                      ? hilbertData.measuredPhaseShiftDeg.toFixed(2)
+                      : 'Non-periodic',
+                  expected: '-90.00',
+                  unit: 'deg',
+                  notes: 'Analytic signal quadrature orthogonality',
+                },
+              ]}
+            />
           )}
         </div>
       </div>

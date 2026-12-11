@@ -1,5 +1,5 @@
 import { resampleSignal, zeroPhaseLowPass4th } from './audioTx';
-import { applyAWGNChannel } from './channel';
+import { applyAWGNChannel, applyCommunicationChannel, type ChannelMode } from './channel';
 import { computeSpectrum, findDominantPeak } from './fft';
 import { computeHilbertTransform } from './hilbert';
 import type { ExtractedVideoFrameData } from './mediaInputs';
@@ -30,10 +30,16 @@ export interface DsbScParams {
   carrierPhaseDeg: number; // phi_c (deg)
 
   // Channel
+  channelMode?: ChannelMode; // Ideal vs. impaired physical channel
   channelGain: number; // g (linear)
   noiseEnabled: boolean;
   channelSnrDb: number; // Target SNR (dB)
   channelPhaseDisturbanceDeg: number; // Channel carrier phase perturbation (deg)
+  channelBandwidthEnabled?: boolean;
+  channelBandwidthHz?: number;
+  channelFreqSelectiveEnabled?: boolean;
+  channelFreqSelectiveTiltDb?: number;
+  channelFreqSelectiveNotchDepthDb?: number;
   noiseSeed: number;
 
   // Receiver — Local Oscillator & LPF
@@ -43,6 +49,7 @@ export interface DsbScParams {
   lpfCutoffHz: number; // LPF cutoff frequency (Hz)
   lpfOrder: number; // Filter order (2, 4, 6, 8)
   lpfType: DsbFilterType;
+  agcEnabled?: boolean;
 
   // Carrier Recovery Demo Settings
   costasInitPhaseDeg: number;
@@ -70,6 +77,8 @@ export interface DsbScMetrics {
   theoreticalTxPowerW: number; // (Ac^2 / 2) * Pm
   measuredTxPowerW: number;
   receivedPowerW: number;
+  noisePowerW: number;
+  channelEffectiveBandwidthHz: number;
   channelSnrDb: number;
   recoveredSnrDb: number;
   mseV2: number;
@@ -90,6 +99,8 @@ export interface DsbScResult {
   transmitted: Float64Array; // s(t) = Ac * m(t) * cos(2pi fc t + phi_c)
   received: Float64Array; // r(t)
   noise: Float64Array;
+  channelFreqsHz: Float64Array;
+  channelResponseMag: Float64Array;
   localOscillator: Float64Array; // c_LO(t)
   productOutput: Float64Array; // 2 * r(t) * c_LO(t)
   lpfOutput: Float64Array; // Unnormalized LPF output: ~ Ac*A'c*g*m(t)*cos(2pi df t + phi)
@@ -417,30 +428,26 @@ export function simulateDsbSc(params: DsbScParams): DsbScResult {
     sumTxSq += s * s;
   }
 
-  // Apply optional RF phase disturbance to transmitted signal via analytic rotation
-  let txPhaseDisturbed: Float64Array = transmitted;
-  if (Math.abs(params.channelPhaseDisturbanceDeg) > 1e-6) {
-    const thetaRad = (params.channelPhaseDisturbanceDeg * Math.PI) / 180;
-    const hilbTx = computeHilbertTransform(transmitted);
-    const rotated = new Float64Array(N);
-    const cosT = Math.cos(thetaRad);
-    const sinT = Math.sin(thetaRad);
-    for (let n = 0; n < N; n++) {
-      rotated[n] = transmitted[n] * cosT - hilbTx[n] * sinT;
-    }
-    txPhaseDisturbed = rotated;
-  }
-
-  // Channel gain & AWGN
-  const effectiveSnrDb = params.noiseEnabled ? params.channelSnrDb : 120;
-  const channelOut = applyAWGNChannel(
-    txPhaseDisturbed,
-    params.channelGain,
-    effectiveSnrDb,
-    params.noiseSeed
-  );
+  // Full Communication Channel: ideal bypass or gain + BW limit + phase distortion + freq selectivity + AWGN
+  const channelOut = applyCommunicationChannel(transmitted, {
+    mode: params.channelMode ?? 'impaired',
+    gain: params.channelGain,
+    noiseEnabled: params.noiseEnabled,
+    snrDb: params.channelSnrDb,
+    noiseSeed: params.noiseSeed,
+    fs,
+    isBaseband: false,
+    centerFreqHz: fc,
+    bandwidthLimitEnabled: params.channelBandwidthEnabled ?? false,
+    bandwidthHz: params.channelBandwidthHz,
+    phaseDistortionDeg: params.channelPhaseDisturbanceDeg,
+    freqSelectiveEnabled: params.channelFreqSelectiveEnabled ?? false,
+    freqSelectiveTiltDb: params.channelFreqSelectiveTiltDb ?? 0,
+    freqSelectiveNotchDepthDb: params.channelFreqSelectiveNotchDepthDb ?? 0,
+  });
   const received = channelOut.received;
-  const noise = params.noiseEnabled ? channelOut.noise : new Float64Array(N);
+  const noise = channelOut.noise;
+  const effGain = channelOut.effectiveGain;
 
   // Local Oscillator: c_LO(t) = A'c cos(2pi(fc + df)t + phi)
   const loAmp = Math.max(0.1, params.loAmplitude);
@@ -467,7 +474,8 @@ export function simulateDsbSc(params: DsbScParams): DsbScResult {
   );
 
   // Gain-normalized recovered message m_hat(t) for direct comparison with m(t)
-  const gainNorm = Math.max(1e-6, params.channelGain * Ac * loAmp);
+  const agcGain = params.agcEnabled === false ? 1 : effGain;
+  const gainNorm = Math.max(1e-6, agcGain * Ac * loAmp);
   const recoveredMessage = new Float64Array(N);
   for (let n = 0; n < N; n++) {
     recoveredMessage[n] = lpfOutput[n] / gainNorm;
@@ -701,6 +709,8 @@ export function simulateDsbSc(params: DsbScParams): DsbScResult {
     transmitted,
     received,
     noise,
+    channelFreqsHz: channelOut.responseFreqsHz,
+    channelResponseMag: channelOut.responseMag,
     localOscillator,
     productOutput,
     lpfOutput,
@@ -736,8 +746,10 @@ export function simulateDsbSc(params: DsbScParams): DsbScResult {
       measuredMessagePowerW,
       theoreticalTxPowerW,
       measuredTxPowerW,
-      receivedPowerW: channelOut.attenuatedSignalPowerW + (params.noiseEnabled ? channelOut.noisePowerW : 0),
-      channelSnrDb: params.noiseEnabled ? channelOut.measuredSnrDb : Infinity,
+      receivedPowerW: channelOut.attenuatedSignalPowerW + channelOut.noisePowerW,
+      noisePowerW: channelOut.noisePowerW,
+      channelEffectiveBandwidthHz: channelOut.effectiveBandwidthHz,
+      channelSnrDb: channelOut.measuredSnrDb,
       recoveredSnrDb,
       mseV2,
       rmseV,

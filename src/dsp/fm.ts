@@ -8,7 +8,7 @@ import {
   type BesselSidebandRow,
 } from './angleMod';
 import { zeroPhaseLowPass4th } from './audioTx';
-import { applyAWGNChannel } from './channel';
+import { applyAWGNChannel, applyCommunicationChannel, type ChannelMode } from './channel';
 import { computeFFT, computeIFFT, computeSpectrum } from './fft';
 import { computeHilbertTransform } from './hilbert';
 import type { ExtractedVideoFrameData } from './mediaInputs';
@@ -46,11 +46,17 @@ export interface FmParams {
   armstrongMultiplier: number; // Educational baseband scaling multiplier for indirect demo
 
   // Channel
+  channelMode?: ChannelMode;
   channelGain: number;
   noiseEnabled: boolean;
   channelSnrDb: number; // Carrier-to-noise SNR (dB)
   channelFreqOffsetHz: number;
   channelPhaseDisturbanceDeg: number;
+  channelBandwidthEnabled?: boolean;
+  channelBandwidthHz?: number;
+  channelFreqSelectiveEnabled?: boolean;
+  channelFreqSelectiveTiltDb?: number;
+  channelFreqSelectiveNotchDepthDb?: number;
   noiseSeed: number;
 
   // Receiver — Limiter, Demodulator & PLL
@@ -96,6 +102,7 @@ export interface FmMetrics {
   transmittedPowerW: number;
   receivedPowerW: number;
   noisePowerW: number;
+  channelEffectiveBandwidthHz: number;
   measuredChannelSnrDb: number;
   recoveredSnrDb: number;
   mseV2: number;
@@ -125,6 +132,8 @@ export interface FmSimulationResult {
   noise: Float64Array;
   received: Float64Array;
   limitedSignal: Float64Array;
+  channelFreqsHz: Float64Array;
+  channelResponseMag: Float64Array;
 
   // Slope Detector internals
   slopeFilterFreqs: Float64Array;
@@ -160,6 +169,7 @@ export interface FmSimulationResult {
   // Spectra & Bessel
   spectrumMessage: SpectrumResult;
   spectrumFm: SpectrumResult;
+  spectrumReceived: SpectrumResult;
   spectrumNarrowbandApprox: SpectrumResult;
   spectrumRecovered: SpectrumResult;
   besselRows: BesselSidebandRow[];
@@ -592,9 +602,11 @@ export function simulateFm(params: FmParams): FmSimulationResult {
     if (Math.abs(m) > maxAbsM) maxAbsM = Math.abs(m);
   }
 
-  // Channel: Optional frequency offset + phase disturbance + gain + AWGN
-  const chOffsetHz = params.channelFreqOffsetHz;
-  const chPhaseRad = (params.channelPhaseDisturbanceDeg * Math.PI) / 180;
+  // Channel: ideal bypass or carrier freq offset + phase disturbance + gain + BW limit + freq-selective + AWGN
+  const chMode: ChannelMode = params.channelMode ?? 'impaired';
+  const chOffsetHz = chMode === 'ideal' ? 0 : params.channelFreqOffsetHz;
+  const chPhaseRad =
+    chMode === 'ideal' ? 0 : (params.channelPhaseDisturbanceDeg * Math.PI) / 180;
   const txWithChannel = new Float64Array(N);
   for (let n = 0; n < N; n++) {
     txWithChannel[n] =
@@ -602,26 +614,23 @@ export function simulateFm(params: FmParams): FmSimulationResult {
       Math.cos(instPhaseRad[n] + 2 * Math.PI * chOffsetHz * t[n] + chPhaseRad);
   }
 
-  const chResult = params.noiseEnabled
-    ? applyAWGNChannel(txWithChannel, params.channelGain, params.channelSnrDb, params.noiseSeed)
-    : (() => {
-        const g = Math.max(0.01, params.channelGain);
-        const rx = new Float64Array(N);
-        let sumTx = 0;
-        for (let n = 0; n < N; n++) {
-          rx[n] = g * txWithChannel[n];
-          sumTx += txWithChannel[n] * txWithChannel[n];
-        }
-        const txP = sumTx / N;
-        return {
-          received: rx,
-          noise: new Float64Array(N),
-          transmittedPowerW: txP,
-          attenuatedSignalPowerW: g * g * txP,
-          noisePowerW: 0,
-          measuredSnrDb: Infinity,
-        };
-      })();
+  const chResult = applyCommunicationChannel(txWithChannel, {
+    mode: chMode,
+    gain: params.channelGain,
+    noiseEnabled: params.noiseEnabled,
+    snrDb: params.channelSnrDb,
+    noiseSeed: params.noiseSeed,
+    fs,
+    isBaseband: false,
+    centerFreqHz: fc + chOffsetHz,
+    bandwidthLimitEnabled: params.channelBandwidthEnabled ?? false,
+    bandwidthHz: params.channelBandwidthHz,
+    phaseDistortionDeg: 0,
+    freqOffsetHz: 0,
+    freqSelectiveEnabled: params.channelFreqSelectiveEnabled ?? false,
+    freqSelectiveTiltDb: params.channelFreqSelectiveTiltDb ?? 0,
+    freqSelectiveNotchDepthDb: params.channelFreqSelectiveNotchDepthDb ?? 0,
+  });
 
   const received = chResult.received;
   const noise = chResult.noise;
@@ -819,6 +828,7 @@ export function simulateFm(params: FmParams): FmSimulationResult {
   const minFft = Math.max(4096, N);
   const spectrumMessage = computeSpectrum(message, fs, params.windowType, minFft);
   const spectrumFm = computeSpectrum(fmSignal, fs, params.windowType, minFft);
+  const spectrumReceived = computeSpectrum(received, fs, params.windowType, minFft);
   const spectrumNarrowbandApprox = computeSpectrum(
     narrowbandApprox,
     fs,
@@ -855,6 +865,8 @@ export function simulateFm(params: FmParams): FmSimulationResult {
     noise,
     received,
     limitedSignal,
+    channelFreqsHz: chResult.responseFreqsHz,
+    channelResponseMag: chResult.responseMag,
     slopeFilterFreqs,
     slopeFilterMag,
     slopeFmToAm,
@@ -876,6 +888,7 @@ export function simulateFm(params: FmParams): FmSimulationResult {
     detectorComparison,
     spectrumMessage,
     spectrumFm,
+    spectrumReceived,
     spectrumNarrowbandApprox,
     spectrumRecovered,
     besselRows: besselInfo.rows,
@@ -899,8 +912,9 @@ export function simulateFm(params: FmParams): FmSimulationResult {
       envelopeBeforeLimiterVarPct: measureEnvelopeVariationPct(received),
       envelopeAfterLimiterVarPct: measureEnvelopeVariationPct(limitedSignal),
       transmittedPowerW: chResult.transmittedPowerW,
-      receivedPowerW: chResult.attenuatedSignalPowerW,
+      receivedPowerW: chResult.attenuatedSignalPowerW + chResult.noisePowerW,
       noisePowerW: chResult.noisePowerW,
+      channelEffectiveBandwidthHz: chResult.effectiveBandwidthHz,
       measuredChannelSnrDb: chResult.measuredSnrDb,
       recoveredSnrDb: activeMetrics.outputSnrDb,
       mseV2: activeMetrics.mseV2,
