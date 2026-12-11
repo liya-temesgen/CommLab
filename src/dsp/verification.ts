@@ -248,8 +248,8 @@ export function runMathVerificationSuite(): VerificationResult[] {
 
     results.push({
       id: 'audio-tx-chain',
-      name: 'Audio Transmission (44.1 kHz → RF → AM / SSB / FM Recovery)',
-      category: 'Audio Transmission',
+      name: 'Audio Input Modulation Chain (44.1 kHz → RF → AM / SSB / FM Recovery)',
+      category: 'Media Input · Audio',
       theoretical: 'Correlation ρ > 0.98 across AM, SSB-USB & FM at 30 dB SNR',
       measured: `AM ρ=${resAM.metrics.correlation.toFixed(4)}, SSB ρ=${resSSB.metrics.correlation.toFixed(4)}, FM ρ=${resFM.metrics.correlation.toFixed(4)}`,
       errorDesc: `f_RF=${resFM.metrics.rfSampleRate / 1000} kHz (${resFM.metrics.oversampleFactor}× oversampled)`,
@@ -306,8 +306,8 @@ export function runMathVerificationSuite(): VerificationResult[] {
 
     results.push({
       id: 'video-scanline-tx',
-      name: 'Video Frame Scanline Transmission & PSNR vs. SNR',
-      category: 'Video Transmission',
+      name: 'Video Frame Scanline Input & PSNR vs. SNR',
+      category: 'Media Input · Video',
       theoretical: 'High SNR (35 dB) PSNR > 28 dB; Low SNR (4 dB) PSNR drops',
       measured: `35 dB → PSNR=${highSnr.avgPsnrDb.toFixed(2)} dB (ρ=${highSnr.avgCorrelation.toFixed(3)}), 4 dB → PSNR=${lowSnr.avgPsnrDb.toFixed(2)} dB`,
       errorDesc: `ΔPSNR = ${(highSnr.avgPsnrDb - lowSnr.avgPsnrDb).toFixed(2)} dB`,

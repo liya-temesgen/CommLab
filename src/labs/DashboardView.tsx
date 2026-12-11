@@ -3,11 +3,9 @@ import {
   Activity,
   ArrowRight,
   CheckCircle2,
-  Film,
   Play,
   Radio,
   Sliders,
-  Volume2,
   Waves,
   XCircle,
 } from 'lucide-react';
@@ -20,8 +18,8 @@ export type ActiveRoute =
   | 'am'
   | 'dsb'
   | 'ssb'
-  | 'audio'
-  | 'video'
+  | 'pm'
+  | 'fm'
   | 'theory';
 
 interface DashboardViewProps {
@@ -31,12 +29,12 @@ interface DashboardViewProps {
 const ROADMAP_STAGES = [
   {
     stage: 'Lab 1',
-    title: 'Continuous-Time Signals, Links & Transforms',
+    title: 'Continuous-Time Signal Generation & Transformation',
     status: 'Active & Verified',
     implemented: true,
     route: 'signals' as ActiveRoute,
     summary:
-      'All 11 CT waveforms (sine, cosine, exponential, step, impulse, rect, ramp, square, triangle, sawtooth, composite), audio/video inputs, TX → AWGN Channel → RX links, CTFT X(f), Hilbert H{x(t)}, and 18 verification tests.',
+      'Sinusoidal, exponential, step, impulse, ramp, square, triangle, sawtooth, composite, audio, and video inputs; Continuous-Time Fourier Transform X(f) and Hilbert Transform H{x(t)}.',
   },
   {
     stage: 'Lab 2',
@@ -45,7 +43,7 @@ const ROADMAP_STAGES = [
     implemented: true,
     route: 'am' as ActiveRoute,
     summary:
-      'Conventional DSB-FC AM across classic & 11 CT waveforms plus audio/video uploads, diode-RC envelope vs. coherent detectors, AWGN channel, CTFT/Hilbert transforms, sideband power & 12 automated tests.',
+      'Conventional DSB-FC AM with math, audio, and video inputs, envelope tracking, diode-RC envelope detector, coherent product detector, sideband power & BAM = 2W.',
   },
   {
     stage: 'Lab 3',
@@ -54,7 +52,7 @@ const ROADMAP_STAGES = [
     implemented: true,
     route: 'dsb' as ActiveRoute,
     summary:
-      'Suppressed-carrier product modulation (B = 2W) across classic & 11 CT waveforms plus audio/video uploads, AWGN channel, LO/Costas/squaring recovery, CTFT/Hilbert transforms, and 22 automated tests.',
+      'Product modulation with math, audio, and video inputs, suppressed carrier spectrum (B = 2W), coherent detection, phase/frequency errors, squaring-loop & Costas-loop recovery.',
   },
   {
     stage: 'Lab 4',
@@ -63,25 +61,25 @@ const ROADMAP_STAGES = [
     implemented: true,
     route: 'ssb' as ActiveRoute,
     summary:
-      'USB/LSB generation via bandpass & Hilbert phase-shift across classic & 11 CT waveforms plus audio/video uploads, 50% bandwidth savings (B = W), AWGN channel, transforms, and 23 automated tests.',
+      'USB/LSB generation via bandpass filtering and Hilbert phase-shift methods with math, audio, and video inputs, 50% bandwidth savings (B = W), and coherent recovery.',
   },
   {
     stage: 'Lab 5',
-    title: 'Audio Input, Modulation & AWGN Channel',
+    title: 'PM Modulation & Demodulation',
     status: 'Active & Verified',
     implemented: true,
-    route: 'audio' as ActiveRoute,
+    route: 'pm' as ActiveRoute,
     summary:
-      'Uploaded stereo audio (Mono/Left/Right), all 11 CT audio waveforms, or video scanline/ROI waveforms modulated over AM / DSB-SC / SSB / FM with AWGN channel, CTFT/Hilbert transforms, playback, and 10 tests.',
+      'Direct phase modulation (Δφ = kpAm) with math, audio, and video inputs, instantaneous frequency, Bessel sidebands & J0 nulls, Carson bandwidth, amplitude limiter, and PLL recovery.',
   },
   {
     stage: 'Lab 6',
-    title: 'Video Frame Extraction & Reconstruction',
+    title: 'FM Modulation & Demodulation',
     status: 'Active & Verified',
     implemented: true,
-    route: 'video' as ActiveRoute,
+    route: 'fm' as ActiveRoute,
     summary:
-      'MP4/WebM frame extraction, 11 CT pattern frames, or audio raster frames modulated via AM / DSB-SC / SSB / FM scanline carriers, AWGN channel, PSNR/MSE error maps, transforms, A/V playback, and 10 tests.',
+      'Direct VCO & Armstrong indirect FM with math, audio, and video inputs, Bessel tables, deviation ratio D, Slope / Balanced / Quadrature / PLL detectors, and threshold cliff analysis.',
   },
 ];
 
@@ -105,12 +103,12 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
               Analog Communication Systems Simulator · Browser DSP Engine
             </div>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl text-balance">
-              CommLab Studio: Interactive Waveform, Spectrum &amp; Media Transmission Lab
+              CommLab Studio: Interactive Waveform, Spectrum &amp; Modulation Laboratories
             </h1>
             <p className="max-w-2xl text-sm leading-relaxed text-slate-600">
-              Every laboratory unifies all 11 continuous-time waveforms, real uploaded audio and
-              video inputs, full Transmitter → AWGN Channel → Receiver chains, Continuous-Time
-              Fourier &amp; Hilbert transforms, and quantitative performance &amp; verification suites.
+              Generate continuous-time signals and analyze their Fourier and Hilbert transforms,
+              then simulate AM, DSB-SC, SSB-SC, PM, and FM modulation and demodulation directly in
+              the browser using built-in waveforms, uploaded audio clips, or uploaded video frames.
             </p>
           </div>
 
@@ -150,19 +148,19 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
             </button>
             <button
               type="button"
-              onClick={() => onNavigate('audio')}
+              onClick={() => onNavigate('pm')}
               className="flex items-center gap-2 rounded-md border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
             >
-              <Volume2 className="h-4 w-4 text-emerald-600" />
-              Audio Transmission
+              <Radio className="h-4 w-4 text-violet-600" />
+              PM Lab
             </button>
             <button
               type="button"
-              onClick={() => onNavigate('video')}
+              onClick={() => onNavigate('fm')}
               className="flex items-center gap-2 rounded-md border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
             >
-              <Film className="h-4 w-4 text-cyan-600" />
-              Video Transmission
+              <Radio className="h-4 w-4 text-emerald-600" />
+              FM Lab
             </button>
           </div>
         </div>
@@ -174,18 +172,18 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
               Active Laboratories
             </div>
             <div className="font-mono text-2xl font-bold text-slate-900 tabular-nums">
-              6 Complete Modules
+              6 Active Modules
             </div>
             <p className="text-xs text-slate-600">
-              All 6 labs integrate 11 CT waveforms, Audio &amp; Video uploads, TX/Channel/RX links,
-              Fourier &amp; Hilbert transforms, and live verification suites.
+              Signals &amp; Transforms, Conventional AM, DSB-SC, SSB-SC, PM, and FM — each with
+              Built-in Signal Generator, Audio Input, and Video Input.
             </p>
           </div>
 
           <div className="mt-5 grid grid-cols-2 gap-3 border-t border-slate-100 pt-4">
             <div>
               <div className="text-[11px] uppercase tracking-wider text-slate-500">
-                Core Math Suite
+                Verification Suite
               </div>
               <div className="mt-1 font-mono text-lg font-semibold text-emerald-700 tabular-nums">
                 {passedCount}/{verificationResults.length} Passed
@@ -193,25 +191,25 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
             </div>
             <div>
               <div className="text-[11px] uppercase tracking-wider text-slate-500">
-                Audio / Video APIs
+                Input Sources
               </div>
               <div className="mt-1 font-mono text-lg font-semibold text-slate-900 tabular-nums">
-                Web Audio / Canvas
+                Math / Audio / Video
               </div>
             </div>
           </div>
         </div>
       </section>
 
-      {/* Active Laboratories & Development Roadmap */}
+      {/* Active Laboratories */}
       <section className="space-y-4">
         <div>
           <h2 className="text-base font-semibold text-slate-900">
-            Simulator Curriculum &amp; Laboratory Directory
+            Analog Communication Laboratories
           </h2>
           <p className="text-xs text-slate-500">
-            Every laboratory below is active, verified, and equipped with continuous-time waveforms,
-            media inputs, AWGN channel stages, transforms, and automated tests.
+            All six laboratories are active and verified, supporting built-in mathematical signals,
+            real Web Audio clips, and HTML5/Canvas video frame extraction.
           </p>
         </div>
 

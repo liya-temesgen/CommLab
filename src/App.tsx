@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import { AMModulationLab } from './labs/AMModulationLab';
-import { AudioTransmissionLab } from './labs/AudioTransmissionLab';
 import { DashboardView, type ActiveRoute } from './labs/DashboardView';
 import { DsbScLab } from './labs/DsbScLab';
+import { FmLab } from './labs/FmLab';
+import { PmLab } from './labs/PmLab';
 import { SignalGeneratorLab } from './labs/SignalGeneratorLab';
 import { SsbScLab } from './labs/SsbScLab';
 import { TheoryAndHelpView } from './labs/TheoryAndHelpView';
-import { VideoTransmissionLab } from './labs/VideoTransmissionLab';
 
 const NAV_ITEMS: { id: ActiveRoute; label: string }[] = [
   { id: 'dashboard', label: 'Dashboard' },
@@ -14,8 +14,8 @@ const NAV_ITEMS: { id: ActiveRoute; label: string }[] = [
   { id: 'am', label: 'AM Modulation' },
   { id: 'dsb', label: 'DSB-SC' },
   { id: 'ssb', label: 'SSB-SC' },
-  { id: 'audio', label: 'Audio Transmission' },
-  { id: 'video', label: 'Video Transmission' },
+  { id: 'pm', label: 'PM' },
+  { id: 'fm', label: 'FM' },
   { id: 'theory', label: 'Theory & Tests' },
 ];
 
@@ -40,7 +40,7 @@ export default function App() {
           {/* Zone 2: Concise single-line nav links */}
           <nav
             aria-label="Primary simulator navigation"
-            className="flex items-center gap-5 overflow-x-auto text-sm font-medium"
+            className="flex items-center gap-4 overflow-x-auto text-sm font-medium"
           >
             {NAV_ITEMS.map((item) => {
               const active = route === item.id;
@@ -65,10 +65,10 @@ export default function App() {
           <div className="hidden lg:flex items-center shrink-0">
             <button
               type="button"
-              onClick={() => setRoute(route === 'audio' ? 'video' : 'audio')}
+              onClick={() => setRoute(route === 'theory' ? 'signals' : 'theory')}
               className="rounded-md bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
             >
-              {route === 'audio' ? 'Video Lab' : 'Audio Lab'}
+              {route === 'theory' ? 'Signals Lab' : 'Theory & Tests'}
             </button>
           </div>
         </div>
@@ -81,8 +81,8 @@ export default function App() {
         {route === 'am' && <AMModulationLab />}
         {route === 'dsb' && <DsbScLab />}
         {route === 'ssb' && <SsbScLab />}
-        {route === 'audio' && <AudioTransmissionLab />}
-        {route === 'video' && <VideoTransmissionLab />}
+        {route === 'pm' && <PmLab />}
+        {route === 'fm' && <FmLab />}
         {route === 'theory' && <TheoryAndHelpView />}
       </main>
 
@@ -90,7 +90,10 @@ export default function App() {
       <footer className="border-t border-slate-200 bg-white">
         <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-4 px-6 py-3.5 text-xs text-slate-500">
           <span>CommLab Studio · Analog Communication Systems Educational Simulator</span>
-          <span>Browser DSP Engine · Signals, AM, Audio &amp; Video Transmission Active</span>
+          <span>
+            Browser DSP Engine · Signals, AM, DSB-SC, SSB-SC, PM &amp; FM (Built-in, Audio &amp;
+            Video Inputs)
+          </span>
         </div>
       </footer>
     </div>
