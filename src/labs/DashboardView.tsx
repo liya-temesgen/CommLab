@@ -20,6 +20,7 @@ export type ActiveRoute =
   | 'ssb'
   | 'pm'
   | 'fm'
+  | 'comparison'
   | 'theory';
 
 interface DashboardViewProps {
@@ -80,6 +81,15 @@ const ROADMAP_STAGES = [
     route: 'fm' as ActiveRoute,
     summary:
       'Direct VCO & Armstrong indirect FM with math, audio, and video inputs, Bessel tables, deviation ratio D, Slope / Balanced / Quadrature / PLL detectors, and threshold cliff analysis.',
+  },
+  {
+    stage: 'Lab 7',
+    title: 'End-to-End Experiment & Performance Comparison',
+    status: 'Active & Verified',
+    implemented: true,
+    route: 'comparison' as ActiveRoute,
+    summary:
+      'Single continuous workspace comparing Conventional AM, DSB-SC, SSB-SC, FM, and PM side by side from shared message signal through AWGN channel and automatic demodulation to SNR, MSE, RMSE, correlation, bandwidth, and power.',
   },
 ];
 
@@ -162,6 +172,14 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
               <Radio className="h-4 w-4 text-emerald-600" />
               FM Lab
             </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('comparison')}
+              className="flex items-center gap-2 rounded-md border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
+            >
+              <Sliders className="h-4 w-4 text-slate-700" />
+              Compare Lab
+            </button>
           </div>
         </div>
 
@@ -172,11 +190,11 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
               Active Laboratories
             </div>
             <div className="font-mono text-2xl font-bold text-slate-900 tabular-nums">
-              6 Active Modules
+              7 Active Modules
             </div>
             <p className="text-xs text-slate-600">
-              Signals &amp; Transforms, Conventional AM, DSB-SC, SSB-SC, PM, and FM — each with
-              Built-in Signal Generator, Audio Input, and Video Input.
+              Signals &amp; Transforms, Conventional AM, DSB-SC, SSB-SC, PM, FM, and End-to-End
+              Comparison Lab — supporting mathematical waveforms, audio, and video inputs.
             </p>
           </div>
 

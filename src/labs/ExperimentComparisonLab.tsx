@@ -1,0 +1,1595 @@
+import { useMemo, useState } from 'react';
+import { RefreshCw, RotateCcw, Sliders } from 'lucide-react';
+import type { Data, Layout } from 'plotly.js';
+import { ControlSlider } from '../components/ControlSlider';
+import { PlotlyChart } from '../components/PlotlyChart';
+import type { FmDetectorType } from '../dsp/fm';
+import {
+  CUSTOM_MATH_PRESETS,
+  runModulationComparison,
+  SCHEME_META,
+  type ComparisonCarrierConfig,
+  type ComparisonChannelConfig,
+  type ComparisonSchemeParams,
+  type ModulationSchemeId,
+  type SharedMessageConfig,
+  type SharedMessageType,
+} from '../dsp/modulationComparison';
+import type { SsbGenerationMethod, SsbSideband } from '../dsp/ssbSc';
+
+const ALL_SCHEMES: ModulationSchemeId[] = ['am', 'dsb', 'ssb', 'fm', 'pm'];
+
+const DEFAULT_MESSAGE_CONFIG: SharedMessageConfig = {
+  type: 'sinusoid',
+  amplitude: 1.0,
+  frequencyHz: 25,
+  phaseDeg: 0,
+  comp2Amplitude: 0.5,
+  comp2FrequencyHz: 60,
+  comp2PhaseDeg: 0,
+  customExpression: CUSTOM_MATH_PRESETS[0].expression,
+  customBandwidthHz: CUSTOM_MATH_PRESETS[0].bandwidthHz,
+  durationSec: 0.16,
+};
+
+const DEFAULT_CARRIER: ComparisonCarrierConfig = {
+  carrierAmplitude: 1.0,
+  carrierFrequencyHz: 1000,
+};
+
+const DEFAULT_SCHEME_PARAMS: ComparisonSchemeParams = {
+  am: { modulationIndex: 0.7, demodulator: 'auto' },
+  dsb: { loPhaseErrorDeg: 0 },
+  ssb: { sideband: 'USB', method: 'phase-shift' },
+  fm: { kf: 120, detector: 'pll' },
+  pm: { kp: 1.5, demodulator: 'pll' },
+};
+
+const DEFAULT_CHANNEL: ComparisonChannelConfig = {
+  noiseEnabled: true,
+  snrDb: 15,
+  channelGain: 1.0,
+  noiseSeed: 1337,
+};
+
+const MESSAGE_TYPE_OPTIONS: { id: SharedMessageType; label: string }[] = [
+  { id: 'sinusoid', label: 'Sinusoidal' },
+  { id: 'square', label: 'Square' },
+  { id: 'triangle', label: 'Triangular' },
+  { id: 'composite', label: 'Composite' },
+  { id: 'custom', label: 'Custom Math' },
+];
+
+type ComparisonViewMode = 'side-by-side' | 'overlay';
+type SpectrumScaleMode = 'linear' | 'db';
+
+export function ExperimentComparisonLab() {
+  const [messageConfig, setMessageConfig] = useState<SharedMessageConfig>(DEFAULT_MESSAGE_CONFIG);
+  const [selectedSchemes, setSelectedSchemes] = useState<ModulationSchemeId[]>([
+    'am',
+    'dsb',
+    'ssb',
+    'fm',
+    'pm',
+  ]);
+  const [carrier, setCarrier] = useState<ComparisonCarrierConfig>(DEFAULT_CARRIER);
+  const [schemeParams, setSchemeParams] = useState<ComparisonSchemeParams>(DEFAULT_SCHEME_PARAMS);
+  const [channel, setChannel] = useState<ComparisonChannelConfig>(DEFAULT_CHANNEL);
+
+  const [viewMode, setViewMode] = useState<ComparisonViewMode>('side-by-side');
+  const [rfZoomMs, setRfZoomMs] = useState<number>(45);
+  const [spectrumScale, setSpectrumScale] = useState<SpectrumScaleMode>('linear');
+
+  const experiment = useMemo(
+    () =>
+      runModulationComparison({
+        messageConfig,
+        selectedSchemes,
+        carrier,
+        schemeParams,
+        channel,
+      }),
+    [messageConfig, selectedSchemes, carrier, schemeParams, channel]
+  );
+
+  const { sharedMessage, results, nyquistWarning } = experiment;
+  const maxDurationMs = Math.round(messageConfig.durationSec * 1000);
+  const effectiveZoomMs = Math.min(maxDurationMs, Math.max(12, rfZoomMs));
+
+  const toggleScheme = (id: ModulationSchemeId) => {
+    setSelectedSchemes((prev) => {
+      if (prev.includes(id)) {
+        if (prev.length === 1) return prev; // keep at least one scheme active
+        return prev.filter((item) => item !== id);
+      }
+      return ALL_SCHEMES.filter((item) => item === id || prev.includes(item));
+    });
+  };
+
+  const handleResetAll = () => {
+    setMessageConfig(DEFAULT_MESSAGE_CONFIG);
+    setSelectedSchemes(['am', 'dsb', 'ssb', 'fm', 'pm']);
+    setCarrier(DEFAULT_CARRIER);
+    setSchemeParams(DEFAULT_SCHEME_PARAMS);
+    setChannel(DEFAULT_CHANNEL);
+    setRfZoomMs(45);
+    setSpectrumScale('linear');
+  };
+
+  const applyPreset = (
+    presetId: 'all5' | 'fm-gain' | 'am-overmod' | 'ssb-bw' | 'custom-math'
+  ) => {
+    if (presetId === 'all5') {
+      handleResetAll();
+    } else if (presetId === 'fm-gain') {
+      setMessageConfig({ ...DEFAULT_MESSAGE_CONFIG, type: 'sinusoid', frequencyHz: 25 });
+      setSelectedSchemes(['am', 'dsb', 'fm', 'pm']);
+      setCarrier({ carrierAmplitude: 1.0, carrierFrequencyHz: 1000 });
+      setSchemeParams({
+        ...DEFAULT_SCHEME_PARAMS,
+        am: { modulationIndex: 0.75, demodulator: 'auto' },
+        fm: { kf: 180, detector: 'pll' },
+        pm: { kp: 2.0, demodulator: 'pll' },
+      });
+      setChannel({ noiseEnabled: true, snrDb: 8, channelGain: 1.0, noiseSeed: 2025 });
+    } else if (presetId === 'am-overmod') {
+      setMessageConfig({ ...DEFAULT_MESSAGE_CONFIG, type: 'sinusoid', frequencyHz: 25 });
+      setSelectedSchemes(['am', 'dsb']);
+      setCarrier({ carrierAmplitude: 1.0, carrierFrequencyHz: 1000 });
+      setSchemeParams({
+        ...DEFAULT_SCHEME_PARAMS,
+        am: { modulationIndex: 1.35, demodulator: 'auto' },
+      });
+      setChannel({ noiseEnabled: false, snrDb: 25, channelGain: 1.0, noiseSeed: 1337 });
+    } else if (presetId === 'ssb-bw') {
+      setMessageConfig({
+        ...DEFAULT_MESSAGE_CONFIG,
+        type: 'composite',
+        amplitude: 1.0,
+        frequencyHz: 25,
+        comp2Amplitude: 0.65,
+        comp2FrequencyHz: 70,
+      });
+      setSelectedSchemes(['dsb', 'ssb']);
+      setCarrier({ carrierAmplitude: 1.0, carrierFrequencyHz: 1000 });
+      setSchemeParams({
+        ...DEFAULT_SCHEME_PARAMS,
+        ssb: { sideband: 'USB', method: 'phase-shift' },
+      });
+      setChannel({ noiseEnabled: true, snrDb: 18, channelGain: 1.0, noiseSeed: 404 });
+    } else if (presetId === 'custom-math') {
+      setMessageConfig({
+        ...DEFAULT_MESSAGE_CONFIG,
+        type: 'custom',
+        customExpression: CUSTOM_MATH_PRESETS[1].expression,
+        customBandwidthHz: CUSTOM_MATH_PRESETS[1].bandwidthHz,
+      });
+      setSelectedSchemes(['am', 'dsb', 'ssb', 'fm', 'pm']);
+      setCarrier({ carrierAmplitude: 1.0, carrierFrequencyHz: 1100 });
+      setSchemeParams({
+        ...DEFAULT_SCHEME_PARAMS,
+        fm: { kf: 120, detector: 'pll' },
+      });
+      setChannel({ noiseEnabled: true, snrDb: 16, channelGain: 1.0, noiseSeed: 777 });
+    }
+  };
+
+  // --- Original Message Charts ---
+  const messageTimeData = useMemo<Data[]>(() => {
+    const vals = sharedMessage.tMs.map((_, idx) => {
+      const n = Math.min(
+        sharedMessage.samples.length - 1,
+        Math.round((idx / Math.max(1, sharedMessage.tMs.length - 1)) * (sharedMessage.samples.length - 1))
+      );
+      return sharedMessage.samples[n];
+    });
+    return [
+      {
+        x: sharedMessage.tMs,
+        y: vals,
+        type: 'scatter',
+        mode: 'lines',
+        name: 'm(t)',
+        line: { color: '#0f172a', width: 2 },
+      },
+    ];
+  }, [sharedMessage]);
+
+  const messageSpecData = useMemo<Data[]>(() => {
+    const maxFreq = Math.max(160, sharedMessage.bandwidthHz * 2.5);
+    const x: number[] = [];
+    const y: number[] = [];
+    for (let i = 0; i < sharedMessage.spectrum.freqsSingle.length; i++) {
+      const f = sharedMessage.spectrum.freqsSingle[i];
+      if (f > maxFreq) break;
+      x.push(f);
+      y.push(
+        spectrumScale === 'db'
+          ? sharedMessage.spectrum.dbSingle[i]
+          : sharedMessage.spectrum.ampSingle[i]
+      );
+    }
+    return [
+      {
+        x,
+        y,
+        type: 'scatter',
+        mode: 'lines',
+        name: '|M(f)|',
+        fill: spectrumScale === 'linear' ? 'tozeroy' : 'none',
+        fillcolor: 'rgba(37, 99, 235, 0.08)',
+        line: { color: '#2563eb', width: 1.8 },
+      },
+    ];
+  }, [sharedMessage, spectrumScale]);
+
+  // --- Overlay Charts (when viewMode === 'overlay') ---
+  const overlayModData = useMemo<Data[]>(() => {
+    return results.map((res) => {
+      const endIdx = res.tMs.findIndex((ms) => ms > effectiveZoomMs);
+      const sliceEnd = endIdx === -1 ? res.tMs.length : endIdx;
+      return {
+        x: res.tMs.slice(0, sliceEnd),
+        y: res.modulated.slice(0, sliceEnd),
+        type: 'scatter',
+        mode: 'lines',
+        name: res.shortName,
+        line: { color: res.color, width: 1.4 },
+      };
+    });
+  }, [results, effectiveZoomMs]);
+
+  const overlayRxData = useMemo<Data[]>(() => {
+    return results.map((res) => {
+      const endIdx = res.tMs.findIndex((ms) => ms > effectiveZoomMs);
+      const sliceEnd = endIdx === -1 ? res.tMs.length : endIdx;
+      return {
+        x: res.tMs.slice(0, sliceEnd),
+        y: res.received.slice(0, sliceEnd),
+        type: 'scatter',
+        mode: 'lines',
+        name: `${res.shortName} r(t)`,
+        line: { color: res.color, width: 1.25 },
+      };
+    });
+  }, [results, effectiveZoomMs]);
+
+  const overlayRecData = useMemo<Data[]>(() => {
+    const traces: Data[] = [];
+    if (results.length > 0) {
+      traces.push({
+        x: results[0].tMs,
+        y: results[0].referenceMessage,
+        type: 'scatter',
+        mode: 'lines',
+        name: 'Original m(t)',
+        line: { color: '#0f172a', width: 2.2, dash: 'dash' },
+      });
+    }
+    for (const res of results) {
+      traces.push({
+        x: res.tMs,
+        y: res.recovered,
+        type: 'scatter',
+        mode: 'lines',
+        name: `${res.shortName} m̂(t)`,
+        line: { color: res.color, width: 1.6 },
+      });
+    }
+    return traces;
+  }, [results]);
+
+  const overlayErrorData = useMemo<Data[]>(() => {
+    return results.map((res) => ({
+      x: res.tMs,
+      y: res.error,
+      type: 'scatter',
+      mode: 'lines',
+      name: `${res.shortName} e(t)`,
+      line: { color: res.color, width: 1.3 },
+    }));
+  }, [results]);
+
+  const overlaySpectrumData = useMemo<Data[]>(() => {
+    const maxSpan = Math.max(
+      260,
+      ...results.map((r) => Math.max(r.metrics.theoreticalBandwidthHz * 0.9, 200))
+    );
+    const fMin = Math.max(0, carrier.carrierFrequencyHz - maxSpan);
+    const fMax = carrier.carrierFrequencyHz + maxSpan;
+
+    return results.map((res) => {
+      const x: number[] = [];
+      const y: number[] = [];
+      const spec = res.spectrumMod;
+      for (let i = 0; i < spec.freqsSingle.length; i++) {
+        const f = spec.freqsSingle[i];
+        if (f < fMin) continue;
+        if (f > fMax) break;
+        x.push(f);
+        y.push(spectrumScale === 'db' ? spec.dbSingle[i] : spec.ampSingle[i]);
+      }
+      return {
+        x,
+        y,
+        type: 'scatter',
+        mode: 'lines',
+        name: res.shortName,
+        line: { color: res.color, width: 1.6 },
+      };
+    });
+  }, [results, carrier.carrierFrequencyHz, spectrumScale]);
+
+  // --- Summary Highlights & Comparison Bar Charts ---
+  const summaryStats = useMemo(() => {
+    if (results.length === 0) return null;
+    const bestSnr = results.reduce((a, b) =>
+      b.metrics.outputSnrDb > a.metrics.outputSnrDb ? b : a
+    );
+    const bestCorr = results.reduce((a, b) =>
+      b.metrics.correlation > a.metrics.correlation ? b : a
+    );
+    const minBw = results.reduce((a, b) =>
+      b.metrics.theoreticalBandwidthHz < a.metrics.theoreticalBandwidthHz ? b : a
+    );
+    const minPower = results.reduce((a, b) =>
+      b.metrics.transmittedPowerW < a.metrics.transmittedPowerW ? b : a
+    );
+    return { bestSnr, bestCorr, minBw, minPower };
+  }, [results]);
+
+  const snrRmseBarData = useMemo<Data[]>(() => {
+    const names = results.map((r) => r.shortName);
+    return [
+      {
+        x: names,
+        y: results.map((r) => Number(r.metrics.outputSnrDb.toFixed(2))),
+        name: 'Output SNR (dB)',
+        type: 'bar',
+        marker: { color: results.map((r) => r.color) },
+        yaxis: 'y',
+      },
+      {
+        x: names,
+        y: results.map((r) => Number(r.metrics.rmse.toFixed(4))),
+        name: 'RMSE (V)',
+        type: 'scatter',
+        mode: 'lines+markers',
+        marker: { color: '#0f172a', size: 8 },
+        line: { color: '#0f172a', width: 1.8, dash: 'dot' },
+        yaxis: 'y2',
+      },
+    ];
+  }, [results]);
+
+  const bwPowerBarData = useMemo<Data[]>(() => {
+    const names = results.map((r) => r.shortName);
+    return [
+      {
+        x: names,
+        y: results.map((r) => Number(r.metrics.theoreticalBandwidthHz.toFixed(1))),
+        name: 'Theory BW (Hz)',
+        type: 'bar',
+        marker: { color: results.map((r) => r.color), opacity: 0.85 },
+        yaxis: 'y',
+      },
+      {
+        x: names,
+        y: results.map((r) => Number(r.metrics.transmittedPowerW.toFixed(3))),
+        name: 'TX Power (W)',
+        type: 'scatter',
+        mode: 'lines+markers',
+        marker: { color: '#334155', size: 8 },
+        line: { color: '#334155', width: 1.8 },
+        yaxis: 'y2',
+      },
+    ];
+  }, [results]);
+
+  const baseMessageLayout: Partial<Layout> = {
+    title: { text: 'Original Message m(t) — Time Domain' },
+    xaxis: { title: { text: 'Time (ms)' } },
+    yaxis: { title: { text: 'Amplitude (V)' } },
+    margin: { l: 56, r: 18, t: 40, b: 44 },
+  };
+
+  const baseSpecLayout: Partial<Layout> = {
+    title: { text: `Message Spectrum |M(f)| (${spectrumScale === 'db' ? 'dB' : 'V'})` },
+    xaxis: { title: { text: 'Frequency (Hz)' } },
+    yaxis: { title: { text: spectrumScale === 'db' ? 'Magnitude (dB)' : 'Magnitude (V)' } },
+    margin: { l: 56, r: 18, t: 40, b: 44 },
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Lab Header & Presets */}
+      <section className="rounded-lg border border-slate-200 bg-white p-5">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="space-y-1">
+            <div className="text-xs font-medium text-slate-500">
+              End-to-End Analog Communication Systems Experiment · Single Continuous Workspace
+            </div>
+            <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
+              End-to-End Modulation &amp; Performance Comparison Lab
+            </h1>
+            <p className="max-w-3xl text-xs leading-relaxed text-slate-600">
+              Configure one shared message signal, modulate it simultaneously across Conventional AM,
+              DSB-SC, SSB-SC, FM, and PM, pass all waveforms through identical AWGN channel conditions,
+              demodulate automatically at each receiver, and compare quantitative fidelity, bandwidth,
+              and power side by side.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => applyPreset('all5')}
+              className="rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+            >
+              All 5 at 15 dB
+            </button>
+            <button
+              type="button"
+              onClick={() => applyPreset('fm-gain')}
+              className="rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+            >
+              FM Wideband Gain
+            </button>
+            <button
+              type="button"
+              onClick={() => applyPreset('am-overmod')}
+              className="rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+            >
+              AM Over-Modulation
+            </button>
+            <button
+              type="button"
+              onClick={() => applyPreset('ssb-bw')}
+              className="rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+            >
+              SSB vs DSB BW
+            </button>
+            <button
+              type="button"
+              onClick={() => applyPreset('custom-math')}
+              className="rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+            >
+              Custom Math Signal
+            </button>
+            <button
+              type="button"
+              onClick={handleResetAll}
+              className="inline-flex items-center gap-1.5 rounded bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 whitespace-nowrap"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Reset
+            </button>
+          </div>
+        </div>
+
+        {/* Continuous 5-Stage Experiment Pipeline Strip */}
+        <div className="mt-4 grid grid-cols-1 gap-2 border-t border-slate-100 pt-4 sm:grid-cols-2 lg:grid-cols-5">
+          <div className="rounded border border-slate-200 bg-slate-50/70 px-3 py-2">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              1. Message m(t)
+            </div>
+            <div className="mt-0.5 font-mono text-xs font-semibold text-slate-900 tabular-nums truncate">
+              {MESSAGE_TYPE_OPTIONS.find((o) => o.id === messageConfig.type)?.label} · W ={' '}
+              {sharedMessage.bandwidthHz.toFixed(0)} Hz
+            </div>
+          </div>
+
+          <div className="rounded border border-slate-200 bg-slate-50/70 px-3 py-2">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              2. Modulators
+            </div>
+            <div className="mt-0.5 font-mono text-xs font-semibold text-slate-900 tabular-nums truncate">
+              {results.map((r) => r.id.toUpperCase()).join(' · ')} ({results.length})
+            </div>
+          </div>
+
+          <div className="rounded border border-slate-200 bg-slate-50/70 px-3 py-2">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              3. AWGN Channel
+            </div>
+            <div className="mt-0.5 font-mono text-xs font-semibold text-slate-900 tabular-nums truncate">
+              {channel.noiseEnabled ? `SNR ${channel.snrDb.toFixed(1)} dB` : 'Noise Off (Clean)'} · g ={' '}
+              {channel.channelGain.toFixed(2)}
+            </div>
+          </div>
+
+          <div className="rounded border border-slate-200 bg-slate-50/70 px-3 py-2">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              4. Auto Receivers
+            </div>
+            <div className="mt-0.5 font-mono text-xs font-semibold text-slate-900 tabular-nums truncate">
+              {results.length} Matched Demodulator{results.length > 1 ? 's' : ''}
+            </div>
+          </div>
+
+          <div className="rounded border border-slate-200 bg-slate-50/70 px-3 py-2">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              5. Best Output SNR
+            </div>
+            <div className="mt-0.5 font-mono text-xs font-semibold text-emerald-700 tabular-nums truncate">
+              {summaryStats
+                ? `${summaryStats.bestSnr.shortName}: ${summaryStats.bestSnr.metrics.outputSnrDb.toFixed(1)} dB`
+                : '—'}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Main Two-Column Continuous Workspace */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
+        {/* LEFT: Unified Control Deck */}
+        <aside className="space-y-4 lg:col-span-4">
+          {/* Control Block 1: Message Signal */}
+          <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+              <div className="flex items-center gap-2">
+                <Sliders className="h-4 w-4 text-blue-600" />
+                <h2 className="text-sm font-semibold text-slate-900">1. Message Signal m(t)</h2>
+              </div>
+              <span className="font-mono text-[11px] text-slate-500 tabular-nums">
+                fs = {(sharedMessage.fs / 1000).toFixed(0)} kHz
+              </span>
+            </div>
+
+            <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-5 lg:grid-cols-3">
+              {MESSAGE_TYPE_OPTIONS.map((opt) => {
+                const active = messageConfig.type === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setMessageConfig((prev) => ({ ...prev, type: opt.id }))}
+                    className={`rounded border px-2 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                      active
+                        ? 'border-blue-600 bg-blue-600 text-white'
+                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="rounded border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-[11px] text-slate-800 break-all">
+              {sharedMessage.equationText}
+            </div>
+
+            {messageConfig.type === 'custom' && (
+              <div className="space-y-3 rounded border border-slate-200 bg-slate-50/70 p-3">
+                <div className="space-y-1">
+                  <label
+                    htmlFor="custom-math-expr"
+                    className="block text-xs font-medium text-slate-700"
+                  >
+                    Mathematical Formula m(t)
+                  </label>
+                  <input
+                    id="custom-math-expr"
+                    type="text"
+                    value={messageConfig.customExpression}
+                    onChange={(e) =>
+                      setMessageConfig((prev) => ({ ...prev, customExpression: e.target.value }))
+                    }
+                    placeholder="Am * cos(2 * pi * fm * t)"
+                    className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
+                  />
+                  <div className="text-[11px] text-slate-500">
+                    Variables: <span className="font-mono">t, Am, fm, pi, e</span> · Functions:{' '}
+                    <span className="font-mono">sin, cos, exp, sinc, tri, saw, rect, step, abs</span>
+                  </div>
+                </div>
+
+                {sharedMessage.parseError && (
+                  <div className="rounded border border-rose-300 bg-rose-50 px-2.5 py-1.5 text-xs text-rose-800">
+                    Formula error: {sharedMessage.parseError} (falling back to cosine)
+                  </div>
+                )}
+
+                <div className="space-y-1">
+                  <div className="text-[11px] font-medium text-slate-600">Formula Presets</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {CUSTOM_MATH_PRESETS.map((preset) => (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() =>
+                          setMessageConfig((prev) => ({
+                            ...prev,
+                            customExpression: preset.expression,
+                            customBandwidthHz: preset.bandwidthHz,
+                          }))
+                        }
+                        className="rounded border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <ControlSlider
+                  label="Assumed Signal Bandwidth W"
+                  value={messageConfig.customBandwidthHz}
+                  min={15}
+                  max={160}
+                  step={5}
+                  unit="Hz"
+                  decimals={0}
+                  onChange={(v) =>
+                    setMessageConfig((prev) => ({ ...prev, customBandwidthHz: v }))
+                  }
+                />
+              </div>
+            )}
+
+            <ControlSlider
+              label="Message Amplitude Am"
+              value={messageConfig.amplitude}
+              min={0.2}
+              max={2.5}
+              step={0.05}
+              unit="V"
+              decimals={2}
+              onChange={(v) => setMessageConfig((prev) => ({ ...prev, amplitude: v }))}
+            />
+
+            <ControlSlider
+              label="Baseband Frequency fm"
+              value={messageConfig.frequencyHz}
+              min={10}
+              max={80}
+              step={1}
+              unit="Hz"
+              decimals={0}
+              onChange={(v) => setMessageConfig((prev) => ({ ...prev, frequencyHz: v }))}
+            />
+
+            {messageConfig.type !== 'custom' && (
+              <ControlSlider
+                label="Message Phase φm"
+                value={messageConfig.phaseDeg}
+                min={-180}
+                max={180}
+                step={5}
+                unit="°"
+                decimals={0}
+                onChange={(v) => setMessageConfig((prev) => ({ ...prev, phaseDeg: v }))}
+              />
+            )}
+
+            {messageConfig.type === 'composite' && (
+              <div className="space-y-3 border-t border-slate-100 pt-3">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  Second Composite Tone
+                </div>
+                <ControlSlider
+                  label="Tone 2 Amplitude"
+                  value={messageConfig.comp2Amplitude}
+                  min={0.1}
+                  max={2.0}
+                  step={0.05}
+                  unit="V"
+                  decimals={2}
+                  onChange={(v) =>
+                    setMessageConfig((prev) => ({ ...prev, comp2Amplitude: v }))
+                  }
+                />
+                <ControlSlider
+                  label="Tone 2 Frequency"
+                  value={messageConfig.comp2FrequencyHz}
+                  min={15}
+                  max={120}
+                  step={1}
+                  unit="Hz"
+                  decimals={0}
+                  onChange={(v) =>
+                    setMessageConfig((prev) => ({ ...prev, comp2FrequencyHz: v }))
+                  }
+                />
+                <ControlSlider
+                  label="Tone 2 Phase"
+                  value={messageConfig.comp2PhaseDeg}
+                  min={-180}
+                  max={180}
+                  step={5}
+                  unit="°"
+                  decimals={0}
+                  onChange={(v) => setMessageConfig((prev) => ({ ...prev, comp2PhaseDeg: v }))}
+                />
+              </div>
+            )}
+
+            <ControlSlider
+              label="Observation Window T"
+              value={messageConfig.durationSec}
+              min={0.08}
+              max={0.24}
+              step={0.02}
+              unit="s"
+              decimals={2}
+              onChange={(v) => setMessageConfig((prev) => ({ ...prev, durationSec: v }))}
+            />
+
+            {sharedMessage.dcRemovedV !== 0 && (
+              <div className="rounded border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900">
+                DC offset ({sharedMessage.dcRemovedV.toFixed(3)} V) was removed for AC-coupled
+                modulation comparison.
+              </div>
+            )}
+          </div>
+
+          {/* Control Block 2: Modulation Selection & Shared Carrier */}
+          <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+              <h2 className="text-sm font-semibold text-slate-900">2. Modulation &amp; Carrier</h2>
+              <div className="flex items-center gap-2 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => setSelectedSchemes(ALL_SCHEMES)}
+                  className="font-medium text-blue-700 hover:underline"
+                >
+                  All 5
+                </button>
+                <span className="text-slate-300">|</span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedSchemes(['am', 'ssb', 'fm'])}
+                  className="font-medium text-blue-700 hover:underline"
+                >
+                  AM / SSB / FM
+                </button>
+              </div>
+            </div>
+
+            <ControlSlider
+              label="Carrier Frequency fc"
+              value={carrier.carrierFrequencyHz}
+              min={500}
+              max={2000}
+              step={50}
+              unit="Hz"
+              decimals={0}
+              onChange={(v) => setCarrier((prev) => ({ ...prev, carrierFrequencyHz: v }))}
+            />
+
+            <ControlSlider
+              label="Carrier Amplitude Ac"
+              value={carrier.carrierAmplitude}
+              min={0.5}
+              max={3.0}
+              step={0.1}
+              unit="V"
+              decimals={1}
+              onChange={(v) => setCarrier((prev) => ({ ...prev, carrierAmplitude: v }))}
+            />
+
+            <div className="space-y-2 border-t border-slate-100 pt-3">
+              <div className="text-xs font-medium text-slate-700">
+                Select One or More Modulation Techniques
+              </div>
+              <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-1">
+                {ALL_SCHEMES.map((id) => {
+                  const meta = SCHEME_META[id];
+                  const active = selectedSchemes.includes(id);
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => toggleScheme(id)}
+                      className={`flex items-center justify-between rounded border px-3 py-2 text-left text-xs transition-colors ${
+                        active
+                          ? 'border-slate-800 bg-slate-900 text-white'
+                          : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2 font-medium">
+                        <span
+                          className="h-2.5 w-2.5 rounded-full shrink-0"
+                          style={{ backgroundColor: meta.color }}
+                        />
+                        {meta.shortName}
+                      </span>
+                      <span className="font-mono text-[11px] opacity-80">
+                        {active ? 'Active' : 'Off'}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Per-selected scheme parameters */}
+            <div className="space-y-3 border-t border-slate-100 pt-3">
+              {selectedSchemes.includes('am') && (
+                <div className="space-y-2 rounded border border-slate-200 bg-slate-50/70 p-3">
+                  <div className="text-xs font-semibold text-slate-800">
+                    Conventional AM Parameters
+                  </div>
+                  <ControlSlider
+                    label="Modulation Index μ"
+                    value={schemeParams.am.modulationIndex}
+                    min={0.2}
+                    max={1.5}
+                    step={0.05}
+                    unit=""
+                    decimals={2}
+                    onChange={(v) =>
+                      setSchemeParams((prev) => ({
+                        ...prev,
+                        am: { ...prev.am, modulationIndex: v },
+                      }))
+                    }
+                  />
+                  <div className="flex items-center justify-between gap-2 pt-1">
+                    <span className="text-[11px] font-medium text-slate-600">AM Receiver</span>
+                    <div className="flex gap-1">
+                      {(['auto', 'coherent'] as const).map((mode) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          onClick={() =>
+                            setSchemeParams((prev) => ({
+                              ...prev,
+                              am: { ...prev.am, demodulator: mode },
+                            }))
+                          }
+                          className={`rounded border px-2 py-0.5 text-[11px] font-medium ${
+                            schemeParams.am.demodulator === mode
+                              ? 'border-blue-600 bg-blue-600 text-white'
+                              : 'border-slate-200 bg-white text-slate-700'
+                          }`}
+                        >
+                          {mode === 'auto' ? 'Auto (Envelope)' : 'Coherent'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {selectedSchemes.includes('dsb') && (
+                <div className="space-y-2 rounded border border-slate-200 bg-slate-50/70 p-3">
+                  <div className="text-xs font-semibold text-slate-800">DSB-SC Parameters</div>
+                  <ControlSlider
+                    label="Receiver LO Phase Error Δφ"
+                    value={schemeParams.dsb.loPhaseErrorDeg}
+                    min={-60}
+                    max={60}
+                    step={5}
+                    unit="°"
+                    decimals={0}
+                    onChange={(v) =>
+                      setSchemeParams((prev) => ({
+                        ...prev,
+                        dsb: { ...prev.dsb, loPhaseErrorDeg: v },
+                      }))
+                    }
+                  />
+                </div>
+              )}
+
+              {selectedSchemes.includes('ssb') && (
+                <div className="space-y-2 rounded border border-slate-200 bg-slate-50/70 p-3">
+                  <div className="text-xs font-semibold text-slate-800">SSB-SC Parameters</div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-medium text-slate-600">Sideband</span>
+                    <div className="flex gap-1">
+                      {(['USB', 'LSB'] as SsbSideband[]).map((sb) => (
+                        <button
+                          key={sb}
+                          type="button"
+                          onClick={() =>
+                            setSchemeParams((prev) => ({
+                              ...prev,
+                              ssb: { ...prev.ssb, sideband: sb },
+                            }))
+                          }
+                          className={`rounded border px-2.5 py-0.5 text-[11px] font-medium ${
+                            schemeParams.ssb.sideband === sb
+                              ? 'border-teal-600 bg-teal-600 text-white'
+                              : 'border-slate-200 bg-white text-slate-700'
+                          }`}
+                        >
+                          {sb}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-medium text-slate-600">TX Method</span>
+                    <div className="flex gap-1">
+                      {(
+                        [
+                          { id: 'phase-shift', label: 'Hilbert' },
+                          { id: 'filter', label: 'BPF Filter' },
+                        ] as { id: SsbGenerationMethod; label: string }[]
+                      ).map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() =>
+                            setSchemeParams((prev) => ({
+                              ...prev,
+                              ssb: { ...prev.ssb, method: m.id },
+                            }))
+                          }
+                          className={`rounded border px-2 py-0.5 text-[11px] font-medium ${
+                            schemeParams.ssb.method === m.id
+                              ? 'border-teal-600 bg-teal-600 text-white'
+                              : 'border-slate-200 bg-white text-slate-700'
+                          }`}
+                        >
+                          {m.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {selectedSchemes.includes('fm') && (
+                <div className="space-y-2 rounded border border-slate-200 bg-slate-50/70 p-3">
+                  <div className="text-xs font-semibold text-slate-800">FM Parameters</div>
+                  <ControlSlider
+                    label="Freq Sensitivity kf"
+                    value={schemeParams.fm.kf}
+                    min={20}
+                    max={260}
+                    step={10}
+                    unit="Hz/V"
+                    decimals={0}
+                    onChange={(v) =>
+                      setSchemeParams((prev) => ({ ...prev, fm: { ...prev.fm, kf: v } }))
+                    }
+                  />
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-medium text-slate-600">FM Detector</span>
+                    <select
+                      aria-label="FM detector method"
+                      value={schemeParams.fm.detector}
+                      onChange={(e) =>
+                        setSchemeParams((prev) => ({
+                          ...prev,
+                          fm: { ...prev.fm, detector: e.target.value as FmDetectorType },
+                        }))
+                      }
+                      className="rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-slate-800"
+                    >
+                      <option value="pll">PLL (Auto Recommended)</option>
+                      <option value="balanced">Balanced Discriminator</option>
+                      <option value="quadrature">Quadrature Detector</option>
+                      <option value="slope">Slope Detector</option>
+                    </select>
+                  </div>
+                </div>
+              )}
+
+              {selectedSchemes.includes('pm') && (
+                <div className="space-y-2 rounded border border-slate-200 bg-slate-50/70 p-3">
+                  <div className="text-xs font-semibold text-slate-800">PM Parameters</div>
+                  <ControlSlider
+                    label="Phase Sensitivity kp"
+                    value={schemeParams.pm.kp}
+                    min={0.2}
+                    max={3.5}
+                    step={0.1}
+                    unit="rad/V"
+                    decimals={1}
+                    onChange={(v) =>
+                      setSchemeParams((prev) => ({ ...prev, pm: { ...prev.pm, kp: v } }))
+                    }
+                  />
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-medium text-slate-600">PM Receiver</span>
+                    <div className="flex gap-1">
+                      {(
+                        [
+                          { id: 'pll', label: 'Type-2 PLL' },
+                          { id: 'freq-int', label: 'Freq + Int' },
+                        ] as const
+                      ).map((d) => (
+                        <button
+                          key={d.id}
+                          type="button"
+                          onClick={() =>
+                            setSchemeParams((prev) => ({
+                              ...prev,
+                              pm: { ...prev.pm, demodulator: d.id },
+                            }))
+                          }
+                          className={`rounded border px-2 py-0.5 text-[11px] font-medium ${
+                            schemeParams.pm.demodulator === d.id
+                              ? 'border-amber-600 bg-amber-600 text-white'
+                              : 'border-slate-200 bg-white text-slate-700'
+                          }`}
+                        >
+                          {d.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Control Block 3: AWGN Channel */}
+          <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-3.5">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+              <h2 className="text-sm font-semibold text-slate-900">3. Noisy Channel (AWGN)</h2>
+              <button
+                type="button"
+                onClick={() =>
+                  setChannel((prev) => ({ ...prev, noiseSeed: prev.noiseSeed + 17 }))
+                }
+                className="inline-flex items-center gap-1 rounded border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+              >
+                <RefreshCw className="h-3 w-3" />
+                New Noise
+              </button>
+            </div>
+
+            <label className="flex items-center justify-between rounded border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs font-medium text-slate-800 cursor-pointer">
+              <span>Enable AWGN Noise</span>
+              <input
+                type="checkbox"
+                checked={channel.noiseEnabled}
+                onChange={(e) =>
+                  setChannel((prev) => ({ ...prev, noiseEnabled: e.target.checked }))
+                }
+                className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+              />
+            </label>
+
+            <ControlSlider
+              label="Channel SNR"
+              value={channel.snrDb}
+              min={-5}
+              max={40}
+              step={1}
+              unit="dB"
+              decimals={0}
+              disabled={!channel.noiseEnabled}
+              onChange={(v) => setChannel((prev) => ({ ...prev, snrDb: v }))}
+            />
+
+            <ControlSlider
+              label="Channel Gain g"
+              value={channel.channelGain}
+              min={0.2}
+              max={1.5}
+              step={0.05}
+              unit="V/V"
+              decimals={2}
+              onChange={(v) => setChannel((prev) => ({ ...prev, channelGain: v }))}
+            />
+          </div>
+
+          {/* Control Block 4: Automatic Receivers */}
+          <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-2.5">
+            <h2 className="text-sm font-semibold text-slate-900 border-b border-slate-100 pb-2">
+              4. Automatic Receiver Mapping
+            </h2>
+            <div className="space-y-2">
+              {results.map((res) => (
+                <div
+                  key={res.id}
+                  className="rounded border border-slate-200 bg-slate-50/60 px-3 py-2 text-xs"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-1.5 font-semibold text-slate-900">
+                      <span
+                        className="h-2 w-2 rounded-full shrink-0"
+                        style={{ backgroundColor: res.color }}
+                      />
+                      {res.shortName}
+                    </span>
+                    <span className="font-mono text-[11px] text-slate-600">
+                      {res.modulationDetail}
+                    </span>
+                  </div>
+                  <div className="mt-0.5 text-[11px] text-slate-700">{res.demodulatorUsed}</div>
+                  <div className="mt-0.5 text-[11px] text-slate-500">{res.statusNote}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </aside>
+
+        {/* RIGHT: Signal Visualization Stage */}
+        <section className="space-y-5 lg:col-span-8">
+          {nyquistWarning && (
+            <div className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+              {nyquistWarning}
+            </div>
+          )}
+
+          {/* Stage 1 Always Visible: Original Message Signal & Spectrum */}
+          <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+              <div>
+                <h2 className="text-sm font-semibold text-slate-900">
+                  Original Shared Message Signal m(t) &amp; Baseband Spectrum
+                </h2>
+                <p className="text-[11px] text-slate-500">
+                  Identical baseband waveform entering every selected modulator simultaneously
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] text-slate-600 tabular-nums">
+                <span>Peak: {sharedMessage.peakAmplitudeV.toFixed(2)} V</span>
+                <span>·</span>
+                <span>RMS: {sharedMessage.rmsAmplitudeV.toFixed(3)} V</span>
+                <span>·</span>
+                <span>Power: {sharedMessage.powerW.toFixed(3)} W</span>
+                <span>·</span>
+                <span>BW: {sharedMessage.bandwidthHz.toFixed(0)} Hz</span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <PlotlyChart data={messageTimeData} layout={baseMessageLayout} height={240} />
+              <PlotlyChart data={messageSpecData} layout={baseSpecLayout} height={240} />
+            </div>
+          </div>
+
+          {/* Stages 2-4 Controls: Side-by-Side vs Unified Overlay + Zoom & Spectrum Scale */}
+          <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setViewMode('side-by-side')}
+                  className={`rounded border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                    viewMode === 'side-by-side'
+                      ? 'border-slate-900 bg-slate-900 text-white'
+                      : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  Side-by-Side Comparison
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('overlay')}
+                  className={`rounded border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                    viewMode === 'overlay'
+                      ? 'border-slate-900 bg-slate-900 text-white'
+                      : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  Unified Overlay Plots
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-4">
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] font-medium text-slate-600 whitespace-nowrap">
+                    RF Zoom:
+                  </span>
+                  <input
+                    aria-label="RF waveform zoom window in milliseconds"
+                    type="range"
+                    min={12}
+                    max={maxDurationMs}
+                    step={2}
+                    value={effectiveZoomMs}
+                    onChange={(e) => setRfZoomMs(Number(e.target.value))}
+                    className="w-24 cursor-pointer"
+                  />
+                  <span className="font-mono text-[11px] text-slate-700 tabular-nums w-12">
+                    {effectiveZoomMs} ms
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-1">
+                  {(['linear', 'db'] as SpectrumScaleMode[]).map((sc) => (
+                    <button
+                      key={sc}
+                      type="button"
+                      onClick={() => setSpectrumScale(sc)}
+                      className={`rounded border px-2 py-1 text-[11px] font-medium ${
+                        spectrumScale === sc
+                          ? 'border-blue-600 bg-blue-600 text-white'
+                          : 'border-slate-200 bg-slate-50 text-slate-700'
+                      }`}
+                    >
+                      {sc === 'linear' ? 'Linear Mag' : 'dB Scale'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {viewMode === 'side-by-side' ? (
+              <div
+                className={`grid grid-cols-1 gap-4 ${
+                  results.length > 1 ? 'xl:grid-cols-2' : ''
+                }`}
+              >
+                {results.map((res) => {
+                  const endIdx = res.tMs.findIndex((ms) => ms > effectiveZoomMs);
+                  const sliceEnd = endIdx === -1 ? res.tMs.length : endIdx;
+
+                  const rfData: Data[] = [
+                    {
+                      x: res.tMs.slice(0, sliceEnd),
+                      y: res.received.slice(0, sliceEnd),
+                      type: 'scatter',
+                      mode: 'lines',
+                      name: 'Received r(t)',
+                      line: { color: '#94a3b8', width: 1.1 },
+                    },
+                    {
+                      x: res.tMs.slice(0, sliceEnd),
+                      y: res.modulated.slice(0, sliceEnd),
+                      type: 'scatter',
+                      mode: 'lines',
+                      name: 'Modulated s(t)',
+                      line: { color: res.color, width: 1.6 },
+                    },
+                  ];
+
+                  const recData: Data[] = [
+                    {
+                      x: res.tMs,
+                      y: res.referenceMessage,
+                      type: 'scatter',
+                      mode: 'lines',
+                      name: 'Original m(t)',
+                      line: { color: '#0f172a', width: 1.5, dash: 'dash' },
+                    },
+                    {
+                      x: res.tMs,
+                      y: res.recovered,
+                      type: 'scatter',
+                      mode: 'lines',
+                      name: 'Recovered m̂(t)',
+                      line: { color: res.color, width: 1.8 },
+                    },
+                  ];
+
+                  return (
+                    <div
+                      key={res.id}
+                      className="rounded-lg border border-slate-200 bg-slate-50/50 p-3.5 space-y-3"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span
+                              className="h-2.5 w-2.5 rounded-full shrink-0"
+                              style={{ backgroundColor: res.color }}
+                            />
+                            <h3 className="text-sm font-semibold text-slate-900">{res.name}</h3>
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            {res.demodulatorUsed} · {res.modulationDetail}
+                          </div>
+                        </div>
+                        <div className="text-right font-mono text-xs tabular-nums">
+                          <div className="font-semibold text-slate-900">
+                            Out SNR: {res.metrics.outputSnrDb.toFixed(1)} dB
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            ρ = {res.metrics.correlation.toFixed(3)} · RMSE ={' '}
+                            {res.metrics.rmse.toFixed(3)} V
+                          </div>
+                        </div>
+                      </div>
+
+                      <PlotlyChart
+                        data={rfData}
+                        layout={{
+                          title: {
+                            text: `${res.shortName}: Modulated s(t) & Received r(t) (0–${effectiveZoomMs} ms)`,
+                            font: { size: 12 },
+                          },
+                          xaxis: { title: { text: 'Time (ms)' } },
+                          yaxis: { title: { text: 'Amplitude (V)' } },
+                          margin: { l: 48, r: 14, t: 36, b: 40 },
+                        }}
+                        height={215}
+                      />
+
+                      <PlotlyChart
+                        data={recData}
+                        layout={{
+                          title: {
+                            text: `${res.shortName}: Recovered m̂(t) vs Original m(t)`,
+                            font: { size: 12 },
+                          },
+                          xaxis: { title: { text: 'Time (ms)' } },
+                          yaxis: { title: { text: 'Amplitude (V)' } },
+                          margin: { l: 48, r: 14, t: 36, b: 40 },
+                        }}
+                        height={215}
+                      />
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/80 pt-2 font-mono text-[11px] text-slate-600 tabular-nums">
+                        <span>BW (Theory): {res.metrics.theoreticalBandwidthHz.toFixed(0)} Hz</span>
+                        <span>·</span>
+                        <span>P_tx: {res.metrics.transmittedPowerW.toFixed(3)} W</span>
+                        <span>·</span>
+                        <span className="font-sans text-slate-700">{res.statusNote}</span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+                  <PlotlyChart
+                    data={overlayModData}
+                    layout={{
+                      title: { text: `Modulated Signals s(t) Overlay (0–${effectiveZoomMs} ms)` },
+                      xaxis: { title: { text: 'Time (ms)' } },
+                      yaxis: { title: { text: 'Amplitude (V)' } },
+                    }}
+                    height={280}
+                  />
+                  <PlotlyChart
+                    data={overlayRxData}
+                    layout={{
+                      title: {
+                        text: `Noisy Channel Outputs r(t) Overlay (0–${effectiveZoomMs} ms)`,
+                      },
+                      xaxis: { title: { text: 'Time (ms)' } },
+                      yaxis: { title: { text: 'Amplitude (V)' } },
+                    }}
+                    height={280}
+                  />
+                </div>
+
+                <PlotlyChart
+                  data={overlaySpectrumData}
+                  layout={{
+                    title: {
+                      text: `RF Passband Spectra |S(f)| Around fc = ${carrier.carrierFrequencyHz} Hz`,
+                    },
+                    xaxis: { title: { text: 'Frequency (Hz)' } },
+                    yaxis: {
+                      title: { text: spectrumScale === 'db' ? 'Magnitude (dB)' : 'Magnitude (V)' },
+                    },
+                  }}
+                  height={290}
+                />
+
+                <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+                  <PlotlyChart
+                    data={overlayRecData}
+                    layout={{
+                      title: { text: 'Recovered Messages m̂(t) vs Original m(t)' },
+                      xaxis: { title: { text: 'Time (ms)' } },
+                      yaxis: { title: { text: 'Amplitude (V)' } },
+                    }}
+                    height={290}
+                  />
+                  <PlotlyChart
+                    data={overlayErrorData}
+                    layout={{
+                      title: { text: 'Recovery Error Waveform e(t) = m̂(t) − m(t)' },
+                      xaxis: { title: { text: 'Time (ms)' } },
+                      yaxis: { title: { text: 'Error (V)' } },
+                    }}
+                    height={290}
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+        </section>
+      </div>
+
+      {/* BOTTOM FULL-WIDTH SECTION: Stage 5 Performance Comparison & Trade-Off Analysis */}
+      <section className="rounded-lg border border-slate-200 bg-white p-5 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-3">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900">
+              5. Quantitative Performance Comparison &amp; Trade-Off Analysis
+            </h2>
+            <p className="text-xs text-slate-500">
+              Evaluated over the steady-state observation window under identical message m(t) and{' '}
+              {channel.noiseEnabled
+                ? `AWGN channel SNR = ${channel.snrDb.toFixed(0)} dB`
+                : 'noise-free ideal channel'}
+              .
+            </p>
+          </div>
+        </div>
+
+        {/* Highlight Summary Row */}
+        {summaryStats && (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                Highest Output SNR
+              </div>
+              <div className="mt-1 font-mono text-base font-bold text-slate-900 tabular-nums">
+                {summaryStats.bestSnr.shortName} ·{' '}
+                {summaryStats.bestSnr.metrics.outputSnrDb.toFixed(1)} dB
+              </div>
+              <div className="mt-0.5 text-[11px] text-slate-600">
+                RMSE = {summaryStats.bestSnr.metrics.rmse.toFixed(4)} V
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                Highest Waveform Correlation
+              </div>
+              <div className="mt-1 font-mono text-base font-bold text-slate-900 tabular-nums">
+                {summaryStats.bestCorr.shortName} · ρ ={' '}
+                {summaryStats.bestCorr.metrics.correlation.toFixed(4)}
+              </div>
+              <div className="mt-0.5 text-[11px] text-slate-600">
+                MSE = {summaryStats.bestCorr.metrics.mse.toExponential(2)} V²
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                Narrowest Bandwidth
+              </div>
+              <div className="mt-1 font-mono text-base font-bold text-slate-900 tabular-nums">
+                {summaryStats.minBw.shortName} ·{' '}
+                {summaryStats.minBw.metrics.theoreticalBandwidthHz.toFixed(0)} Hz
+              </div>
+              <div className="mt-0.5 text-[11px] text-slate-600">
+                Measured: {summaryStats.minBw.metrics.measuredBandwidthHz.toFixed(0)} Hz
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                Lowest TX Power
+              </div>
+              <div className="mt-1 font-mono text-base font-bold text-slate-900 tabular-nums">
+                {summaryStats.minPower.shortName} ·{' '}
+                {summaryStats.minPower.metrics.transmittedPowerW.toFixed(3)} W
+              </div>
+              <div className="mt-0.5 text-[11px] text-slate-600">
+                {summaryStats.minPower.metrics.powerEfficiencyNote}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Quantitative Metrics Table */}
+        <div className="overflow-x-auto rounded-lg border border-slate-200">
+          <table className="w-full text-left text-xs">
+            <thead className="border-b border-slate-200 bg-slate-50 text-[11px] uppercase tracking-wider text-slate-500">
+              <tr>
+                <th className="px-4 py-3 font-semibold">Modulation</th>
+                <th className="px-3 py-3 font-semibold">Auto Demodulator</th>
+                <th className="px-3 py-3 font-semibold text-right">Ch. SNR</th>
+                <th className="px-3 py-3 font-semibold text-right">Output SNR</th>
+                <th className="px-3 py-3 font-semibold text-right">SNR Gain</th>
+                <th className="px-3 py-3 font-semibold text-right">MSE (V²)</th>
+                <th className="px-3 py-3 font-semibold text-right">RMSE (V)</th>
+                <th className="px-3 py-3 font-semibold text-right">Corr (ρ)</th>
+                <th className="px-3 py-3 font-semibold text-right">BW Theory / Meas</th>
+                <th className="px-4 py-3 font-semibold text-right">TX Power</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200">
+              {results.map((res) => (
+                <tr key={res.id} className="hover:bg-slate-50/70">
+                  <td className="px-4 py-3 font-semibold text-slate-900 whitespace-nowrap">
+                    <span className="inline-flex items-center gap-2">
+                      <span
+                        className="h-2.5 w-2.5 rounded-full shrink-0"
+                        style={{ backgroundColor: res.color }}
+                      />
+                      {res.shortName}
+                    </span>
+                    <div className="pl-4.5 font-mono text-[11px] font-normal text-slate-500">
+                      {res.metrics.modulationMetricLabel}
+                    </div>
+                  </td>
+                  <td className="px-3 py-3 text-slate-700">{res.demodulatorUsed}</td>
+                  <td className="px-3 py-3 text-right font-mono text-slate-700 tabular-nums whitespace-nowrap">
+                    {channel.noiseEnabled && Number.isFinite(res.metrics.channelSnrDb)
+                      ? `${res.metrics.channelSnrDb.toFixed(1)} dB`
+                      : 'Clean'}
+                  </td>
+                  <td className="px-3 py-3 text-right font-mono font-semibold text-slate-900 tabular-nums whitespace-nowrap">
+                    {res.metrics.outputSnrDb.toFixed(1)} dB
+                  </td>
+                  <td className="px-3 py-3 text-right font-mono text-slate-700 tabular-nums whitespace-nowrap">
+                    {res.metrics.snrGainDb !== null
+                      ? `${res.metrics.snrGainDb >= 0 ? '+' : ''}${res.metrics.snrGainDb.toFixed(1)} dB`
+                      : '—'}
+                  </td>
+                  <td className="px-3 py-3 text-right font-mono text-slate-700 tabular-nums whitespace-nowrap">
+                    {res.metrics.mse.toExponential(2)}
+                  </td>
+                  <td className="px-3 py-3 text-right font-mono text-slate-700 tabular-nums whitespace-nowrap">
+                    {res.metrics.rmse.toFixed(4)}
+                  </td>
+                  <td className="px-3 py-3 text-right font-mono text-slate-900 tabular-nums whitespace-nowrap">
+                    {res.metrics.correlation.toFixed(4)}
+                  </td>
+                  <td className="px-3 py-3 text-right font-mono text-slate-700 tabular-nums whitespace-nowrap">
+                    {res.metrics.theoreticalBandwidthHz.toFixed(0)} /{' '}
+                    {res.metrics.measuredBandwidthHz.toFixed(0)} Hz
+                  </td>
+                  <td className="px-4 py-3 text-right font-mono text-slate-900 tabular-nums whitespace-nowrap">
+                    {res.metrics.transmittedPowerW.toFixed(3)} W
+                    <div className="font-sans text-[10px] text-slate-500">
+                      {res.metrics.powerEfficiencyNote}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Comparative Bar Charts */}
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <PlotlyChart
+            data={snrRmseBarData}
+            layout={{
+              title: { text: 'Output SNR (dB) & Recovery Error RMSE (V) by Technique' },
+              xaxis: { title: { text: 'Modulation Technique' } },
+              yaxis: { title: { text: 'Output SNR (dB)' } },
+              yaxis2: {
+                title: { text: 'RMSE (V)' },
+                overlaying: 'y',
+                side: 'right',
+                showgrid: false,
+                tickfont: { family: 'IBM Plex Mono, monospace', size: 11, color: '#0f172a' },
+              },
+              margin: { l: 58, r: 58, t: 44, b: 48 },
+            }}
+            height={300}
+          />
+
+          <PlotlyChart
+            data={bwPowerBarData}
+            layout={{
+              title: { text: 'Theoretical Bandwidth (Hz) & Transmitted Power (W) Comparison' },
+              xaxis: { title: { text: 'Modulation Technique' } },
+              yaxis: { title: { text: 'Bandwidth (Hz)' } },
+              yaxis2: {
+                title: { text: 'Transmitted Power (W)' },
+                overlaying: 'y',
+                side: 'right',
+                showgrid: false,
+                tickfont: { family: 'IBM Plex Mono, monospace', size: 11, color: '#334155' },
+              },
+              margin: { l: 58, r: 58, t: 44, b: 48 },
+            }}
+            height={300}
+          />
+        </div>
+
+        {/* Educational Interpretation */}
+        <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 text-xs leading-relaxed text-slate-700 space-y-1.5">
+          <div className="font-semibold text-slate-900">Engineering Trade-Off Insights</div>
+          <p>
+            <strong className="text-slate-900">Bandwidth vs. Noise Immunity:</strong> SSB-SC occupies
+            half the RF bandwidth of Conventional AM and DSB-SC (<span className="font-mono">B = W</span>{' '}
+            vs. <span className="font-mono">2W</span>), while wideband FM trades expanded Carson
+            bandwidth (<span className="font-mono">B = 2(Δf + W)</span>) for higher output SNR above
+            threshold.
+          </p>
+          <p>
+            <strong className="text-slate-900">Power Efficiency &amp; Receiver Complexity:</strong>{' '}
+            Conventional AM transmits significant carrier power alongside the sidebands so an
+            inexpensive diode + RC envelope detector can recover{' '}
+            <span className="font-mono">m(t)</span> whenever <span className="font-mono">μ ≤ 1</span>;
+            DSB-SC and SSB-SC place 100% of TX power in information-bearing sidebands at the cost
+            of requiring coherent local oscillator synchronization.
+          </p>
+        </div>
+      </section>
+    </div>
+  );
+}

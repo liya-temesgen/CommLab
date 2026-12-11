@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { AMModulationLab } from './labs/AMModulationLab';
 import { DashboardView, type ActiveRoute } from './labs/DashboardView';
 import { DsbScLab } from './labs/DsbScLab';
+import { ExperimentComparisonLab } from './labs/ExperimentComparisonLab';
 import { FmLab } from './labs/FmLab';
 import { PmLab } from './labs/PmLab';
 import { SignalGeneratorLab } from './labs/SignalGeneratorLab';
@@ -16,6 +17,7 @@ const NAV_ITEMS: { id: ActiveRoute; label: string }[] = [
   { id: 'ssb', label: 'SSB-SC' },
   { id: 'pm', label: 'PM' },
   { id: 'fm', label: 'FM' },
+  { id: 'comparison', label: 'Compare Lab' },
   { id: 'theory', label: 'Theory & Tests' },
 ];
 
@@ -83,6 +85,7 @@ export default function App() {
         {route === 'ssb' && <SsbScLab />}
         {route === 'pm' && <PmLab />}
         {route === 'fm' && <FmLab />}
+        {route === 'comparison' && <ExperimentComparisonLab />}
         {route === 'theory' && <TheoryAndHelpView />}
       </main>
 
