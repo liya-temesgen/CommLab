@@ -85,6 +85,9 @@ interface AudioSourceControlsProps {
   onLoadSample: () => void;
   audioError: string | null;
   origPlayUrl?: string | null;
+  preserveStereo?: boolean;
+  onPreserveStereoChange?: (v: boolean) => void;
+  intervalHelperLabel?: string;
   messageBandwidthHz?: number;
   onMessageBandwidthChange?: (v: number) => void;
   bandwidthMin?: number;
@@ -104,6 +107,9 @@ export function AudioSourceControls({
   onLoadSample,
   audioError,
   origPlayUrl,
+  preserveStereo,
+  onPreserveStereoChange,
+  intervalHelperLabel,
   messageBandwidthHz,
   onMessageBandwidthChange,
   bandwidthMin = 300,
@@ -165,12 +171,27 @@ export function AudioSourceControls({
       <div className="rounded-md border border-slate-200 bg-slate-50 p-2.5 text-[11px] text-slate-600 space-y-1">
         <div className="font-semibold text-slate-900 truncate">{audioData.fileName}</div>
         <div className="font-mono tabular-nums">
-          fs = {audioData.sampleRate} Hz · {audioData.channels} ch · {audioData.durationSec.toFixed(2)} s
+          fs = {audioData.sampleRate.toLocaleString()} Hz · {audioData.channels} ch ·{' '}
+          {audioData.durationSec.toFixed(2)} s · {audioData.left.length.toLocaleString()} samples
+          {audioData.mimeType ? ` · ${audioData.mimeType}` : ''}
         </div>
       </div>
 
       <div>
-        <div className="mb-1 text-[11px] font-medium text-slate-600">Audio Channel</div>
+        <div className="mb-1 flex items-center justify-between text-[11px] font-medium text-slate-600">
+          <span>Inspection Channel</span>
+          {onPreserveStereoChange && audioData.channels >= 2 && (
+            <label className="flex items-center gap-1.5 text-[11px] text-slate-700 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={Boolean(preserveStereo)}
+                onChange={(e) => onPreserveStereoChange(e.target.checked)}
+                className="rounded border-slate-300 text-blue-600"
+              />
+              <span>Preserve Stereo L+R Recovery</span>
+            </label>
+          )}
+        </div>
         <div className="grid grid-cols-3 gap-1 rounded-md bg-slate-100 p-1">
           {(['mono', 'left', 'right'] as AudioChannelChoice[]).map((ch) => (
             <button
@@ -229,7 +250,7 @@ export function AudioSourceControls({
       />
 
       <ControlSlider
-        label="Analysis Window Length (ΔT)"
+        label={intervalHelperLabel ?? 'Analysis Window Length (ΔT)'}
         value={audioIntervalSec}
         min={0.01}
         max={Math.min(maxIntervalSec, Math.max(0.02, audioData.durationSec))}
@@ -276,6 +297,8 @@ interface VideoSourceControlsProps {
   onLoadSample: () => void;
   videoProgress: number | null;
   videoError: string | null;
+  targetVideoFps?: number;
+  onTargetVideoFpsChange?: (fps: number) => void;
   messageBandwidthHz?: number;
   onMessageBandwidthChange?: (v: number) => void;
 }
@@ -301,6 +324,8 @@ export function VideoSourceControls({
   onLoadSample,
   videoProgress,
   videoError,
+  targetVideoFps,
+  onTargetVideoFpsChange,
   messageBandwidthHz,
   onMessageBandwidthChange,
 }: VideoSourceControlsProps) {
@@ -354,10 +379,27 @@ export function VideoSourceControls({
       <div className="rounded-md border border-slate-200 bg-slate-50 p-2.5 text-[11px] text-slate-600 space-y-1">
         <div className="font-semibold text-slate-900 truncate">{videoMeta.fileName}</div>
         <div className="font-mono tabular-nums">
-          {videoMeta.extractWidth}×{videoMeta.extractHeight} px · {frames.length} frames ·{' '}
-          {videoMeta.durationSec.toFixed(2)} s
+          {videoMeta.extractWidth}×{videoMeta.extractHeight} px (native {videoMeta.nativeWidth}×
+          {videoMeta.nativeHeight}) · {frames.length} frames ·{' '}
+          {(videoMeta.targetFps ?? frames.length / Math.max(0.01, videoMeta.durationSec)).toFixed(1)}{' '}
+          fps · {videoMeta.durationSec.toFixed(2)} s
+          {videoMeta.hasAudioTrack ? ' · Embedded Audio' : ''}
         </div>
       </div>
+
+      {targetVideoFps !== undefined && onTargetVideoFpsChange && (
+        <ControlSlider
+          label="Upload Frame Extraction Rate"
+          value={targetVideoFps}
+          min={4}
+          max={24}
+          step={1}
+          unit="fps"
+          decimals={0}
+          helperText="Full video frames extracted across entire duration on next upload"
+          onChange={(v) => onTargetVideoFpsChange(Math.round(v))}
+        />
+      )}
 
       <ControlSlider
         label="Frame Index"

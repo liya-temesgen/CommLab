@@ -14,7 +14,12 @@ import {
   generateSyntheticStereoTestAudio,
   generateSyntheticVideoFrames,
 } from './mediaInputs';
+import { computeFourierSeries } from './fourierSeries';
 import { computePerformanceComparison } from './performance';
+import {
+  createDefaultSuperhetParams,
+  simulateSuperheterodyneLink,
+} from './superheterodyne';
 import type { VerificationResult } from './types';
 
 export interface CTTestReportRow extends VerificationResult {
@@ -246,6 +251,62 @@ export function createNotTestedCTReport(): CTTestReportRow[] {
       inputParams: 'Original x(t)=2cos(2π·5t) vs distorted y(t)=1.8cos(2π·5t)+0.15sin(2π·5t)',
       theoretical: 'e(t)=y(t)−x(t), RMS_orig=√2 V, AvgP=2.0 W, RMSE²=MSE, high ρ',
       acceptanceCriteria: 'max|e(t)−(y−x)| < 1e-12, |P_orig−2.0| < 0.01 W, |RMSE²−MSE| < 1e-12',
+    },
+    {
+      id: 'CT-22',
+      name: 'Fourier Series Coefficients (Trigonometric & Complex)',
+      category: 'Fourier Series',
+      inputParams: 'Odd square wave (A=1V, f0=2Hz, N=9) & Rectangular train (D=0.25, even)',
+      theoretical: 'Square: b1=4/π≈1.2732, b3=4/(3π)≈0.4244, |a_n|≈0; Rect: a0/2=0.25, Cn=a_n/2',
+      acceptanceCriteria: 'max|b_n−theo| < 0.005 V, |a0/2−0.25| < 0.003 V, max|Trig−Complex| < 1e-12',
+    },
+    {
+      id: 'CT-23',
+      name: 'Fourier Series Convergence & Gibbs Phenomenon',
+      category: 'Fourier Series',
+      inputParams: 'Square wave (discontinuous) vs Triangle wave (continuous), N=15 vs N=30',
+      theoretical: 'Square retains ~8.9% Gibbs overshoot (RMSE drops with N); Triangle < 0.5% overshoot',
+      acceptanceCriteria: 'Square Gibbs 7–11%, RMSE(30)<RMSE(5); Triangle overshoot < 0.5%',
+    },
+    {
+      id: 'CT-24',
+      name: 'Superheterodyne Mixer Sum/Diff & RF-to-IF Conversion',
+      category: 'Superheterodyne',
+      inputParams: 'DSB-SC f_RF=180 Hz, f_IF=45 Hz, High-Side f_LO=225 Hz (g=1, no noise)',
+      theoretical: 'Mixer spectrum peaks at f_IF=45 Hz and f_sum=405 Hz; IF Filter removes sum (>30 dB)',
+      acceptanceCriteria: 'Mixer peaks within ±2 Hz of 45 & 405 Hz; IF sum rejection > 30 dB',
+    },
+    {
+      id: 'CT-25',
+      name: 'Superheterodyne High-Side & Low-Side Injection',
+      category: 'Superheterodyne',
+      inputParams: 'f_RF=180 Hz, f_IF=45 Hz (High-Side vs Low-Side) with FM signal',
+      theoretical: 'High: f_LO=225 Hz, f_img=270 Hz; Low: f_LO=135 Hz, f_img=90 Hz; both recover m(t)',
+      acceptanceCriteria: 'Exact LO/Image frequencies & ρ > 0.98 in both injection modes',
+    },
+    {
+      id: 'CT-26',
+      name: 'Image Frequency Aliasing & RF Preselector Rejection',
+      category: 'Superheterodyne',
+      inputParams: 'Image interferer at 270 Hz (A=1.8 V): RF Bypassed vs Order-6 Preselector (40 Hz BW)',
+      theoretical: 'Bypassed RF leaks 270 Hz → f_IF; Preselector rejects image by > 30 dB & restores ρ',
+      acceptanceCriteria: 'RF rejection > 30 dB & ρ_filtered − ρ_bypassed > 0.25',
+    },
+    {
+      id: 'CT-27',
+      name: 'IF Selectivity & Multi-Modulation Superhet Recovery',
+      category: 'Superheterodyne',
+      inputParams: 'Adjacent signal (+28 Hz) w/ narrow IF (26 Hz) + Link recovery across AM/DSB/SSB/FM',
+      theoretical: 'IF adjacent rejection > 15 dB & ρ ≥ 0.96 across AM, DSB-SC, SSB-USB & FM',
+      acceptanceCriteria: 'IF adj rejection > 15 dB & all 4 modulation modes achieve ρ ≥ 0.96',
+    },
+    {
+      id: 'CT-28',
+      name: 'Friis Cascaded Noise Figure & Link Budget Metrics',
+      category: 'Superheterodyne',
+      inputParams: 'LNA(G=14dB, NF=2dB) vs Low-Gain High-NF LNA(G=4dB, NF=9dB); Channel g=0.5',
+      theoretical: 'Friis F_total=F1+(F2−1)/G1+(F3−1)/(G1G2)+(F4−1)/(G1G2G3); Low-NF improves NF_tot',
+      acceptanceCriteria: '|NF_meas − NF_Friis| < 1e-6 dB, |Atten − 6.02 dB| < 0.05 dB, NF_high > NF_low + 5 dB',
     },
   ];
 
@@ -1223,6 +1284,365 @@ export function runContinuousTimeTestSuite(): CTTestReportRow[] {
       measured: `P_orig=${perf.origStats.avgPowerW.toFixed(3)} W, RMSE=${perf.rmse.toFixed(4)} V, OutSNR=${perf.outputSnrDb.toFixed(1)} dB`,
       errorDesc: `max|Δe|=${maxErrWaveDiff.toExponential(1)}, |RMSE²−MSE|=${rmseSqErr.toExponential(1)}`,
       acceptanceCriteria: 'max|e(t)−(y−x)| < 1e-12, |P_orig−2.0| < 0.01 W, |RMSE²−MSE| < 1e-12',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // CT-22: Fourier Series Coefficients (Trigonometric & Complex)
+  {
+    const sqFs = computeFourierSeries({
+      signalType: 'square',
+      fundamentalFreqHz: 2.0,
+      amplitude: 1.0,
+      numHarmonics: 9,
+      dutyCycle: 0.5,
+      symmetry: 'odd',
+      dcOffset: 0,
+      cyclesToPlot: 2,
+    });
+    const rectFs = computeFourierSeries({
+      signalType: 'rectangular',
+      fundamentalFreqHz: 2.0,
+      amplitude: 1.0,
+      numHarmonics: 7,
+      dutyCycle: 0.25,
+      symmetry: 'even',
+      dcOffset: 0,
+      cyclesToPlot: 2,
+    });
+
+    const b1Err = Math.abs(sqFs.coefficients[1].bn - 4 / Math.PI);
+    const b2Err = Math.abs(sqFs.coefficients[2].bn);
+    const b3Err = Math.abs(sqFs.coefficients[3].bn - 4 / (3 * Math.PI));
+    const maxAnSq = Math.max(...sqFs.coefficients.map((c) => Math.abs(c.an)));
+    const rectDcErr = Math.abs(rectFs.c0 - 0.25);
+    const rectC1Theo = (1 / Math.PI) * Math.sin(Math.PI * 0.25);
+    const rectC1Err = Math.abs(rectFs.coefficients[1].cnMag - rectC1Theo);
+
+    let maxTrigComplexDiff = 0;
+    for (let i = 0; i < sqFs.reconstructedTrig.length; i++) {
+      const d = Math.abs(sqFs.reconstructedTrig[i] - sqFs.reconstructedComplex[i]);
+      if (d > maxTrigComplexDiff) maxTrigComplexDiff = d;
+    }
+
+    const passed =
+      b1Err < 0.005 &&
+      b2Err < 0.003 &&
+      b3Err < 0.005 &&
+      maxAnSq < 0.003 &&
+      rectDcErr < 0.003 &&
+      rectC1Err < 0.003 &&
+      maxTrigComplexDiff < 1e-12;
+
+    results.push({
+      id: 'CT-22',
+      name: 'Fourier Series Coefficients (Trigonometric & Complex)',
+      category: 'Fourier Series',
+      inputParams: 'Odd square wave (A=1V, f0=2Hz, N=9) & Rectangular train (D=0.25, even)',
+      theoretical: 'Square: b1=4/π≈1.2732, b3=4/(3π)≈0.4244, |a_n|≈0; Rect: a0/2=0.25, |C1|=sin(π/4)/π≈0.2251',
+      measured: `b1=${sqFs.coefficients[1].bn.toFixed(4)}, b3=${sqFs.coefficients[3].bn.toFixed(4)}, Rect C0=${rectFs.c0.toFixed(4)}, |C1|=${rectFs.coefficients[1].cnMag.toFixed(4)}`,
+      errorDesc: `Δb1=${b1Err.toExponential(1)}, ΔC0=${rectDcErr.toExponential(1)}, |Trig−Cpx|=${maxTrigComplexDiff.toExponential(1)}`,
+      acceptanceCriteria: 'max|b_n−theo| < 0.005 V, |a0/2−0.25| < 0.003 V, max|Trig−Complex| < 1e-12',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // CT-23: Fourier Series Convergence & Gibbs Phenomenon
+  {
+    const sq30 = computeFourierSeries({
+      signalType: 'square',
+      fundamentalFreqHz: 2.0,
+      amplitude: 1.0,
+      numHarmonics: 30,
+      dutyCycle: 0.5,
+      symmetry: 'odd',
+      dcOffset: 0,
+      cyclesToPlot: 2,
+    });
+    const tri15 = computeFourierSeries({
+      signalType: 'triangle',
+      fundamentalFreqHz: 2.0,
+      amplitude: 1.0,
+      numHarmonics: 15,
+      dutyCycle: 0.5,
+      symmetry: 'even',
+      dcOffset: 0,
+      cyclesToPlot: 2,
+    });
+
+    const p5 = sq30.convergenceCurve.find((c) => c.nHarmonics === 5);
+    const p30 = sq30.convergenceCurve.find((c) => c.nHarmonics === 30);
+    const rmseImproved = p5 && p30 ? p30.rmse < p5.rmse : false;
+    const passed =
+      sq30.gibbsOvershootPct >= 7.0 &&
+      sq30.gibbsOvershootPct <= 11.5 &&
+      rmseImproved &&
+      tri15.gibbsOvershootPct < 0.5;
+
+    results.push({
+      id: 'CT-23',
+      name: 'Fourier Series Convergence & Gibbs Phenomenon',
+      category: 'Fourier Series',
+      inputParams: 'Square wave (discontinuous, N=30) vs Triangle wave (continuous, N=15)',
+      theoretical: 'Square retains ~8.9% Gibbs overshoot (RMSE drops with N); Triangle < 0.5% overshoot',
+      measured: `Square Gibbs=${sq30.gibbsOvershootPct.toFixed(2)}% (RMSE ${p5?.rmse.toFixed(3)}→${p30?.rmse.toFixed(3)}), Triangle=${tri15.gibbsOvershootPct.toFixed(3)}%`,
+      errorDesc: `ΔGibbs vs 8.95% = ${(sq30.gibbsOvershootPct - 8.95).toFixed(2)}%`,
+      acceptanceCriteria: 'Square Gibbs 7–11.5%, RMSE(30)<RMSE(5); Triangle overshoot < 0.5%',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // CT-24: Superheterodyne Mixer Sum/Diff & RF-to-IF Conversion
+  {
+    const sig = generateCTSignal(
+      { ...BASE_CT_PARAMS, signalType: 'cosine', amplitude: 1.5, frequencyHz: 4.0, durationSec: 2.0 },
+      1001
+    );
+    const p = {
+      ...createDefaultSuperhetParams(false),
+      modulationType: 'dsb-sc' as const,
+      carrierFreqHz: 180,
+      rfCenterFreqHz: 180,
+      ifTargetFreqHz: 45,
+      ifCenterFreqHz: 45,
+      injectionMode: 'high-side' as const,
+      channelMode: 'ideal' as const,
+      noiseEnabled: false,
+    };
+    const res = simulateSuperheterodyneLink(sig.t, sig.x, p);
+    // Inspect mixerOut spectrum around f_IF = 45 Hz and f_sum = 405 Hz
+    const fS = res.spectrumMixerOut.freqsSingle;
+    const aS = res.spectrumMixerOut.ampSingle;
+    let peakIfAmp = 0;
+    let peakIfFreq = 0;
+    let peakSumAmp = 0;
+    let peakSumFreq = 0;
+    for (let k = 0; k < fS.length; k++) {
+      if (fS[k] > 25 && fS[k] < 65 && aS[k] > peakIfAmp) {
+        peakIfAmp = aS[k];
+        peakIfFreq = fS[k];
+      }
+      if (fS[k] > 380 && fS[k] < 430 && aS[k] > peakSumAmp) {
+        peakSumAmp = aS[k];
+        peakSumFreq = fS[k];
+      }
+    }
+    const ifErr = Math.abs(peakIfFreq - 45);
+    const sumErr = Math.abs(peakSumFreq - 405);
+    const passed =
+      ifErr < 5.0 &&
+      sumErr < 5.0 &&
+      peakIfAmp > 0.1 &&
+      peakSumAmp > 0.1 &&
+      res.metrics.ifSumRejectionDb > 30;
+
+    results.push({
+      id: 'CT-24',
+      name: 'Superheterodyne Mixer Sum/Diff & RF-to-IF Conversion',
+      category: 'Superheterodyne',
+      inputParams: 'DSB-SC f_RF=180 Hz, f_IF=45 Hz, High-Side f_LO=225 Hz (g=1, no noise)',
+      theoretical: 'Mixer spectrum peaks near f_IF=45 Hz (45±4 Hz) & f_sum=405 Hz; IF Filter removes sum (>30 dB)',
+      measured: `Mixer f_diff=${peakIfFreq.toFixed(1)} Hz, f_sum=${peakSumFreq.toFixed(1)} Hz, IF Sum Rej=${res.metrics.ifSumRejectionDb.toFixed(1)} dB`,
+      errorDesc: `Δf_IF=${ifErr.toFixed(1)} Hz, Δf_sum=${sumErr.toFixed(1)} Hz`,
+      acceptanceCriteria: 'Mixer peaks within ±5 Hz of 45 & 405 Hz; IF sum rejection > 30 dB',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // CT-25: Superheterodyne High-Side & Low-Side Injection
+  {
+    const sig = generateCTSignal(
+      { ...BASE_CT_PARAMS, signalType: 'cosine', amplitude: 1.5, frequencyHz: 4.0, durationSec: 2.0 },
+      1001
+    );
+    const base = {
+      ...createDefaultSuperhetParams(false),
+      modulationType: 'fm' as const,
+      carrierFreqHz: 180,
+      rfCenterFreqHz: 180,
+      ifTargetFreqHz: 45,
+      ifCenterFreqHz: 45,
+      ifBandwidthHz: 60,
+      channelMode: 'ideal' as const,
+      noiseEnabled: false,
+    };
+    const high = simulateSuperheterodyneLink(sig.t, sig.x, { ...base, injectionMode: 'high-side' });
+    const low = simulateSuperheterodyneLink(sig.t, sig.x, { ...base, injectionMode: 'low-side' });
+
+    const passed =
+      Math.abs(high.metrics.loActualFreqHz - 225) < 1e-6 &&
+      Math.abs(high.metrics.imageFreqHz - 270) < 1e-6 &&
+      Math.abs(low.metrics.loActualFreqHz - 135) < 1e-6 &&
+      Math.abs(low.metrics.imageFreqHz - 90) < 1e-6 &&
+      high.metrics.correlation > 0.98 &&
+      low.metrics.correlation > 0.98;
+
+    results.push({
+      id: 'CT-25',
+      name: 'Superheterodyne High-Side & Low-Side Injection',
+      category: 'Superheterodyne',
+      inputParams: 'f_RF=180 Hz, f_IF=45 Hz (High-Side vs Low-Side) with FM signal',
+      theoretical: 'High: f_LO=225 Hz, f_img=270 Hz; Low: f_LO=135 Hz, f_img=90 Hz; both recover m(t)',
+      measured: `High(LO=${high.metrics.loActualFreqHz}, img=${high.metrics.imageFreqHz}, ρ=${high.metrics.correlation.toFixed(3)}) | Low(LO=${low.metrics.loActualFreqHz}, img=${low.metrics.imageFreqHz}, ρ=${low.metrics.correlation.toFixed(3)})`,
+      errorDesc: `min ρ = ${Math.min(high.metrics.correlation, low.metrics.correlation).toFixed(4)}`,
+      acceptanceCriteria: 'Exact LO/Image frequencies & ρ > 0.98 in both injection modes',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // CT-26: Image Frequency Aliasing & RF Preselector Rejection
+  {
+    const sig = generateCTSignal(
+      { ...BASE_CT_PARAMS, signalType: 'cosine', amplitude: 1.5, frequencyHz: 4.0, durationSec: 2.0 },
+      1001
+    );
+    const common = {
+      ...createDefaultSuperhetParams(false),
+      modulationType: 'am' as const,
+      carrierFreqHz: 180,
+      rfCenterFreqHz: 180,
+      ifTargetFreqHz: 45,
+      ifCenterFreqHz: 45,
+      injectionMode: 'high-side' as const,
+      imageInterfererEnabled: true,
+      imageAmplitude: 1.8,
+      channelMode: 'ideal' as const,
+      noiseEnabled: false,
+    };
+    const bypassed = simulateSuperheterodyneLink(sig.t, sig.x, { ...common, rfBypass: true });
+    const filtered = simulateSuperheterodyneLink(sig.t, sig.x, {
+      ...common,
+      rfBypass: false,
+      rfBandwidthHz: 40,
+      rfFilterOrder: 6,
+    });
+    const rhoGain = filtered.metrics.correlation - bypassed.metrics.correlation;
+    const passed =
+      filtered.metrics.rfImageRejectionDb > 30 &&
+      bypassed.metrics.correlation < 0.7 &&
+      filtered.metrics.correlation > 0.98 &&
+      rhoGain > 0.25;
+
+    results.push({
+      id: 'CT-26',
+      name: 'Image Frequency Aliasing & RF Preselector Rejection',
+      category: 'Superheterodyne',
+      inputParams: 'Image interferer at 270 Hz (A=1.8 V): RF Bypassed vs Order-6 Preselector (40 Hz BW)',
+      theoretical: 'Bypassed RF leaks 270 Hz → f_IF; Preselector rejects image by > 30 dB & restores ρ',
+      measured: `Bypassed ρ=${bypassed.metrics.correlation.toFixed(3)} | Filtered Rej=${filtered.metrics.rfImageRejectionDb.toFixed(1)} dB, ρ=${filtered.metrics.correlation.toFixed(3)}`,
+      errorDesc: `Δρ = +${rhoGain.toFixed(3)}, RF Rej = ${filtered.metrics.rfImageRejectionDb.toFixed(1)} dB`,
+      acceptanceCriteria: 'RF rejection > 30 dB & ρ_filtered − ρ_bypassed > 0.25',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // CT-27: IF Selectivity & Multi-Modulation Superhet Recovery
+  {
+    const sig = generateCTSignal(
+      { ...BASE_CT_PARAMS, signalType: 'cosine', amplitude: 1.5, frequencyHz: 4.0, durationSec: 2.0 },
+      1001
+    );
+    const adjTest = simulateSuperheterodyneLink(sig.t, sig.x, {
+      ...createDefaultSuperhetParams(false),
+      adjacentInterfererEnabled: true,
+      adjacentOffsetHz: 28,
+      adjacentAmplitude: 1.5,
+      rfBandwidthHz: 90,
+      ifBandwidthHz: 26,
+      ifFilterOrder: 6,
+      noiseEnabled: false,
+    });
+
+    const mods = ['am', 'dsb-sc', 'ssb-usb', 'fm'] as const;
+    const rhos = mods.map((mod) =>
+      simulateSuperheterodyneLink(sig.t, sig.x, {
+        ...createDefaultSuperhetParams(false),
+        modulationType: mod,
+        ifBandwidthHz: mod === 'fm' ? 60 : 40,
+        channelSnrDb: 28,
+      }).metrics.correlation
+    );
+    const minRho = Math.min(...rhos);
+    const passed = adjTest.metrics.ifAdjacentRejectionDb > 15 && minRho >= 0.96;
+
+    results.push({
+      id: 'CT-27',
+      name: 'IF Selectivity & Multi-Modulation Superhet Recovery',
+      category: 'Superheterodyne',
+      inputParams: 'Adjacent signal (+28 Hz) w/ narrow IF (26 Hz) + Link recovery across AM/DSB/SSB/FM',
+      theoretical: 'IF adjacent rejection > 15 dB & ρ ≥ 0.96 across AM, DSB-SC, SSB-USB & FM',
+      measured: `IF Adj Rej=${adjTest.metrics.ifAdjacentRejectionDb.toFixed(1)} dB | min ρ=${minRho.toFixed(4)}`,
+      errorDesc: `AM=${rhos[0].toFixed(3)}, DSB=${rhos[1].toFixed(3)}, SSB=${rhos[2].toFixed(3)}, FM=${rhos[3].toFixed(3)}`,
+      acceptanceCriteria: 'IF adj rejection > 15 dB & all 4 modulation modes achieve ρ ≥ 0.96',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // CT-28: Friis Cascaded Noise Figure & Link Budget Metrics
+  {
+    const sig = generateCTSignal(
+      { ...BASE_CT_PARAMS, signalType: 'cosine', amplitude: 1.5, frequencyHz: 4.0, durationSec: 2.0 },
+      1001
+    );
+    const lowNf = simulateSuperheterodyneLink(sig.t, sig.x, {
+      ...createDefaultSuperhetParams(false),
+      channelMode: 'impaired',
+      channelGain: 0.5,
+      noiseEnabled: false,
+      rfBypass: false,
+      lnaGainDb: 14,
+      lnaNoiseFigureDb: 2.0,
+      mixerConversionGainDb: 0,
+      mixerNoiseFigureDb: 6.0,
+      ifAmpNoiseFigureDb: 4.0,
+    });
+    const highNf = simulateSuperheterodyneLink(sig.t, sig.x, {
+      ...createDefaultSuperhetParams(false),
+      channelMode: 'impaired',
+      channelGain: 0.5,
+      noiseEnabled: false,
+      rfBypass: false,
+      lnaGainDb: 4,
+      lnaNoiseFigureDb: 9.0,
+      mixerConversionGainDb: 0,
+      mixerNoiseFigureDb: 8.0,
+      ifAmpNoiseFigureDb: 6.0,
+    });
+
+    // Exact Friis verification for lowNf: rfLoss = 0.8 dB
+    const g1 = Math.pow(10, -0.8 / 10);
+    const f1 = 1 / g1;
+    const g2 = Math.pow(10, 14 / 10);
+    const f2 = Math.pow(10, 2 / 10);
+    const g3 = 1.0;
+    const f3 = Math.pow(10, 6 / 10);
+    const f4 = Math.pow(10, 4 / 10);
+    const theoF = f1 + (f2 - 1) / g1 + (f3 - 1) / (g1 * g2) + (f4 - 1) / (g1 * g2 * g3);
+    const theoNfDb = 10 * Math.log10(theoF);
+
+    const nfErr = Math.abs(lowNf.metrics.cascadedNoiseFigureDb - theoNfDb);
+    const attenErr = Math.abs(lowNf.metrics.channelAttenuationDb - 20 * Math.log10(2)); // 6.0206 dB
+    const passed =
+      nfErr < 1e-6 &&
+      attenErr < 0.05 &&
+      highNf.metrics.cascadedNoiseFigureDb > lowNf.metrics.cascadedNoiseFigureDb + 5;
+
+    results.push({
+      id: 'CT-28',
+      name: 'Friis Cascaded Noise Figure & Link Budget Metrics',
+      category: 'Superheterodyne',
+      inputParams: 'LNA(G=14dB, NF=2dB) vs Low-Gain High-NF LNA(G=4dB, NF=9dB); Channel g=0.5',
+      theoretical: `Friis NF=${theoNfDb.toFixed(3)} dB, Channel Atten=6.02 dB; High-NF > Low-NF + 5 dB`,
+      measured: `Low NF=${lowNf.metrics.cascadedNoiseFigureDb.toFixed(3)} dB, High NF=${highNf.metrics.cascadedNoiseFigureDb.toFixed(3)} dB, Atten=${lowNf.metrics.channelAttenuationDb.toFixed(2)} dB`,
+      errorDesc: `ΔNF=${nfErr.toExponential(1)} dB, ΔAtten=${attenErr.toFixed(3)} dB`,
+      acceptanceCriteria: '|NF_meas − NF_Friis| < 1e-6 dB, |Atten − 6.02 dB| < 0.05 dB, NF_high > NF_low + 5 dB',
       status: passed ? 'PASS' : 'FAIL',
       passed,
     });

@@ -3,6 +3,7 @@ import type { Data } from 'plotly.js';
 import { PlotlyChart } from './PlotlyChart';
 import type { SpectrumResult } from '../dsp/types';
 import type { ChannelMode } from '../dsp/channel';
+import { SIGNAL_COLORS, SIGNAL_FILLS } from '../dsp/signalColors';
 
 export interface ChannelAnalysisPanelProps {
   title?: string;
@@ -121,7 +122,7 @@ export function ChannelAnalysisPanel({
       type: 'scatter',
       mode: 'lines',
       name: 'Transmitted s(t)',
-      line: { color: '#2563eb', width: 1.5 },
+      line: { color: SIGNAL_COLORS.transmittedSignal, width: 2.0 },
     },
     {
       x: tPlot,
@@ -129,7 +130,7 @@ export function ChannelAnalysisPanel({
       type: 'scatter',
       mode: 'lines',
       name: 'Channel Output r(t)',
-      line: { color: '#0f766e', width: 1.3 },
+      line: { color: SIGNAL_COLORS.channelOutput, width: 1.7, dash: 'dash' },
     },
   ];
 
@@ -140,7 +141,7 @@ export function ChannelAnalysisPanel({
       type: 'scatter',
       mode: 'lines',
       name: 'AWGN n(t)',
-      line: { color: '#64748b', width: 1.1 },
+      line: { color: SIGNAL_COLORS.noise, width: 1.2 },
     },
   ];
 
@@ -151,9 +152,9 @@ export function ChannelAnalysisPanel({
       type: 'scatter',
       mode: 'lines',
       name: '|H_ch(f)| Linear Gain',
-      line: { color: '#7c3aed', width: 2 },
+      line: { color: SIGNAL_COLORS.filterResponse, width: 2 },
       fill: 'tozeroy',
-      fillcolor: 'rgba(124, 58, 237, 0.08)',
+      fillcolor: 'rgba(71, 85, 105, 0.08)',
     },
   ];
 
@@ -164,7 +165,7 @@ export function ChannelAnalysisPanel({
       type: 'scatter',
       mode: 'lines',
       name: '|S_tx(f)| Before Channel',
-      line: { color: '#2563eb', width: 1.6 },
+      line: { color: SIGNAL_COLORS.transmittedSignal, width: 1.8 },
     },
     {
       x: specF,
@@ -172,7 +173,7 @@ export function ChannelAnalysisPanel({
       type: 'scatter',
       mode: 'lines',
       name: '|R_rx(f)| After Channel',
-      line: { color: '#d97706', width: 1.3 },
+      line: { color: SIGNAL_COLORS.channelOutput, width: 1.6, dash: 'dash' },
     },
   ];
 

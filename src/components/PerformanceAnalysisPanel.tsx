@@ -5,6 +5,7 @@ import {
   computePerformanceComparison,
   type PerformanceTableRow,
 } from '../dsp/performance';
+import { SIGNAL_COLORS, SIGNAL_FILLS } from '../dsp/signalColors';
 
 export interface PerformanceExtraMetric {
   label: string;
@@ -84,7 +85,7 @@ export function PerformanceAnalysisPanel({
       type: 'scatter',
       mode: 'lines',
       name: originalLabel,
-      line: { color: '#2563eb', width: 1.8 },
+      line: { color: SIGNAL_COLORS.originalMessage, width: 2.0 },
     },
     {
       x: tPlot,
@@ -92,7 +93,7 @@ export function PerformanceAnalysisPanel({
       type: 'scatter',
       mode: 'lines',
       name: recoveredLabel,
-      line: { color: '#059669', width: 1.4, dash: 'dot' },
+      line: { color: SIGNAL_COLORS.recoveredSignal, width: 1.8, dash: 'dash' },
     },
   ];
 
@@ -103,9 +104,9 @@ export function PerformanceAnalysisPanel({
       type: 'scatter',
       mode: 'lines',
       name: 'Error e(t) = m̂(t) − m(t)',
-      line: { color: '#dc2626', width: 1.3 },
+      line: { color: SIGNAL_COLORS.noise, width: 1.4 },
       fill: 'tozeroy',
-      fillcolor: 'rgba(220, 38, 38, 0.08)',
+      fillcolor: SIGNAL_FILLS.noise,
     },
   ];
 

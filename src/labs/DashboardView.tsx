@@ -35,7 +35,7 @@ const ROADMAP_STAGES = [
     implemented: true,
     route: 'signals' as ActiveRoute,
     summary:
-      'Sinusoidal, exponential, step, impulse, ramp, square, triangle, sawtooth, composite, audio, and video inputs; Continuous-Time Fourier Transform X(f) and Hilbert Transform H{x(t)}.',
+      'Sinusoidal, exponential, step, impulse, ramp, square, triangle, sawtooth, composite, audio, and video inputs; Fourier Transform & Fourier Series, Hilbert Transform, and 9-stage Superheterodyne Receiver inside Channel & Receiver.',
   },
   {
     stage: 'Lab 2',
@@ -110,15 +110,16 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
         <div className="flex flex-col justify-between rounded-lg border border-slate-200 bg-white p-6 lg:col-span-8">
           <div className="space-y-3">
             <div className="text-xs font-medium text-slate-500">
-              Analog Communication Systems Simulator · Browser DSP Engine
+              E2E-CSS · Browser DSP Engine
             </div>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl text-balance">
-              CommLab Studio: Interactive Waveform, Spectrum &amp; Modulation Laboratories
+              End-to-End Communication Systems Simulator (E2E-CSS)
             </h1>
             <p className="max-w-2xl text-sm leading-relaxed text-slate-600">
-              Generate continuous-time signals and analyze their Fourier and Hilbert transforms,
-              then simulate AM, DSB-SC, SSB-SC, PM, and FM modulation and demodulation directly in
-              the browser using built-in waveforms, uploaded audio clips, or uploaded video frames.
+              An Interactive Browser-Based Platform for Continuous-Time Signal Analysis and
+              End-to-End Communication System Simulation — featuring Fourier Series &amp; Transform,
+              Hilbert Transform, 9-stage Superheterodyne links, and AM, DSB-SC, SSB-SC, PM, and FM
+              laboratories.
             </p>
           </div>
 

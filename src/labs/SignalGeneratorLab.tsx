@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
+  BarChart3,
   BookOpen,
   CheckCircle2,
   ClipboardCheck,
@@ -14,27 +15,22 @@ import {
   Sparkles,
   Waves,
   XCircle,
-  BarChart3,
 } from 'lucide-react';
 import type { Data, Layout } from 'plotly.js';
-import { ChannelAnalysisPanel } from '../components/ChannelAnalysisPanel';
-import { ChannelControlsCard } from '../components/ChannelControlsCard';
 import { ControlSlider } from '../components/ControlSlider';
+import { FourierSeriesPanel } from '../components/FourierSeriesPanel';
+import { LabComparisonPanel } from '../components/LabComparisonPanel';
 import {
-  AudioPlaybackComparisonCard,
   AudioSourceControls,
   InputSourceSelector,
   VideoSourceControls,
   VideoTransmissionStageCard,
   type LabInputSource,
 } from '../components/MediaInputPanel';
+import { MultimediaPerformanceSection } from '../components/MultimediaSuperhetPanel';
 import { PerformanceAnalysisPanel } from '../components/PerformanceAnalysisPanel';
 import { PlotlyChart } from '../components/PlotlyChart';
-import type { ChannelMode } from '../dsp/channel';
-import {
-  simulateCtTransmissionStage,
-  type CtLinkModulationMode,
-} from '../dsp/ctMessageAdapter';
+import { SuperheterodynePanel } from '../components/SuperheterodynePanel';
 import {
   computeContinuousFourierTransform,
   computeContinuousHilbert,
@@ -53,13 +49,18 @@ import {
   type CTTestReportRow,
 } from '../dsp/continuousTimeTests';
 import {
+  createNotTestedMultimediaReport,
+  runMultimediaTestSuite,
+} from '../dsp/multimediaTests';
+import {
   computeSampledArrayCTFT,
   computeSampledArrayHilbert,
   decodeMultiChannelAudioFile,
   extractAudioInterval,
+  extractAudioTrackFromVideoFile,
   extractFrameScanline,
+  extractFullVideoFrames,
   extractTemporalVideoSignal,
-  extractVideoFramesFromFile,
   generateSyntheticStereoTestAudio,
   generateSyntheticVideoFrames,
   getAudioChannelArray,
@@ -70,9 +71,29 @@ import {
   type VideoComponentChoice,
   type VideoExtractionMode,
 } from '../dsp/mediaInputs';
-import { createWavBlobFromMono } from '../dsp/webAudio';
+import { SIGNAL_COLORS, SIGNAL_FILLS } from '../dsp/signalColors';
+import {
+  processFullAudioSuperhet,
+  processFullVideoSuperhet,
+  type FullAudioSuperhetResult,
+  type FullVideoSuperhetResult,
+} from '../dsp/superhetMedia';
+import {
+  createDefaultSuperhetParams,
+  simulateSuperheterodyneLink,
+  type SuperhetParams,
+} from '../dsp/superheterodyne';
+import { createWavBlobFromMono, createWavBlobFromStereo } from '../dsp/webAudio';
 
 type CTInputSource = LabInputSource;
+
+type Lab1Section =
+  | 'signal-spectrum'
+  | 'fourier'
+  | 'hilbert'
+  | 'channel'
+  | 'performance'
+  | 'comparison';
 
 export const DEFAULT_CT_PARAMS: CTSignalParams = {
   signalType: 'cosine',
@@ -153,10 +174,8 @@ interface GuidedExperiment {
 export function SignalGeneratorLab() {
   const [inputSource, setInputSource] = useState<CTInputSource>('math');
   const [params, setParams] = useState<CTSignalParams>(DEFAULT_CT_PARAMS);
-  const [activeView, setActiveView] = useState<
-    'time' | 'fourier' | 'hilbert' | 'channel' | 'performance'
-  >('time');
-  const [comparisonMode, setComparisonMode] = useState(true);
+  const [activeView, setActiveView] = useState<Lab1Section>('signal-spectrum');
+  const [fourierMode, setFourierMode] = useState<'transform' | 'series'>('transform');
   const [fourierSubTab, setFourierSubTab] = useState<'mag-phase' | 'real-imag'>('mag-phase');
   const [hilbertSubTab, setHilbertSubTab] = useState<'pair-analytic' | 'instantaneous'>(
     'pair-analytic'
@@ -165,39 +184,39 @@ export function SignalGeneratorLab() {
     'experiments'
   );
   const [generationNonce, setGenerationNonce] = useState(0);
-  const [testReport, setTestReport] = useState<CTTestReportRow[]>(() => createNotTestedCTReport());
+  const [testReport, setTestReport] = useState<CTTestReportRow[]>(() => [
+    ...createNotTestedCTReport(),
+    ...createNotTestedMultimediaReport(),
+  ]);
 
-  // Concept 6, 7, 8: Transmitter -> Channel -> Receiver & Performance controls
-  const [linkMode, setLinkMode] = useState<CtLinkModulationMode>('am');
-  const [linkCarrierHz, setLinkCarrierHz] = useState(90);
-  const [linkModIndex, setLinkModIndex] = useState(0.75);
-  const [linkChannelMode, setLinkChannelMode] = useState<ChannelMode>('impaired');
-  const [linkGain, setLinkGain] = useState(0.8);
-  const [linkNoiseEnabled, setLinkNoiseEnabled] = useState(true);
-  const [linkSnrDb, setLinkSnrDb] = useState(20);
-  const [linkBwEnabled, setLinkBwEnabled] = useState(false);
-  const [linkBwHz, setLinkBwHz] = useState(40);
-  const [linkPhaseDistDeg, setLinkPhaseDistDeg] = useState(0);
-  const [linkFreqSelEnabled, setLinkFreqSelEnabled] = useState(false);
-  const [linkFreqSelTiltDb, setLinkFreqSelTiltDb] = useState(0);
-  const [linkFreqSelNotchDb, setLinkFreqSelNotchDb] = useState(0);
-  const [linkAgcEnabled, setLinkAgcEnabled] = useState(true);
-  const [linkLpfHz, setLinkLpfHz] = useState(24);
+  // End-to-End Transmitter -> Channel -> Superheterodyne Receiver state (Parts 5 & 6)
+  const [superhetParams, setSuperhetParams] = useState<SuperhetParams>(() =>
+    createDefaultSuperhetParams(false)
+  );
 
-  // Audio Input State
+  // Audio Input State (default 3.0 s stereo clip > 2 s for full end-to-end verification)
   const [audioData, setAudioData] = useState<MultiChannelAudioData>(() =>
-    generateSyntheticStereoTestAudio(44100, 1.5)
+    generateSyntheticStereoTestAudio(44100, 3.0)
   );
   const [audioChannel, setAudioChannel] = useState<AudioChannelChoice>('left');
+  const [preserveStereo, setPreserveStereo] = useState(true);
   const [audioStartSec, setAudioStartSec] = useState(0.2);
   const [audioIntervalSec, setAudioIntervalSec] = useState(0.06);
   const [audioMaxFreqHz, setAudioMaxFreqHz] = useState(1500);
   const [audioError, setAudioError] = useState<string | null>(null);
+  const [fullAudioResult, setFullAudioResult] = useState<FullAudioSuperhetResult | null>(null);
+  const [fullAudioProgress, setFullAudioProgress] = useState<{
+    pct: number;
+    detail: string;
+  } | null>(null);
+  const [fullAudioError, setFullAudioError] = useState<string | null>(null);
 
-  // Video Input State
-  const initialVideo = useMemo(() => generateSyntheticVideoFrames(160, 120, 12), []);
+  // Video Input State (default 3.0 s @ 10 fps = 30 frames > 2 s)
+  const [targetVideoFps, setTargetVideoFps] = useState(10);
+  const initialVideo = useMemo(() => generateSyntheticVideoFrames(160, 120, 30, 3.0), []);
   const [videoMeta, setVideoMeta] = useState<ExtractedVideoMetadata>(initialVideo.metadata);
   const [videoFrames, setVideoFrames] = useState<ExtractedVideoFrameData[]>(initialVideo.frames);
+  const [videoAudioData, setVideoAudioData] = useState<MultiChannelAudioData | null>(null);
   const [videoObjectUrl, setVideoObjectUrl] = useState<string | null>(null);
   const [selectedFrameIdx, setSelectedFrameIdx] = useState(0);
   const [extractionMode, setExtractionMode] = useState<VideoExtractionMode>('horizontal');
@@ -212,13 +231,36 @@ export function SignalGeneratorLab() {
   const [isSteppingFrames, setIsSteppingFrames] = useState(false);
   const [videoProgress, setVideoProgress] = useState<number | null>(null);
   const [videoError, setVideoError] = useState<string | null>(null);
+  const [fullVideoResult, setFullVideoResult] = useState<FullVideoSuperhetResult | null>(null);
+  const [fullVideoProgress, setFullVideoProgress] = useState<{
+    pct: number;
+    detail: string;
+  } | null>(null);
+  const [fullVideoError, setFullVideoError] = useState<string | null>(null);
 
   const executeTestSuite = () => {
-    setTestReport(runContinuousTimeTestSuite());
+    const ctRows = runContinuousTimeTestSuite();
+    setTestReport([...ctRows, ...createNotTestedMultimediaReport()]);
+    void runMultimediaTestSuite().then((mmRows) => {
+      setTestReport([...ctRows, ...mmRows]);
+    });
   };
 
   useEffect(() => {
-    setTestReport(runContinuousTimeTestSuite());
+    let cancelled = false;
+    const ctRows = runContinuousTimeTestSuite();
+    setTestReport([...ctRows, ...createNotTestedMultimediaReport()]);
+    const timer = window.setTimeout(() => {
+      void runMultimediaTestSuite().then((mmRows) => {
+        if (!cancelled) {
+          setTestReport([...ctRows, ...mmRows]);
+        }
+      });
+    }, 200);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
   }, []);
 
   useEffect(() => {
@@ -235,21 +277,30 @@ export function SignalGeneratorLab() {
     return () => window.clearInterval(id);
   }, [isSteppingFrames, inputSource, videoFrames.length]);
 
-  // Audio playback URL for active channel
+  // Audio playback URL for Original Audio Player (complete stereo or selected mono channel)
   const [audioPlayUrl, setAudioPlayUrl] = useState<string | null>(null);
-
   useEffect(() => {
-    const samples = getAudioChannelArray(audioData, audioChannel);
-    const blob = createWavBlobFromMono(samples, audioData.sampleRate);
+    const useStereo = preserveStereo && audioData.channels >= 2;
+    const blob = useStereo
+      ? createWavBlobFromStereo(audioData.left, audioData.right, audioData.sampleRate)
+      : createWavBlobFromMono(getAudioChannelArray(audioData, audioChannel), audioData.sampleRate);
     const url = URL.createObjectURL(blob);
     setAudioPlayUrl(url);
     return () => {
       URL.revokeObjectURL(url);
     };
-  }, [audioData, audioChannel]);
+  }, [audioData, audioChannel, preserveStereo]);
+
+  const switchInputSource = (src: CTInputSource) => {
+    setIsSteppingFrames(false);
+    setInputSource(src);
+    setSuperhetParams(createDefaultSuperhetParams(src === 'audio'));
+  };
 
   const handleAudioUpload = async (file: File) => {
     setAudioError(null);
+    setFullAudioResult(null);
+    setFullAudioError(null);
     try {
       const decoded = await decodeMultiChannelAudioFile(file);
       setAudioData(decoded);
@@ -258,7 +309,7 @@ export function SignalGeneratorLab() {
       if (decoded.channels < 2 && audioChannel === 'right') {
         setAudioChannel('mono');
       }
-      setInputSource('audio');
+      switchInputSource('audio');
     } catch (err) {
       setAudioError(err instanceof Error ? err.message : 'Unable to decode audio file.');
     }
@@ -266,27 +317,44 @@ export function SignalGeneratorLab() {
 
   const handleLoadSampleAudio = () => {
     setAudioError(null);
-    setAudioData(generateSyntheticStereoTestAudio(44100, 1.5));
+    setFullAudioResult(null);
+    setFullAudioError(null);
+    setAudioData(generateSyntheticStereoTestAudio(44100, 3.0));
     setAudioStartSec(0.2);
     setAudioIntervalSec(0.06);
-    setInputSource('audio');
+    switchInputSource('audio');
   };
 
   const handleVideoUpload = async (file: File) => {
     setVideoError(null);
+    setFullVideoResult(null);
+    setFullVideoError(null);
     setIsSteppingFrames(false);
     setVideoProgress(0);
     const url = URL.createObjectURL(file);
     try {
-      const extracted = await extractVideoFramesFromFile(url, file.name, 160, 20, setVideoProgress);
+      const [extracted, embeddedAudio] = await Promise.all([
+        extractFullVideoFrames(url, file.name, {
+          targetWidth: 160,
+          targetFps: targetVideoFps,
+          fileSizeBytes: file.size,
+          mimeType: file.type || undefined,
+          onProgress: (pct) => setVideoProgress(pct),
+        }),
+        extractAudioTrackFromVideoFile(file),
+      ]);
       setVideoObjectUrl(url);
-      setVideoMeta(extracted.metadata);
+      setVideoAudioData(embeddedAudio);
+      setVideoMeta({
+        ...extracted.metadata,
+        hasAudioTrack: Boolean(embeddedAudio),
+      });
       setVideoFrames(extracted.frames);
       setSelectedFrameIdx(0);
       setScanPosition(Math.floor(extracted.metadata.extractHeight / 2));
       setRoiX(Math.floor(extracted.metadata.extractWidth / 2));
       setRoiY(Math.floor(extracted.metadata.extractHeight / 2));
-      setInputSource('video');
+      switchInputSource('video');
     } catch (err) {
       URL.revokeObjectURL(url);
       setVideoError(err instanceof Error ? err.message : 'Unable to decode video file.');
@@ -296,25 +364,29 @@ export function SignalGeneratorLab() {
   };
 
   const handleLoadSampleVideo = () => {
-    const sample = generateSyntheticVideoFrames(160, 120, 12);
+    const sample = generateSyntheticVideoFrames(160, 120, 30, 3.0);
     setIsSteppingFrames(false);
     setVideoError(null);
+    setFullVideoResult(null);
+    setFullVideoError(null);
     setVideoObjectUrl(null);
+    setVideoAudioData(null);
     setVideoMeta(sample.metadata);
     setVideoFrames(sample.frames);
     setSelectedFrameIdx(0);
     setScanPosition(68);
     setRoiX(80);
     setRoiY(86);
-    setInputSource('video');
+    switchInputSource('video');
   };
 
-  const activeFrame = videoFrames[Math.min(selectedFrameIdx, videoFrames.length - 1)] ?? videoFrames[0];
+  const activeFrame =
+    videoFrames[Math.min(selectedFrameIdx, videoFrames.length - 1)] ?? videoFrames[0];
 
-  // Clamp scan position when orientation or frame changes
   useEffect(() => {
     if (!activeFrame || extractionMode === 'temporal-roi') return;
-    const maxPos = extractionMode === 'horizontal' ? activeFrame.height - 1 : activeFrame.width - 1;
+    const maxPos =
+      extractionMode === 'horizontal' ? activeFrame.height - 1 : activeFrame.width - 1;
     if (scanPosition > maxPos) {
       setScanPosition(Math.floor(maxPos / 2));
     }
@@ -474,72 +546,148 @@ export function SignalGeneratorLab() {
     return computeSampledArrayHilbert(signalData.x, signalData.t);
   }, [generationNonce, inputSource, params, signalData]);
 
-  // Concept 3 & 4: Continuous-Time / Audio / Video End-to-End TX -> Channel -> RX Simulation
-  const effectiveLinkCarrierHz =
-    inputSource === 'audio' ? Math.max(2500, linkCarrierHz) : linkCarrierHz;
-  const effectiveLinkLpfHz =
-    inputSource === 'audio' ? Math.max(800, linkLpfHz) : linkLpfHz;
+  // Analytic signal spectrum Z(f) for Hilbert Transform frequency-domain plot (Part 4)
+  const hilbertAnalyticSpectrum = useMemo(() => {
+    const zSampled = computeSampledArrayCTFT(
+      hilbertData.analyticReal,
+      hilbertData.t,
+      activeMaxFreq,
+      301
+    );
+    const zImagCtft = computeSampledArrayCTFT(
+      hilbertData.analyticImag,
+      hilbertData.t,
+      activeMaxFreq,
+      301
+    );
+    // Z(f) = FT{x(t) + j x_hat(t)} = X(f) + j * H_ft(f)
+    const zMag: number[] = new Array(zSampled.f.length);
+    for (let k = 0; k < zSampled.f.length; k++) {
+      const re = zSampled.real[k] - zImagCtft.imag[k];
+      const im = zSampled.imag[k] + zImagCtft.real[k];
+      zMag[k] = Math.hypot(re, im);
+    }
+    return {
+      f: zSampled.f,
+      xMag: zSampled.magnitude,
+      zMag,
+    };
+  }, [hilbertData, activeMaxFreq]);
 
-  const effectiveLinkBwHz =
-    inputSource === 'audio' ? Math.max(800, linkBwHz) : linkBwHz;
+  // End-to-End Superheterodyne Simulation (only computed when in End-to-End views)
+  const isEndToEndView =
+    activeView === 'channel' ||
+    activeView === 'performance' ||
+    activeView === 'comparison';
 
-  const linkStageResult = useMemo(
-    () =>
-      simulateCtTransmissionStage(signalData.t, signalData.x, {
-        modulationMode: linkMode,
-        carrierFrequencyHz: effectiveLinkCarrierHz,
-        carrierAmplitude: 2.0,
-        modulationIndex: linkModIndex,
-        channelMode: linkChannelMode,
-        channelGain: linkGain,
-        noiseEnabled: linkNoiseEnabled,
-        channelSnrDb: linkSnrDb,
-        channelBandwidthEnabled: linkBwEnabled,
-        channelBandwidthHz: effectiveLinkBwHz,
-        channelPhaseDisturbanceDeg: linkPhaseDistDeg,
-        channelFreqSelectiveEnabled: linkFreqSelEnabled,
-        channelFreqSelectiveTiltDb: linkFreqSelTiltDb,
-        channelFreqSelectiveNotchDepthDb: linkFreqSelNotchDb,
-        agcEnabled: linkAgcEnabled,
-        rxLpfCutoffHz: effectiveLinkLpfHz,
-        noiseSeed: 77,
-      }),
-    [
-      signalData,
-      linkMode,
-      effectiveLinkCarrierHz,
-      linkModIndex,
-      linkChannelMode,
-      linkGain,
-      linkNoiseEnabled,
-      linkSnrDb,
-      linkBwEnabled,
-      effectiveLinkBwHz,
-      linkPhaseDistDeg,
-      linkFreqSelEnabled,
-      linkFreqSelTiltDb,
-      linkFreqSelNotchDb,
-      linkAgcEnabled,
-      effectiveLinkLpfHz,
-    ]
-  );
+  const superhetResult = useMemo(() => {
+    if (!isEndToEndView) {
+      return null;
+    }
+    return simulateSuperheterodyneLink(signalData.t, signalData.x, superhetParams);
+  }, [isEndToEndView, signalData.t, signalData.x, superhetParams]);
 
-  // Also synthesize playable recovered WAV when in Audio mode on Channel/Performance tab
+  // Full-Duration Audio End-to-End Superheterodyne Processing (no 2-second cap)
   const [recAudioPlayUrl, setRecAudioPlayUrl] = useState<string | null>(null);
   useEffect(() => {
-    if (inputSource !== 'audio' || (activeView !== 'channel' && activeView !== 'performance')) {
-      setRecAudioPlayUrl(null);
+    if (inputSource !== 'audio' || !isEndToEndView) {
+      setFullAudioProgress(null);
       return;
     }
-    const f32 = Float32Array.from(linkStageResult.recoveredRx.map((v) => Math.max(-1, Math.min(1, v))));
-    const fsRec = Math.max(4000, Math.round(audioInterval.effectiveFs));
-    const blob = createWavBlobFromMono(f32, fsRec);
-    const url = URL.createObjectURL(blob);
-    setRecAudioPlayUrl(url);
+    const controller = new AbortController();
+    let createdUrl: string | null = null;
+    const timer = window.setTimeout(() => {
+      setFullAudioError(null);
+      setFullAudioProgress({ pct: 0, detail: 'Initializing full audio link…' });
+      void processFullAudioSuperhet(audioData, audioChannel, preserveStereo, superhetParams, {
+        yieldToUi: true,
+        abortSignal: controller.signal,
+        onProgress: (pct, detail) => {
+          if (!controller.signal.aborted) {
+            setFullAudioProgress({ pct, detail });
+          }
+        },
+      })
+        .then((res) => {
+          if (controller.signal.aborted) return;
+          createdUrl = URL.createObjectURL(res.recoveredWavBlob);
+          setFullAudioResult(res);
+          setRecAudioPlayUrl(createdUrl);
+          setFullAudioProgress(null);
+        })
+        .catch((err) => {
+          if (controller.signal.aborted) return;
+          setFullAudioError(err instanceof Error ? err.message : 'Audio transmission failed.');
+          setFullAudioProgress(null);
+        });
+    }, 90);
+
     return () => {
-      URL.revokeObjectURL(url);
+      window.clearTimeout(timer);
+      controller.abort();
+      if (createdUrl) URL.revokeObjectURL(createdUrl);
     };
-  }, [inputSource, activeView, linkStageResult.recoveredRx, audioInterval.effectiveFs]);
+  }, [inputSource, isEndToEndView, audioData, audioChannel, preserveStereo, superhetParams]);
+
+  // Full-Sequence Frame-by-Frame Video (+ Embedded Audio) Superheterodyne Processing
+  const [videoRecAudioUrl, setVideoRecAudioUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (inputSource !== 'video' || !isEndToEndView || videoFrames.length === 0) {
+      setFullVideoProgress(null);
+      return;
+    }
+    const controller = new AbortController();
+    let createdAudioUrl: string | null = null;
+    const timer = window.setTimeout(() => {
+      setFullVideoError(null);
+      setFullVideoProgress({ pct: 0, detail: 'Initializing full video link…' });
+      void processFullVideoSuperhet(videoFrames, videoMeta, superhetParams, {
+        scanMode: extractionMode,
+        component: videoComponent,
+        scanPosition,
+        videoAudio: videoAudioData,
+        yieldToUi: true,
+        abortSignal: controller.signal,
+        onProgress: (pct, detail) => {
+          if (!controller.signal.aborted) {
+            setFullVideoProgress({ pct, detail });
+          }
+        },
+      })
+        .then((res) => {
+          if (controller.signal.aborted) return;
+          setFullVideoResult(res);
+          if (res.audioResult) {
+            createdAudioUrl = URL.createObjectURL(res.audioResult.recoveredWavBlob);
+            setVideoRecAudioUrl(createdAudioUrl);
+          } else {
+            setVideoRecAudioUrl(null);
+          }
+          setFullVideoProgress(null);
+        })
+        .catch((err) => {
+          if (controller.signal.aborted) return;
+          setFullVideoError(err instanceof Error ? err.message : 'Video transmission failed.');
+          setFullVideoProgress(null);
+        });
+    }, 110);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+      if (createdAudioUrl) URL.revokeObjectURL(createdAudioUrl);
+    };
+  }, [
+    inputSource,
+    isEndToEndView,
+    videoFrames,
+    videoMeta,
+    superhetParams,
+    extractionMode,
+    videoComponent,
+    scanPosition,
+    videoAudioData,
+  ]);
 
   const updateParam = <K extends keyof CTSignalParams>(key: K, value: CTSignalParams[K]) => {
     setParams((prev) => ({ ...prev, [key]: value }));
@@ -562,7 +710,12 @@ export function SignalGeneratorLab() {
     params.signalType === 'triangle' ||
     params.signalType === 'sawtooth';
 
-  // Time-domain Plot
+  const signalDurationDisplay =
+    signalData.t.length > 1
+      ? signalData.t[signalData.t.length - 1] - signalData.t[0]
+      : 0;
+
+  // Time-domain Plot (Purple for Original Message per Part 7)
   const timeTraces = useMemo<Data[]>(() => {
     if (inputSource === 'video' && videoComponent === 'rgb') {
       const isTemporal = extractionMode === 'temporal-roi';
@@ -578,7 +731,7 @@ export function SignalGeneratorLab() {
           type: 'scatter',
           mode: isTemporal ? 'lines+markers' : 'lines',
           name: 'Red (R)',
-          line: { color: '#dc2626', width: 1.8 },
+          line: { color: SIGNAL_COLORS.noise, width: 1.8 },
         },
         {
           x: xAxis,
@@ -586,7 +739,7 @@ export function SignalGeneratorLab() {
           type: 'scatter',
           mode: isTemporal ? 'lines+markers' : 'lines',
           name: 'Green (G)',
-          line: { color: '#059669', width: 1.8 },
+          line: { color: SIGNAL_COLORS.recoveredSignal, width: 1.8 },
         },
         {
           x: xAxis,
@@ -594,7 +747,7 @@ export function SignalGeneratorLab() {
           type: 'scatter',
           mode: isTemporal ? 'lines+markers' : 'lines',
           name: 'Blue (B)',
-          line: { color: '#2563eb', width: 1.8 },
+          line: { color: SIGNAL_COLORS.transmittedSignal, width: 1.8 },
         },
         {
           x: xAxis,
@@ -602,7 +755,7 @@ export function SignalGeneratorLab() {
           type: 'scatter',
           mode: isTemporal ? 'lines+markers' : 'lines',
           name: 'Luminance (Y)',
-          line: { color: '#0f172a', width: 1.5, dash: 'dash' },
+          line: { color: SIGNAL_COLORS.originalMessage, width: 1.8, dash: 'dash' },
         },
       ];
     }
@@ -618,14 +771,14 @@ export function SignalGeneratorLab() {
             : 'lines',
         name:
           inputSource === 'math'
-            ? 'x(t)'
+            ? 'Original Signal x(t)'
             : inputSource === 'audio'
               ? `Audio (${audioChannel})`
               : extractionMode === 'temporal-roi'
                 ? `Video Temporal ROI (${videoComponent})`
                 : `Video (${videoComponent})`,
-        line: { color: '#2563eb', width: 2.0 },
-        hovertemplate: 'x = %{x:.3f}<br>Amp = %{y:.3f} V<extra></extra>',
+        line: { color: SIGNAL_COLORS.originalMessage, width: 2.2 },
+        hovertemplate: 't = %{x:.3f}<br>Amp = %{y:.3f} V<extra></extra>',
       },
     ];
   }, [
@@ -668,7 +821,7 @@ export function SignalGeneratorLab() {
     }
     return {
       title: {
-        text: `Continuous-Time Signal — ${
+        text: `Time-Domain Waveform — ${
           SIGNAL_OPTIONS.find((s) => s.id === params.signalType)?.label
         }`,
       },
@@ -688,6 +841,11 @@ export function SignalGeneratorLab() {
     params.signalType,
   ]);
 
+  const freqUnitLabel =
+    inputSource === 'video' && extractionMode !== 'temporal-roi'
+      ? 'Spatial Freq (cycles/scan)'
+      : 'Frequency f (Hz)';
+
   // Fourier Magnitude & Phase Plots
   const fourierMagTraces = useMemo<Data[]>(
     () => [
@@ -697,23 +855,18 @@ export function SignalGeneratorLab() {
         type: 'scatter',
         mode: 'lines',
         name: '|X(f)|',
-        line: { color: '#0891b2', width: 2.2 },
+        line: { color: SIGNAL_COLORS.originalMessage, width: 2.2 },
         fill: 'tozeroy',
-        fillcolor: 'rgba(8, 145, 178, 0.12)',
+        fillcolor: SIGNAL_FILLS.originalMessage,
         hovertemplate: 'f = %{x:.2f}<br>|X(f)| = %{y:.4f}<extra></extra>',
       },
     ],
     [fourierData]
   );
 
-  const freqUnitLabel =
-    inputSource === 'video' && extractionMode !== 'temporal-roi'
-      ? 'Spatial Freq (cycles/scan)'
-      : 'Frequency f (Hz)';
-
   const fourierMagLayout = useMemo<Partial<Layout>>(
     () => ({
-      title: { text: 'Fourier Transform Magnitude Spectrum |X(f)| (Positive & Negative f)' },
+      title: { text: 'Frequency-Domain Magnitude Spectrum |X(f)|' },
       xaxis: {
         title: { text: freqUnitLabel },
         range: [-activeMaxFreq, activeMaxFreq],
@@ -731,7 +884,7 @@ export function SignalGeneratorLab() {
         type: 'scatter',
         mode: 'lines',
         name: '∠X(f)',
-        line: { color: '#d97706', width: 2 },
+        line: { color: SIGNAL_COLORS.localOscillator, width: 2 },
         hovertemplate: 'f = %{x:.2f}<br>∠X(f) = %{y:.1f}°<extra></extra>',
       },
     ],
@@ -740,7 +893,7 @@ export function SignalGeneratorLab() {
 
   const fourierPhaseLayout = useMemo<Partial<Layout>>(
     () => ({
-      title: { text: 'Fourier Transform Phase Spectrum ∠X(f)' },
+      title: { text: 'Frequency-Domain Phase Spectrum ∠X(f)' },
       xaxis: {
         title: { text: freqUnitLabel },
         range: [-activeMaxFreq, activeMaxFreq],
@@ -750,7 +903,6 @@ export function SignalGeneratorLab() {
     [activeMaxFreq, freqUnitLabel]
   );
 
-  // Fourier Real & Imaginary Plots
   const fourierRealImagTraces = useMemo<Data[]>(
     () => [
       {
@@ -759,7 +911,7 @@ export function SignalGeneratorLab() {
         type: 'scatter',
         mode: 'lines',
         name: 'Re{X(f)}',
-        line: { color: '#2563eb', width: 2.1 },
+        line: { color: SIGNAL_COLORS.transmittedSignal, width: 2.1 },
         hovertemplate: 'f = %{x:.2f} Hz<br>Re = %{y:.4f} V·s<extra></extra>',
       },
       {
@@ -768,7 +920,7 @@ export function SignalGeneratorLab() {
         type: 'scatter',
         mode: 'lines',
         name: 'Im{X(f)}',
-        line: { color: '#dc2626', width: 2.1, dash: 'dash' },
+        line: { color: SIGNAL_COLORS.noise, width: 2.1, dash: 'dash' },
         hovertemplate: 'f = %{x:.2f} Hz<br>Im = %{y:.4f} V·s<extra></extra>',
       },
     ],
@@ -787,7 +939,7 @@ export function SignalGeneratorLab() {
     [activeMaxFreq, freqUnitLabel]
   );
 
-  // Hilbert Transform Plot: x(t) and x_hat(t) on same time axis
+  // Hilbert Transform Plot: x(t) (Purple) and x_hat(t) (Teal) on same time axis
   const hilbertPairTraces = useMemo<Data[]>(
     () => [
       {
@@ -796,7 +948,7 @@ export function SignalGeneratorLab() {
         type: 'scatter',
         mode: 'lines',
         name: 'Original x(t)',
-        line: { color: '#2563eb', width: 2.2 },
+        line: { color: SIGNAL_COLORS.originalMessage, width: 2.2 },
         hovertemplate: 't = %{x:.3f} s<br>x(t) = %{y:.3f} V<extra></extra>',
       },
       {
@@ -805,7 +957,7 @@ export function SignalGeneratorLab() {
         type: 'scatter',
         mode: 'lines',
         name: 'Hilbert Transform x̂(t) = H{x(t)}',
-        line: { color: '#059669', width: 2.2, dash: 'dash' },
+        line: { color: SIGNAL_COLORS.localOscillator, width: 2.2, dash: 'dash' },
         hovertemplate: 't = %{x:.3f} s<br>x̂(t) = %{y:.3f} V<extra></extra>',
       },
     ],
@@ -821,7 +973,6 @@ export function SignalGeneratorLab() {
     []
   );
 
-  // Analytic Signal Real & Imaginary + Envelope
   const analyticTraces = useMemo<Data[]>(
     () => [
       {
@@ -830,7 +981,7 @@ export function SignalGeneratorLab() {
         type: 'scatter',
         mode: 'lines',
         name: 'Re{z(t)} = x(t)',
-        line: { color: '#2563eb', width: 1.8 },
+        line: { color: SIGNAL_COLORS.originalMessage, width: 1.8 },
       },
       {
         x: hilbertData.t,
@@ -838,15 +989,15 @@ export function SignalGeneratorLab() {
         type: 'scatter',
         mode: 'lines',
         name: 'Im{z(t)} = H{x(t)}',
-        line: { color: '#059669', width: 1.8, dash: 'dot' },
+        line: { color: SIGNAL_COLORS.localOscillator, width: 1.8, dash: 'dot' },
       },
       {
         x: hilbertData.t,
         y: hilbertData.instantaneousAmplitude,
         type: 'scatter',
         mode: 'lines',
-        name: 'Envelope |z(t)|',
-        line: { color: '#dc2626', width: 2.3 },
+        name: 'Instantaneous Envelope |z(t)|',
+        line: { color: SIGNAL_COLORS.recoveredSignal, width: 2.3 },
       },
     ],
     [hilbertData]
@@ -861,7 +1012,6 @@ export function SignalGeneratorLab() {
     []
   );
 
-  // Instantaneous Phase & Frequency
   const instPhaseTraces = useMemo<Data[]>(
     () => [
       {
@@ -870,7 +1020,7 @@ export function SignalGeneratorLab() {
         type: 'scatter',
         mode: 'lines',
         name: 'θ(t) = arg(z(t))',
-        line: { color: '#d97706', width: 2.1 },
+        line: { color: SIGNAL_COLORS.channelOutput, width: 2.1 },
       },
     ],
     [hilbertData]
@@ -893,7 +1043,7 @@ export function SignalGeneratorLab() {
         type: 'scatter',
         mode: 'lines',
         name: 'f_i(t) = (1/2π) dθ/dt',
-        line: { color: '#0891b2', width: 2.1 },
+        line: { color: SIGNAL_COLORS.ifSignal, width: 2.1 },
       },
     ],
     [hilbertData]
@@ -919,7 +1069,7 @@ export function SignalGeneratorLab() {
       expectedObservation:
         'Symmetric spectral peaks appear at −f₀ and +f₀ and move outward symmetrically as f₀ increases, while peak height stays A·T/2.',
       explanation:
-        'By the Fourier frequency-scaling/modulation relation, cos(2πf₀t) ↔ ½[δ(f − f₀) + δ(f + f₀)]. Over a finite observation duration T, each Dirac impulse takes the shape of a sinc lobe centered at ±f₀.',
+        'By the Fourier frequency-scaling relation, cos(2πf₀t) ↔ ½[δ(f − f₀) + δ(f + f₀)]. Over a finite observation duration T, each Dirac impulse takes the shape of a sinc lobe centered at ±f₀.',
       apply: () => {
         setIsSteppingFrames(false);
         setInputSource('math');
@@ -935,38 +1085,24 @@ export function SignalGeneratorLab() {
           maxFreqHz: 16,
         });
         setActiveView('fourier');
-        setComparisonMode(true);
+        setFourierMode('transform');
         setFourierSubTab('mag-phase');
       },
     },
     {
-      id: 'exp-waveform-compare',
-      title: '2. Compare Cosine, Square & Triangular Spectra',
+      id: 'exp-fourier-series',
+      title: '2. Fourier Series Harmonics & Gibbs Phenomenon',
       objective:
-        'Compare the Fourier Transform harmonic structure of sinusoidal, square, and triangular waveforms at the same fundamental frequency.',
+        'Explore trigonometric and complex exponential Fourier Series reconstruction and observe Gibbs overshoot on discontinuous periodic signals.',
       instructions:
-        'Start with Square Wave (f = 3 Hz) to observe odd harmonics (3, 9, 15 Hz), then switch the Signal Type dropdown to Triangular and Cosine.',
+        'Open Fourier Series mode, compare Square Wave vs. Triangular Wave, and vary Harmonics N from 3 to 45.',
       expectedObservation:
-        'Cosine has a single pair of lobes at ±3 Hz; Square shows strong 1/n odd harmonics (3, 9, 15 Hz); Triangular odd harmonics decay much faster (1/n²).',
+        'Square wave exhibits ~9% overshoot near jumps regardless of N (Gibbs phenomenon), whereas Triangular wave converges smoothly as 1/n².',
       explanation:
-        'Discontinuous jumps in a square wave require high-frequency energy (1/n decay), whereas continuous slopes in a triangular wave converge rapidly (1/n²), and a pure cosine contains only one frequency.',
+        'Periodic signals decompose into discrete harmonic lines at n·f₀. Discontinuous jumps produce 1/n harmonic decay and Wilbraham–Gibbs ringing.',
       apply: () => {
-        setIsSteppingFrames(false);
-        setInputSource('math');
-        setParams({
-          ...DEFAULT_CT_PARAMS,
-          signalType: 'square',
-          amplitude: 2.0,
-          frequencyHz: 3.0,
-          phaseDeg: 0,
-          timeShiftSec: 0,
-          dcOffset: 0,
-          durationSec: 2.0,
-          maxFreqHz: 18,
-        });
         setActiveView('fourier');
-        setComparisonMode(true);
-        setFourierSubTab('mag-phase');
+        setFourierMode('series');
       },
     },
     {
@@ -977,9 +1113,9 @@ export function SignalGeneratorLab() {
       instructions:
         'Load this experiment (a = −3 s⁻¹), inspect |X(f)| and ∠X(f), then vary the Exponential Rate toward −1 s⁻¹ and −6 s⁻¹.',
       expectedObservation:
-        '|X(f)| forms a smooth low-pass Lorentzian curve peaking at f = 0 Hz with height A/a, while ∠X(f) follows −arctan(2πf/a). Faster decay widens the spectrum.',
+        '|X(f)| forms a smooth low-pass Lorentzian curve peaking at f = 0 Hz with height A/a, while ∠X(f) follows −arctan(2πf/a).',
       explanation:
-        'The time-frequency uncertainty principle states that faster decay in time (larger |a|) spreads energy across a wider band of frequencies. Switching to Real/Imaginary view confirms X(f) = A/(a + j2πf).',
+        'Faster decay in time (larger |a|) spreads energy across a wider band of frequencies. Real/Imaginary view confirms X(f) = A/(a + j2πf).',
       apply: () => {
         setIsSteppingFrames(false);
         setInputSource('math');
@@ -995,7 +1131,7 @@ export function SignalGeneratorLab() {
           maxFreqHz: 6,
         });
         setActiveView('fourier');
-        setComparisonMode(true);
+        setFourierMode('transform');
         setFourierSubTab('mag-phase');
       },
     },
@@ -1005,11 +1141,11 @@ export function SignalGeneratorLab() {
       objective:
         'Observe the exact −90° quadrature phase shift between a cosine signal x(t) and its Hilbert transform x̂(t).',
       instructions:
-        'Load this experiment and inspect x(t) (solid blue) alongside H{x(t)} (dashed green) on the same time axis.',
+        'Load this experiment and inspect x(t) (purple) alongside H{x(t)} (dashed teal) on the same time axis and in the analytic spectrum.',
       expectedObservation:
-        'For x(t) = A cos(2πft), x̂(t) equals A sin(2πft) — identical amplitude and frequency, delayed by one-quarter period (−90°).',
+        'For x(t) = A cos(2πft), x̂(t) equals A sin(2πft), and |Z(f)| suppresses negative frequencies while doubling positive frequencies.',
       explanation:
-        'In the frequency domain, the Hilbert Transform multiplies positive frequencies by −j (−90°) and negative frequencies by +j (+90°), transforming cos(ωt) into sin(ωt) and sin(ωt) into −cos(ωt).',
+        'The Hilbert Transform multiplies positive frequencies by −j (−90°) and negative frequencies by +j (+90°), yielding the one-sided analytic signal z(t) = x(t) + jH{x(t)}.',
       apply: () => {
         setIsSteppingFrames(false);
         setInputSource('math');
@@ -1033,11 +1169,11 @@ export function SignalGeneratorLab() {
       objective:
         'Generate z(t) = x(t) + jH{x(t)} and examine its instantaneous envelope |z(t)|, phase θ(t), and frequency f_i(t).',
       instructions:
-        'Load this experiment (composite of 4 Hz + 5.5 Hz cosines, creating a beating envelope) and view both Analytic Signal and Instantaneous Parameters.',
+        'Load this experiment (4 Hz + 5.5 Hz composite beating signal) and inspect Envelope |z(t)|, θ(t), and f_i(t).',
       expectedObservation:
-        'The red envelope |z(t)| smoothly traces the outer boundary of the beating waveform, while θ(t) increases monotonically and f_i(t) tracks the effective instantaneous frequency.',
+        'The green envelope |z(t)| smoothly traces the outer boundary of the beating waveform while f_i(t) tracks the effective frequency.',
       explanation:
-        'For a real bandpass signal, the analytic signal z(t) suppresses negative frequencies and isolates the true time-varying envelope |z(t)| = √(x² + x̂²) and instantaneous phase θ(t) = arg(z(t)).',
+        'For a real bandpass signal, the analytic signal z(t) isolates the true time-varying envelope |z(t)| = √(x² + x̂²) and instantaneous phase θ(t) = arg(z(t)).',
       apply: () => {
         setIsSteppingFrames(false);
         setInputSource('math');
@@ -1080,56 +1216,22 @@ export function SignalGeneratorLab() {
       },
     },
     {
-      id: 'exp-composite-ft',
-      title: '6. Linearity: Composite Signal Fourier Transform',
+      id: 'exp-superhet-link',
+      title: '6. End-to-End Superheterodyne Receiver Link',
       objective:
-        'Combine two sinusoidal signals of different frequencies and amplitudes and verify linearity in X(f).',
+        'Transmit the active signal through a physical RF channel and recover it with the 9-stage Superheterodyne Receiver.',
       instructions:
-        'Load this experiment (3 Hz Cosine, A=2 V + 7 Hz Sine, A=1.2 V) and switch between Magnitude/Phase and Real/Imaginary views.',
+        'Load this experiment to jump to Channel & Receiver, inspect Mixer sum/difference frequencies, RF preselector image rejection, and recovered output.',
       expectedObservation:
-        '|X(f)| shows two distinct pairs of peaks at ±3 Hz and ±7 Hz proportional to each component’s amplitude. In Real/Imaginary view, ±3 Hz appears in Re{X(f)} while ±7 Hz appears in Im{X(f)}.',
+        'RF carrier at 180 Hz mixes with LO at 225 Hz (high-side) down to IF = 45 Hz, passes through the IF filter, and recovers the original message.',
       explanation:
-        'Because the Fourier integral is linear, F{a x₁(t) + b x₂(t)} = a X₁(f) + b X₂(f). The even cosine component contributes purely real peaks and the odd sine component contributes purely imaginary peaks.',
+        'The superheterodyne architecture converts any tuned RF carrier to a fixed IF so high-selectivity IF filtering and stable demodulation work uniformly across stations.',
       apply: () => {
         setIsSteppingFrames(false);
         setInputSource('math');
-        setParams({
-          ...DEFAULT_CT_PARAMS,
-          signalType: 'composite',
-          dcOffset: 0,
-          durationSec: 2.0,
-          maxFreqHz: 12,
-          comp1: {
-            enabled: true,
-            type: 'cosine',
-            amplitude: 2.0,
-            frequencyHz: 3.0,
-            phaseDeg: 0,
-            timeShiftSec: 0,
-            expRate: -2,
-          },
-          comp2: {
-            enabled: true,
-            type: 'sine',
-            amplitude: 1.2,
-            frequencyHz: 7.0,
-            phaseDeg: 0,
-            timeShiftSec: 0,
-            expRate: -2,
-          },
-          comp3: {
-            enabled: false,
-            type: 'cosine',
-            amplitude: 0.5,
-            frequencyHz: 10.0,
-            phaseDeg: 0,
-            timeShiftSec: 0,
-            expRate: -2,
-          },
-        });
-        setActiveView('fourier');
-        setComparisonMode(true);
-        setFourierSubTab('real-imag');
+        setParams(DEFAULT_CT_PARAMS);
+        setSuperhetParams(createDefaultSuperhetParams(false));
+        setActiveView('channel');
       },
     },
   ];
@@ -1225,113 +1327,434 @@ export function SignalGeneratorLab() {
     </div>
   );
 
+  // Reusable Signal Input Source Controls (strictly signal generation only, no TX/Channel/RX)
+  const renderSignalSourcePanel = () => (
+    <aside className="space-y-5 rounded-lg border border-slate-200 bg-white p-5 lg:col-span-4">
+      <div className="space-y-2">
+        <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+          Signal Input Source
+        </div>
+        <InputSourceSelector value={inputSource} onChange={switchInputSource} compact />
+      </div>
+
+      {inputSource === 'math' && (
+        <>
+          <div className="space-y-2 border-t border-slate-100 pt-4">
+            <label
+              htmlFor="ct-signal-select"
+              className="text-xs font-semibold uppercase tracking-wider text-slate-500 block"
+            >
+              Continuous-Time Signal Type
+            </label>
+            <select
+              id="ct-signal-select"
+              value={params.signalType}
+              onChange={(e) => updateParam('signalType', e.target.value as CTSignalType)}
+              className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-900 focus:border-blue-600 focus:outline-none"
+            >
+              {SIGNAL_OPTIONS.map((opt) => (
+                <option key={opt.id} value={opt.id}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="rounded-md border border-slate-200 bg-slate-50 p-3.5">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              Active Mathematical Equation
+            </div>
+            <div className="mt-1.5 font-mono text-xs font-semibold text-slate-900 break-words leading-relaxed">
+              {signalData.equationText}
+            </div>
+          </div>
+        </>
+      )}
+
+      {inputSource === 'audio' && (
+        <div className="space-y-3">
+          <AudioSourceControls
+            audioData={audioData}
+            audioChannel={audioChannel}
+            onChannelChange={setAudioChannel}
+            audioStartSec={audioStartSec}
+            onStartSecChange={setAudioStartSec}
+            audioIntervalSec={audioIntervalSec}
+            onIntervalSecChange={setAudioIntervalSec}
+            maxIntervalSec={1.0}
+            onUploadFile={handleAudioUpload}
+            onLoadSample={handleLoadSampleAudio}
+            audioError={audioError}
+            origPlayUrl={audioPlayUrl}
+            preserveStereo={preserveStereo}
+            onPreserveStereoChange={setPreserveStereo}
+          />
+          <ControlSlider
+            label="Frequency Span (±fmax)"
+            value={audioMaxFreqHz}
+            min={200}
+            max={6000}
+            step={100}
+            unit="Hz"
+            decimals={0}
+            onChange={setAudioMaxFreqHz}
+          />
+
+          {(inputSource === 'audio' || inputSource === 'video') && (
+            <MultimediaPerformanceSection
+              fullAudioResult={inputSource === 'audio' ? fullAudioResult : null}
+              fullVideoResult={inputSource === 'video' ? fullVideoResult : null}
+              selectedFrameIdx={selectedFrameIdx}
+            />
+          )}
+        </div>
+      )}
+
+      {inputSource === 'video' && (
+        <div className="space-y-3">
+          <VideoSourceControls
+            videoMeta={videoMeta}
+            frames={videoFrames}
+            selectedFrameIdx={selectedFrameIdx}
+            onFrameIdxChange={setSelectedFrameIdx}
+            extractionMode={extractionMode}
+            onExtractionModeChange={setExtractionMode}
+            scanPosition={scanPosition}
+            onScanPositionChange={setScanPosition}
+            roiX={roiX}
+            onRoiXChange={setRoiX}
+            roiY={roiY}
+            onRoiYChange={setRoiY}
+            roiRadius={roiRadius}
+            onRoiRadiusChange={setRoiRadius}
+            videoComponent={videoComponent}
+            onVideoComponentChange={setVideoComponent}
+            onUploadFile={handleVideoUpload}
+            onLoadSample={handleLoadSampleVideo}
+            videoProgress={videoProgress}
+            videoError={videoError}
+            targetVideoFps={targetVideoFps}
+            onTargetVideoFpsChange={setTargetVideoFps}
+          />
+
+          <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={videoRemoveDc}
+              onChange={(e) => setVideoRemoveDc(e.target.checked)}
+              className="rounded border-slate-300 text-blue-600"
+            />
+            <span>Subtract DC Mean (highlights AC harmonics)</span>
+          </label>
+
+          {extractionMode === 'temporal-roi' ? (
+            <ControlSlider
+              label="Temporal Frequency Span (±fmax)"
+              value={videoTemporalMaxFreqHz}
+              min={2}
+              max={25}
+              step={1}
+              unit="Hz"
+              decimals={0}
+              onChange={setVideoTemporalMaxFreqHz}
+            />
+          ) : (
+            <ControlSlider
+              label="Spatial Frequency Span"
+              value={videoMaxFreqCycles}
+              min={6}
+              max={50}
+              step={2}
+              unit="cyc/scan"
+              decimals={0}
+              onChange={setVideoMaxFreqCycles}
+            />
+          )}
+        </div>
+      )}
+
+      {inputSource === 'math' && params.signalType !== 'composite' ? (
+        <div className="space-y-4 border-t border-slate-100 pt-4">
+          <ControlSlider
+            label="Amplitude (A)"
+            value={params.amplitude}
+            min={0.2}
+            max={5.0}
+            step={0.1}
+            unit="V"
+            decimals={2}
+            onChange={(v) => updateParam('amplitude', v)}
+          />
+
+          {hasFrequency && (
+            <>
+              <ControlSlider
+                label="Frequency (f)"
+                value={params.frequencyHz}
+                min={0.5}
+                max={20}
+                step={0.5}
+                unit="Hz"
+                decimals={1}
+                onChange={(v) => updateParam('frequencyHz', v)}
+              />
+              <ControlSlider
+                label="Phase Shift (φ)"
+                value={params.phaseDeg}
+                min={-180}
+                max={180}
+                step={15}
+                unit="deg"
+                decimals={0}
+                onChange={(v) => updateParam('phaseDeg', v)}
+              />
+            </>
+          )}
+
+          {params.signalType === 'exponential' && (
+            <div className="space-y-3">
+              <ControlSlider
+                label="Growth / Decay Rate (a)"
+                value={params.expRate}
+                min={-8.0}
+                max={4.0}
+                step={0.25}
+                unit="1/s"
+                decimals={2}
+                helperText={
+                  params.expRate < 0
+                    ? 'Decaying (a < 0)'
+                    : params.expRate > 0
+                      ? 'Growing (a > 0)'
+                      : 'Constant'
+                }
+                onChange={(v) => updateParam('expRate', v)}
+              />
+              <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={params.causalExponential}
+                  onChange={(e) => updateParam('causalExponential', e.target.checked)}
+                  className="rounded border-slate-300 text-blue-600"
+                />
+                <span>Causal u(t − t₀) (unchecked = two-sided e^(−|a||t − t₀|))</span>
+              </label>
+            </div>
+          )}
+
+          {params.signalType === 'impulse' && (
+            <ControlSlider
+              label="Numerical Pulse Width (ε)"
+              value={params.impulseWidthSec}
+              min={0.01}
+              max={0.08}
+              step={0.005}
+              unit="s"
+              decimals={3}
+              helperText="Unit-area approximation"
+              onChange={(v) => updateParam('impulseWidthSec', v)}
+            />
+          )}
+
+          {params.signalType === 'rect' && (
+            <ControlSlider
+              label="Pulse Duration (τ)"
+              value={params.pulseWidthSec}
+              min={0.05}
+              max={1.0}
+              step={0.05}
+              unit="s"
+              decimals={2}
+              helperText={`Zeros at ±${(1 / Math.max(0.05, params.pulseWidthSec)).toFixed(1)} Hz`}
+              onChange={(v) => updateParam('pulseWidthSec', v)}
+            />
+          )}
+
+          <ControlSlider
+            label="Time Shift (t₀)"
+            value={params.timeShiftSec}
+            min={-1.0}
+            max={1.0}
+            step={0.05}
+            unit="s"
+            decimals={2}
+            helperText="x(t − t₀)"
+            onChange={(v) => updateParam('timeShiftSec', v)}
+          />
+
+          <ControlSlider
+            label="DC Offset (C)"
+            value={params.dcOffset}
+            min={-3.0}
+            max={3.0}
+            step={0.1}
+            unit="V"
+            decimals={2}
+            onChange={(v) => updateParam('dcOffset', v)}
+          />
+        </div>
+      ) : inputSource === 'math' ? (
+        <div className="space-y-3 border-t border-slate-100 pt-4">
+          {renderComponentEditor('comp1', 'Component 1 · x₁(t)', params.comp1, false)}
+          {renderComponentEditor('comp2', 'Component 2 · x₂(t)', params.comp2, true)}
+          {renderComponentEditor('comp3', 'Component 3 · x₃(t)', params.comp3, true)}
+          <ControlSlider
+            label="DC Offset (C)"
+            value={params.dcOffset}
+            min={-3.0}
+            max={3.0}
+            step={0.1}
+            unit="V"
+            decimals={2}
+            onChange={(v) => updateParam('dcOffset', v)}
+          />
+        </div>
+      ) : null}
+
+      {inputSource === 'math' && (
+        <div className="space-y-4 border-t border-slate-100 pt-4">
+          <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+            Time &amp; Frequency Span
+          </span>
+          <ControlSlider
+            label="Signal Duration (T)"
+            value={params.durationSec}
+            min={0.5}
+            max={6.0}
+            step={0.5}
+            unit="s"
+            decimals={1}
+            helperText={`[−${(params.durationSec / 2).toFixed(1)}, +${(
+              params.durationSec / 2
+            ).toFixed(1)}] s`}
+            onChange={(v) => updateParam('durationSec', v)}
+          />
+          <ControlSlider
+            label="Frequency Span (±fmax)"
+            value={params.maxFreqHz}
+            min={4}
+            max={40}
+            step={2}
+            unit="Hz"
+            decimals={0}
+            onChange={(v) => updateParam('maxFreqHz', v)}
+          />
+        </div>
+      )}
+    </aside>
+  );
+
+  // Render Audio/Video preview card when applicable in Mathematical Analysis views
+  const renderMediaPreviewBanner = () => (
+    <>
+      {inputSource === 'audio' && (
+        <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-slate-900">
+              Audio Input Waveform (Full Duration · Selected Interval Highlighted)
+            </span>
+            <span className="font-mono text-slate-500">
+              Selected: [{audioInterval.actualStartSec.toFixed(2)},{' '}
+              {audioInterval.actualEndSec.toFixed(2)}] s ({audioInterval.rawSamples.length} samples)
+            </span>
+          </div>
+          <PlotlyChart
+            data={[
+              {
+                x: audioOverview.t,
+                y: audioOverview.left,
+                type: 'scatter',
+                mode: 'lines',
+                name: 'Left (Ch 1)',
+                line: { color: SIGNAL_COLORS.transmittedSignal, width: 1.1 },
+                opacity: audioChannel === 'left' ? 1 : 0.35,
+              },
+              ...(audioData.channels > 1
+                ? [
+                    {
+                      x: audioOverview.t,
+                      y: audioOverview.right,
+                      type: 'scatter' as const,
+                      mode: 'lines' as const,
+                      name: 'Right (Ch 2)',
+                      line: { color: SIGNAL_COLORS.recoveredSignal, width: 1.1 },
+                      opacity: audioChannel === 'right' ? 1 : 0.35,
+                    },
+                  ]
+                : []),
+              {
+                x: audioOverview.t,
+                y: audioOverview.mono,
+                type: 'scatter',
+                mode: 'lines',
+                name: 'Mono (L+R)/2',
+                line: { color: SIGNAL_COLORS.originalMessage, width: 1.2, dash: 'dot' as const },
+                opacity: audioChannel === 'mono' ? 0.95 : 0.25,
+              },
+            ]}
+            layout={{
+              xaxis: { title: { text: 'Audio Time t (s)' } },
+              yaxis: { title: { text: 'Amplitude' } },
+              shapes: [
+                {
+                  type: 'rect',
+                  x0: audioInterval.actualStartSec,
+                  x1: audioInterval.actualEndSec,
+                  y0: -1.05,
+                  y1: 1.05,
+                  fillcolor: 'rgba(124, 58, 237, 0.12)',
+                  line: { color: SIGNAL_COLORS.originalMessage, width: 1 },
+                },
+              ],
+            }}
+            height={180}
+          />
+        </div>
+      )}
+
+      {inputSource === 'video' && activeFrame && (
+        <VideoTransmissionStageCard
+          title="Extracted Video Frame, HTML5 Playback & 1D Signal Source"
+          subtitle={
+            extractionMode === 'temporal-roi'
+              ? `Tracks ROI (${roiX}, ${roiY}) r=${roiRadius} px across ${videoFrames.length} frames (${videoComponent.toUpperCase()}) · Range [${signalData.peakMin.toFixed(3)}, ${signalData.peakMax.toFixed(3)}]`
+              : `Slices 2D RGBA frame (${activeFrame.width}×${activeFrame.height} px) along ${extractionMode === 'horizontal' ? `row y=${scanPosition}` : `column x=${scanPosition}`} (${videoScan.sampleCount} samples, ${videoComponent.toUpperCase()}).`
+          }
+          videoObjectUrl={videoObjectUrl}
+          activeFrame={activeFrame}
+          framesLength={videoFrames.length}
+          selectedFrameIdx={selectedFrameIdx}
+          onFrameIdxChange={setSelectedFrameIdx}
+          isSteppingFrames={isSteppingFrames}
+          onToggleStepping={() => setIsSteppingFrames((v) => !v)}
+          extractionMode={extractionMode}
+          scanPosition={scanPosition}
+          roiX={roiX}
+          roiY={roiY}
+          roiRadius={roiRadius}
+          videoComponent={videoComponent}
+        />
+      )}
+    </>
+  );
+
+  const sm = superhetResult?.metrics;
+
   return (
     <div className="space-y-6">
-      {/* Lab Header & Primary Transform Actions */}
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-slate-200 bg-white px-5 py-4">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900">
-            Continuous-Time Signal Generation &amp; Transformation
-          </h1>
-          <p className="mt-0.5 text-xs text-slate-600">
-            Generate continuous-time signals, evaluate the Fourier Transform X(f), and investigate the
-            Hilbert Transform H&#123;x(t)&#125; and analytic signal z(t).
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              setGenerationNonce((n) => n + 1);
-              setActiveView('time');
-            }}
-            className={`flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
-              activeView === 'time'
-                ? 'border-blue-600 bg-blue-600 text-white'
-                : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-            }`}
-          >
-            <Activity className="h-3.5 w-3.5" />
-            Generate Signal
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setGenerationNonce((n) => n + 1);
-              setActiveView('fourier');
-            }}
-            className={`flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
-              activeView === 'fourier'
-                ? 'border-cyan-700 bg-cyan-700 text-white'
-                : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-            }`}
-          >
-            <Waves className="h-3.5 w-3.5" />
-            Apply Fourier Transform
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setGenerationNonce((n) => n + 1);
-              setActiveView('hilbert');
-            }}
-            className={`flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
-              activeView === 'hilbert'
-                ? 'border-emerald-700 bg-emerald-700 text-white'
-                : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-            }`}
-          >
-            <Sparkles className="h-3.5 w-3.5" />
-            Apply Hilbert Transform
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setGenerationNonce((n) => n + 1);
-              setActiveView('channel');
-            }}
-            className={`flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
-              activeView === 'channel'
-                ? 'border-indigo-700 bg-indigo-700 text-white'
-                : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-            }`}
-          >
-            <Radio className="h-3.5 w-3.5" />
-            Channel &amp; Receiver
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setGenerationNonce((n) => n + 1);
-              setActiveView('performance');
-            }}
-            className={`flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
-              activeView === 'performance'
-                ? 'border-slate-900 bg-slate-900 text-white'
-                : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-            }`}
-          >
-            <BarChart3 className="h-3.5 w-3.5" />
-            Performance Analysis
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setComparisonMode((c) => !c)}
-            className={`flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
-              comparisonMode
-                ? 'border-slate-900 bg-slate-900 text-white'
-                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-            }`}
-          >
-            <Columns2 className="h-3.5 w-3.5" />
-            Comparison Mode
-          </button>
+      {/* Lab Header & Two-Group 6-Section Navigation */}
+      <div className="rounded-lg border border-slate-200 bg-white px-5 py-4 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h1 className="text-xl font-bold text-slate-900">
+              Lab 1: Continuous-Time Signal Analysis &amp; End-to-End Simulation
+            </h1>
+            <p className="mt-0.5 text-xs text-slate-600">
+              Part I: Signal &amp; Spectrum, Fourier Analysis (Transform &amp; Series), and Hilbert
+              Transform. Part II: Full End-to-End TX → Channel → Superheterodyne Receiver,
+              Performance Analysis &amp; Comparison Mode.
+            </p>
+          </div>
 
           <button
             type="button"
@@ -1339,186 +1762,512 @@ export function SignalGeneratorLab() {
               setIsSteppingFrames(false);
               setInputSource('math');
               setParams(DEFAULT_CT_PARAMS);
-              setActiveView('time');
-              setComparisonMode(true);
+              setSuperhetParams(createDefaultSuperhetParams(false));
+              setActiveView('signal-spectrum');
             }}
             className="flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
           >
             <RotateCcw className="h-3.5 w-3.5" />
-            Reset
+            Reset Lab
           </button>
+        </div>
+
+        {/* 6 Organized Sections grouped cleanly into Analysis vs End-to-End Simulation */}
+        <div className="grid grid-cols-1 gap-3 border-t border-slate-100 pt-3 lg:grid-cols-2">
+          <div className="space-y-1.5">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+              Signal Generation &amp; Mathematical Analysis
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setGenerationNonce((n) => n + 1);
+                  setActiveView('signal-spectrum');
+                }}
+                className={`flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
+                  activeView === 'signal-spectrum'
+                    ? 'border-purple-700 bg-purple-700 text-white'
+                    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <Activity className="h-3.5 w-3.5" />
+                1. Signal &amp; Spectrum
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setGenerationNonce((n) => n + 1);
+                  setActiveView('fourier');
+                }}
+                className={`flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
+                  activeView === 'fourier'
+                    ? 'border-cyan-700 bg-cyan-700 text-white'
+                    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <Waves className="h-3.5 w-3.5" />
+                2. Fourier Analysis
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setGenerationNonce((n) => n + 1);
+                  setActiveView('hilbert');
+                }}
+                className={`flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
+                  activeView === 'hilbert'
+                    ? 'border-teal-700 bg-teal-700 text-white'
+                    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                3. Hilbert Transform
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+              End-to-End Communication Simulation
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setGenerationNonce((n) => n + 1);
+                  setActiveView('channel');
+                }}
+                className={`flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
+                  activeView === 'channel'
+                    ? 'border-blue-600 bg-blue-600 text-white'
+                    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <Radio className="h-3.5 w-3.5" />
+                4. Channel &amp; Receiver
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setGenerationNonce((n) => n + 1);
+                  setActiveView('performance');
+                }}
+                className={`flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
+                  activeView === 'performance'
+                    ? 'border-slate-900 bg-slate-900 text-white'
+                    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <BarChart3 className="h-3.5 w-3.5" />
+                5. Performance Analysis
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setGenerationNonce((n) => n + 1);
+                  setActiveView('comparison');
+                }}
+                className={`flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
+                  activeView === 'comparison'
+                    ? 'border-emerald-700 bg-emerald-700 text-white'
+                    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <Columns2 className="h-3.5 w-3.5" />
+                6. Comparison Mode
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 
-      {/* Main Split Console */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* Left Control Deck */}
-        <aside className="space-y-5 rounded-lg border border-slate-200 bg-white p-5 lg:col-span-4">
-          {/* Input Source Mode Selector */}
-          <div className="space-y-2">
-            <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-              Signal Input Source
+      {/* ==================================================================
+          SECTION 1: SIGNAL & SPECTRUM (Pure Signal Generation & Analysis)
+         ================================================================== */}
+      {activeView === 'signal-spectrum' && (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          {renderSignalSourcePanel()}
+          <div className="space-y-5 lg:col-span-8">
+            {renderMediaPreviewBanner()}
+
+            {/* Readout Summary */}
+            <div className="grid grid-cols-2 gap-3 rounded-lg border border-slate-200 bg-white p-4 sm:grid-cols-6">
+              <div className="rounded bg-slate-50 p-2.5">
+                <div className="text-[11px] text-slate-500">Signal Duration</div>
+                <div className="mt-0.5 font-mono text-sm font-semibold text-slate-900 tabular-nums">
+                  {signalDurationDisplay.toFixed(3)} s
+                </div>
+              </div>
+              <div className="rounded bg-slate-50 p-2.5">
+                <div className="text-[11px] text-slate-500">Frequency Span</div>
+                <div className="mt-0.5 font-mono text-sm font-semibold text-slate-900 tabular-nums">
+                  ±{activeMaxFreq} {inputSource === 'video' && extractionMode !== 'temporal-roi' ? 'cyc' : 'Hz'}
+                </div>
+              </div>
+              <div className="rounded bg-slate-50 p-2.5">
+                <div className="text-[11px] text-slate-500">Peak Max</div>
+                <div className="mt-0.5 font-mono text-sm font-semibold text-slate-900 tabular-nums">
+                  {signalData.peakMax.toFixed(3)} V
+                </div>
+              </div>
+              <div className="rounded bg-slate-50 p-2.5">
+                <div className="text-[11px] text-slate-500">Peak Min</div>
+                <div className="mt-0.5 font-mono text-sm font-semibold text-slate-900 tabular-nums">
+                  {signalData.peakMin.toFixed(3)} V
+                </div>
+              </div>
+              <div className="rounded bg-slate-50 p-2.5">
+                <div className="text-[11px] text-slate-500">Mean Value</div>
+                <div className="mt-0.5 font-mono text-sm font-semibold text-slate-900 tabular-nums">
+                  {signalData.meanValue.toFixed(3)} V
+                </div>
+              </div>
+              <div className="rounded bg-slate-50 p-2.5">
+                <div className="text-[11px] text-slate-500">Energy ∫x²dt</div>
+                <div className="mt-0.5 font-mono text-sm font-semibold text-slate-900 tabular-nums">
+                  {signalData.energyEstimate.toFixed(3)} V²·s
+                </div>
+              </div>
             </div>
-            <InputSourceSelector
-              value={inputSource}
-              onChange={(src) => {
-                setIsSteppingFrames(false);
-                setInputSource(src);
-                if (src === 'audio') {
-                  setLinkCarrierHz(4000);
-                  setLinkLpfHz(1500);
-                } else {
-                  setLinkCarrierHz(90);
-                  setLinkLpfHz(24);
-                }
-              }}
-              compact
-            />
+
+            <PlotlyChart data={timeTraces} layout={timeLayout} height={300} />
+
+            <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+              <PlotlyChart data={fourierMagTraces} layout={fourierMagLayout} height={270} />
+              <PlotlyChart data={fourierPhaseTraces} layout={fourierPhaseLayout} height={270} />
+            </div>
+
+            {/* Dominant Frequency Components */}
+            <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-sm font-semibold text-slate-900">
+                  Dominant Frequency Components
+                </h2>
+                <span className="font-mono text-xs text-slate-500">
+                  Window Duration: {signalDurationDisplay.toFixed(2)} s · Span: ±{activeMaxFreq}
+                </span>
+              </div>
+              {fourierData.dominantFrequencies.length > 0 ? (
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                  {fourierData.dominantFrequencies.map((pk, idx) => (
+                    <div
+                      key={`${pk.frequencyHz}-${idx}`}
+                      className="rounded border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs tabular-nums"
+                    >
+                      <div className="text-[11px] text-slate-500">Component {idx + 1}</div>
+                      <div className="font-semibold text-purple-800">
+                        {pk.frequencyHz.toFixed(2)} Hz · |X|={pk.magnitude.toFixed(3)}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-slate-600">
+                  Broadband / DC-centered spectrum with continuous energy distribution.
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ==================================================================
+          SECTION 2: FOURIER ANALYSIS (Fourier Transform + Fourier Series)
+         ================================================================== */}
+      {activeView === 'fourier' && (
+        <div className="space-y-5">
+          {/* Sub-mode switcher: A. Fourier Transform vs B. Fourier Series */}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-5 py-3">
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                Fourier Analysis Mode:
+              </span>
+              <div className="flex items-center gap-1 rounded-md bg-slate-100 p-1">
+                <button
+                  type="button"
+                  onClick={() => setFourierMode('transform')}
+                  className={`rounded px-3 py-1 text-xs font-semibold whitespace-nowrap ${
+                    fourierMode === 'transform'
+                      ? 'bg-white text-cyan-800 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  A. Fourier Transform (CTFT)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFourierMode('series')}
+                  className={`rounded px-3 py-1 text-xs font-semibold whitespace-nowrap ${
+                    fourierMode === 'series'
+                      ? 'bg-white text-cyan-800 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  B. Fourier Series (Periodic)
+                </button>
+              </div>
+            </div>
+
+            <div className="text-xs text-slate-600">
+              {fourierMode === 'transform'
+                ? 'Continuous spectrum X(f) for finite-energy & general continuous-time signals'
+                : 'Discrete harmonic decomposition (a₀, aₙ, bₙ, Cₙ) for periodic signals'}
+            </div>
           </div>
 
-          {inputSource === 'math' && (
-            <>
-              <div className="space-y-2 border-t border-slate-100 pt-4">
-                <label
-                  htmlFor="ct-signal-select"
-                  className="text-xs font-semibold uppercase tracking-wider text-slate-500 block"
-                >
-                  Continuous-Time Signal Type
-                </label>
-                <select
-                  id="ct-signal-select"
-                  value={params.signalType}
-                  onChange={(e) => updateParam('signalType', e.target.value as CTSignalType)}
-                  className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-900 focus:border-blue-600 focus:outline-none"
-                >
-                  {SIGNAL_OPTIONS.map((opt) => (
-                    <option key={opt.id} value={opt.id}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
+          {fourierMode === 'transform' ? (
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+              {renderSignalSourcePanel()}
+              <div className="space-y-4 lg:col-span-8">
+                {renderMediaPreviewBanner()}
+
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-4 py-2.5">
+                  <div className="text-xs text-slate-700">
+                    <span className="font-semibold text-slate-900">
+                      Continuous-Time Fourier Transform:{' '}
+                    </span>
+                    <span className="font-mono">X(f) = ∫ x(t) e^(−j2πft) dt</span>
+                  </div>
+
+                  <div className="flex items-center gap-1 rounded-md bg-slate-100 p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setFourierSubTab('mag-phase')}
+                      className={`rounded px-2.5 py-1 text-xs font-medium whitespace-nowrap ${
+                        fourierSubTab === 'mag-phase'
+                          ? 'bg-white text-slate-900 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Magnitude &amp; Phase
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFourierSubTab('real-imag')}
+                      className={`rounded px-2.5 py-1 text-xs font-medium whitespace-nowrap ${
+                        fourierSubTab === 'real-imag'
+                          ? 'bg-white text-slate-900 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Real &amp; Imaginary
+                    </button>
+                  </div>
+                </div>
+
+                <PlotlyChart data={timeTraces} layout={timeLayout} height={240} />
+
+                {fourierSubTab === 'mag-phase' ? (
+                  <div className="space-y-4">
+                    <PlotlyChart data={fourierMagTraces} layout={fourierMagLayout} height={280} />
+                    <PlotlyChart
+                      data={fourierPhaseTraces}
+                      layout={fourierPhaseLayout}
+                      height={240}
+                    />
+                  </div>
+                ) : (
+                  <PlotlyChart
+                    data={fourierRealImagTraces}
+                    layout={fourierRealImagLayout}
+                    height={340}
+                  />
+                )}
+
+                <div className="rounded-lg border border-slate-200 bg-white p-5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="text-sm font-semibold text-slate-900">
+                      Dominant Spectral Peaks &amp; Transform Notes
+                    </h2>
+                    <span className="text-xs text-slate-500">
+                      Duration T = {signalDurationDisplay.toFixed(2)} s · Span ±{activeMaxFreq}
+                    </span>
+                  </div>
+                  <p className="text-xs leading-relaxed text-slate-700">
+                    {fourierData.theoreticalSummary}
+                  </p>
+                  {fourierData.dominantFrequencies.length > 0 && (
+                    <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 pt-1">
+                      {fourierData.dominantFrequencies.map((pk, idx) => (
+                        <div
+                          key={`${pk.frequencyHz}-${idx}`}
+                          className="rounded border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs tabular-nums"
+                        >
+                          <div className="text-[11px] text-slate-500">Peak {idx + 1}</div>
+                          <div className="font-semibold text-slate-900">
+                            {pk.frequencyHz.toFixed(2)} Hz · {pk.magnitude.toFixed(3)} V·s
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          ) : (
+            <FourierSeriesPanel />
+          )}
+        </div>
+      )}
+
+      {/* ==================================================================
+          SECTION 3: HILBERT TRANSFORM (Pure Mathematical Analysis)
+         ================================================================== */}
+      {activeView === 'hilbert' && (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          {renderSignalSourcePanel()}
+          <div className="space-y-4 lg:col-span-8">
+            {renderMediaPreviewBanner()}
+
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-4 py-2.5">
+              <div className="text-xs text-slate-700">
+                <span className="font-semibold text-slate-900">Hilbert &amp; Analytic Signal: </span>
+                <span className="font-mono">z(t) = x(t) + jH&#123;x(t)&#125;</span>
               </div>
 
-              {/* Live Equation Card */}
-              <div className="rounded-md border border-slate-200 bg-slate-50 p-3.5">
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                  Active Mathematical Equation
+              <div className="flex items-center gap-1 rounded-md bg-slate-100 p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setHilbertSubTab('pair-analytic')}
+                  className={`rounded px-2.5 py-1 text-xs font-medium whitespace-nowrap ${
+                    hilbertSubTab === 'pair-analytic'
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Hilbert Pair, Analytic z(t) &amp; Spectrum
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setHilbertSubTab('instantaneous')}
+                  className={`rounded px-2.5 py-1 text-xs font-medium whitespace-nowrap ${
+                    hilbertSubTab === 'instantaneous'
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Instantaneous Amplitude, Phase &amp; Freq
+                </button>
+              </div>
+            </div>
+
+            {hilbertSubTab === 'pair-analytic' ? (
+              <div className="space-y-4">
+                <PlotlyChart data={hilbertPairTraces} layout={hilbertPairLayout} height={280} />
+                <PlotlyChart data={analyticTraces} layout={analyticLayout} height={280} />
+                <PlotlyChart
+                  data={[
+                    {
+                      x: hilbertAnalyticSpectrum.f,
+                      y: hilbertAnalyticSpectrum.xMag,
+                      type: 'scatter',
+                      mode: 'lines',
+                      name: '|X(f)| Real Signal Spectrum',
+                      line: { color: SIGNAL_COLORS.originalMessage, width: 1.9 },
+                    },
+                    {
+                      x: hilbertAnalyticSpectrum.f,
+                      y: hilbertAnalyticSpectrum.zMag,
+                      type: 'scatter',
+                      mode: 'lines',
+                      name: '|Z(f)| Analytic Signal Spectrum (2U(f)X(f))',
+                      line: { color: SIGNAL_COLORS.localOscillator, width: 2.0, dash: 'dash' },
+                    },
+                  ]}
+                  layout={{
+                    title: {
+                      text: 'Frequency Domain: Real Signal |X(f)| vs. One-Sided Analytic Spectrum |Z(f)|',
+                    },
+                    xaxis: { title: { text: freqUnitLabel }, range: [-activeMaxFreq, activeMaxFreq] },
+                    yaxis: { title: { text: 'Magnitude' }, rangemode: 'tozero' },
+                  }}
+                  height={250}
+                />
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <PlotlyChart data={analyticTraces} layout={analyticLayout} height={260} />
+                <PlotlyChart data={instPhaseTraces} layout={instPhaseLayout} height={235} />
+                <PlotlyChart data={instFreqTraces} layout={instFreqLayout} height={235} />
+              </div>
+            )}
+
+            <div className="rounded-lg border border-slate-200 bg-white p-5 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-sm font-semibold text-slate-900">
+                  Hilbert Transform &amp; Analytic Signal Interpretation
+                </h2>
+                {hilbertData.measuredPhaseShiftDeg !== null && (
+                  <span className="font-mono text-xs font-semibold text-teal-700 tabular-nums">
+                    Measured Quadrature Shift: {hilbertData.measuredPhaseShiftDeg.toFixed(2)}°
+                  </span>
+                )}
+              </div>
+              <p className="text-xs leading-relaxed text-slate-700">
+                {hilbertData.theoreticalRelationship}
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ==================================================================
+          SECTION 4: CHANNEL & RECEIVER (Complete End-to-End Superheterodyne)
+         ================================================================== */}
+      {activeView === 'channel' && (
+        <div className="space-y-5">
+          {/* Message Source Selector Strip */}
+          <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  Stage A: Message Source Selection
                 </div>
-                <div className="mt-1.5 font-mono text-xs font-semibold text-slate-900 break-words leading-relaxed">
+                <div className="mt-0.5 font-mono text-xs text-slate-700">
                   {signalData.equationText}
                 </div>
               </div>
-            </>
-          )}
-
-          {inputSource === 'audio' && (
-            <div className="space-y-3">
-              <AudioSourceControls
-                audioData={audioData}
-                audioChannel={audioChannel}
-                onChannelChange={setAudioChannel}
-                audioStartSec={audioStartSec}
-                onStartSecChange={setAudioStartSec}
-                audioIntervalSec={audioIntervalSec}
-                onIntervalSecChange={setAudioIntervalSec}
-                maxIntervalSec={1.0}
-                onUploadFile={handleAudioUpload}
-                onLoadSample={handleLoadSampleAudio}
-                audioError={audioError}
-                origPlayUrl={audioPlayUrl}
-              />
-              <ControlSlider
-                label="Fourier Span (±fmax)"
-                value={audioMaxFreqHz}
-                min={200}
-                max={6000}
-                step={100}
-                unit="Hz"
-                decimals={0}
-                onChange={setAudioMaxFreqHz}
-              />
+              <div className="w-full sm:w-80">
+                <InputSourceSelector value={inputSource} onChange={switchInputSource} compact />
+              </div>
             </div>
-          )}
 
-          {inputSource === 'video' && (
-            <div className="space-y-3">
-              <VideoSourceControls
-                videoMeta={videoMeta}
-                frames={videoFrames}
-                selectedFrameIdx={selectedFrameIdx}
-                onFrameIdxChange={setSelectedFrameIdx}
-                extractionMode={extractionMode}
-                onExtractionModeChange={setExtractionMode}
-                scanPosition={scanPosition}
-                onScanPositionChange={setScanPosition}
-                roiX={roiX}
-                onRoiXChange={setRoiX}
-                roiY={roiY}
-                onRoiYChange={setRoiY}
-                roiRadius={roiRadius}
-                onRoiRadiusChange={setRoiRadius}
-                videoComponent={videoComponent}
-                onVideoComponentChange={setVideoComponent}
-                onUploadFile={handleVideoUpload}
-                onLoadSample={handleLoadSampleVideo}
-                videoProgress={videoProgress}
-                videoError={videoError}
-              />
-
-              <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={videoRemoveDc}
-                  onChange={(e) => setVideoRemoveDc(e.target.checked)}
-                  className="rounded border-slate-300 text-blue-600"
-                />
-                <span>Subtract DC Mean (highlights AC harmonics)</span>
-              </label>
-
-              {extractionMode === 'temporal-roi' ? (
+            {inputSource === 'math' && (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-4 border-t border-slate-100 pt-3">
+                <div>
+                  <label className="text-[11px] font-semibold text-slate-600 block mb-1">
+                    Waveform Type
+                  </label>
+                  <select
+                    value={params.signalType}
+                    onChange={(e) => updateParam('signalType', e.target.value as CTSignalType)}
+                    className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                  >
+                    {SIGNAL_OPTIONS.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
                 <ControlSlider
-                  label="Fourier Temporal Span (±fmax)"
-                  value={videoTemporalMaxFreqHz}
-                  min={2}
-                  max={25}
-                  step={1}
-                  unit="Hz"
-                  decimals={0}
-                  onChange={setVideoTemporalMaxFreqHz}
+                  label="Message Amplitude"
+                  value={params.amplitude}
+                  min={0.2}
+                  max={5.0}
+                  step={0.1}
+                  unit="V"
+                  decimals={1}
+                  onChange={(v) => updateParam('amplitude', v)}
                 />
-              ) : (
-                <ControlSlider
-                  label="Fourier Spatial Span"
-                  value={videoMaxFreqCycles}
-                  min={6}
-                  max={50}
-                  step={2}
-                  unit="cyc/scan"
-                  decimals={0}
-                  onChange={setVideoMaxFreqCycles}
-                />
-              )}
-            </div>
-          )}
-
-          {/* Mathematical Signal Parameters (only shown in Math mode) */}
-          {inputSource === 'math' && params.signalType !== 'composite' ? (
-            <div className="space-y-4 border-t border-slate-100 pt-4">
-              <ControlSlider
-                label="Amplitude (A)"
-                value={params.amplitude}
-                min={0.2}
-                max={5.0}
-                step={0.1}
-                unit="V"
-                decimals={2}
-                onChange={(v) => updateParam('amplitude', v)}
-              />
-
-              {hasFrequency && (
-                <>
+                {hasFrequency && (
                   <ControlSlider
-                    label="Frequency (f)"
+                    label="Message Frequency"
                     value={params.frequencyHz}
                     min={0.5}
                     max={20}
@@ -1527,740 +2276,277 @@ export function SignalGeneratorLab() {
                     decimals={1}
                     onChange={(v) => updateParam('frequencyHz', v)}
                   />
-                  <ControlSlider
-                    label="Phase Shift (φ)"
-                    value={params.phaseDeg}
-                    min={-180}
-                    max={180}
-                    step={15}
-                    unit="deg"
-                    decimals={0}
-                    onChange={(v) => updateParam('phaseDeg', v)}
-                  />
-                </>
-              )}
-
-              {params.signalType === 'exponential' && (
-                <div className="space-y-3">
-                  <ControlSlider
-                    label="Growth / Decay Rate (a)"
-                    value={params.expRate}
-                    min={-8.0}
-                    max={4.0}
-                    step={0.25}
-                    unit="1/s"
-                    decimals={2}
-                    helperText={params.expRate < 0 ? 'Decaying (a < 0)' : params.expRate > 0 ? 'Growing (a > 0)' : 'Constant'}
-                    onChange={(v) => updateParam('expRate', v)}
-                  />
-                  <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={params.causalExponential}
-                      onChange={(e) => updateParam('causalExponential', e.target.checked)}
-                      className="rounded border-slate-300 text-blue-600"
-                    />
-                    <span>Causal u(t − t₀) (unchecked = two-sided e^(−|a||t − t₀|))</span>
-                  </label>
-                </div>
-              )}
-
-              {params.signalType === 'impulse' && (
+                )}
                 <ControlSlider
-                  label="Numerical Pulse Width (ε)"
-                  value={params.impulseWidthSec}
-                  min={0.01}
-                  max={0.08}
-                  step={0.005}
+                  label="Duration (T)"
+                  value={params.durationSec}
+                  min={0.5}
+                  max={4.0}
+                  step={0.5}
                   unit="s"
-                  decimals={3}
-                  helperText="Unit-area approximation"
-                  onChange={(v) => updateParam('impulseWidthSec', v)}
+                  decimals={1}
+                  onChange={(v) => updateParam('durationSec', v)}
                 />
-              )}
-
-              {params.signalType === 'rect' && (
-                <ControlSlider
-                  label="Pulse Duration (τ)"
-                  value={params.pulseWidthSec}
-                  min={0.05}
-                  max={1.0}
-                  step={0.05}
-                  unit="s"
-                  decimals={2}
-                  helperText={`Zeros at ±${(1 / Math.max(0.05, params.pulseWidthSec)).toFixed(1)} Hz`}
-                  onChange={(v) => updateParam('pulseWidthSec', v)}
-                />
-              )}
-
-              <ControlSlider
-                label="Time Shift (t₀)"
-                value={params.timeShiftSec}
-                min={-1.0}
-                max={1.0}
-                step={0.05}
-                unit="s"
-                decimals={2}
-                helperText="x(t − t₀)"
-                onChange={(v) => updateParam('timeShiftSec', v)}
-              />
-
-              <ControlSlider
-                label="DC Offset (C)"
-                value={params.dcOffset}
-                min={-3.0}
-                max={3.0}
-                step={0.1}
-                unit="V"
-                decimals={2}
-                onChange={(v) => updateParam('dcOffset', v)}
-              />
-            </div>
-          ) : inputSource === 'math' ? (
-            <div className="space-y-3 border-t border-slate-100 pt-4">
-              {renderComponentEditor('comp1', 'Component 1 · x₁(t)', params.comp1, false)}
-              {renderComponentEditor('comp2', 'Component 2 · x₂(t)', params.comp2, true)}
-              {renderComponentEditor('comp3', 'Component 3 · x₃(t)', params.comp3, true)}
-              <ControlSlider
-                label="DC Offset (C)"
-                value={params.dcOffset}
-                min={-3.0}
-                max={3.0}
-                step={0.1}
-                unit="V"
-                decimals={2}
-                onChange={(v) => updateParam('dcOffset', v)}
-              />
-            </div>
-          ) : null}
-
-          {/* Observation Window & Frequency Axis (Math mode) */}
-          {inputSource === 'math' && (
-            <div className="space-y-4 border-t border-slate-100 pt-4">
-              <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                Time &amp; Frequency Span
-              </span>
-              <ControlSlider
-                label="Signal Duration (T)"
-                value={params.durationSec}
-                min={0.5}
-                max={6.0}
-                step={0.5}
-                unit="s"
-                decimals={1}
-                helperText={`[−${(params.durationSec / 2).toFixed(1)}, +${(
-                  params.durationSec / 2
-                ).toFixed(1)}] s`}
-                onChange={(v) => updateParam('durationSec', v)}
-              />
-              <ControlSlider
-                label="Fourier Frequency Span (±fmax)"
-                value={params.maxFreqHz}
-                min={4}
-                max={40}
-                step={2}
-                unit="Hz"
-                decimals={0}
-                onChange={(v) => updateParam('maxFreqHz', v)}
-              />
-            </div>
-          )}
-
-          {/* Concept 3: Transmitter, AWGN Channel & Receiver Controls */}
-          <div className="space-y-3 border-t border-slate-100 pt-4">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 block">
-              Transmitter · Channel · Receiver Stage
-            </span>
-
-            <div className="grid grid-cols-2 gap-1 rounded-md bg-slate-100 p-1">
-              {(
-                [
-                  ['direct', 'Baseband TX'],
-                  ['am', 'AM Carrier'],
-                  ['dsb-sc', 'DSB-SC TX'],
-                  ['ssb-usb', 'SSB-USB TX'],
-                ] as const
-              ).map(([mId, mLabel]) => (
-                <button
-                  key={mId}
-                  type="button"
-                  onClick={() => {
-                    setLinkMode(mId);
-                    setActiveView('channel');
-                  }}
-                  className={`rounded px-2 py-1 text-[11px] font-semibold transition-colors whitespace-nowrap ${
-                    linkMode === mId
-                      ? 'bg-white text-indigo-700 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  {mLabel}
-                </button>
-              ))}
-            </div>
-
-            {linkMode !== 'direct' && (
-              <ControlSlider
-                label="Carrier Frequency (fc)"
-                value={effectiveLinkCarrierHz}
-                min={inputSource === 'audio' ? 2500 : 30}
-                max={inputSource === 'audio' ? 8000 : 250}
-                step={inputSource === 'audio' ? 250 : 10}
-                unit="Hz"
-                decimals={0}
-                onChange={setLinkCarrierHz}
-              />
-            )}
-
-            {linkMode === 'am' && (
-              <ControlSlider
-                label="AM Modulation Index (μ)"
-                value={linkModIndex}
-                min={0.2}
-                max={1.2}
-                step={0.05}
-                unit="—"
-                decimals={2}
-                onChange={setLinkModIndex}
-              />
-            )}
-
-            <ChannelControlsCard
-              channelMode={linkChannelMode}
-              onChannelModeChange={setLinkChannelMode}
-              channelGain={linkGain}
-              onChannelGainChange={setLinkGain}
-              noiseEnabled={linkNoiseEnabled}
-              onNoiseEnabledChange={setLinkNoiseEnabled}
-              channelSnrDb={linkSnrDb}
-              onChannelSnrDbChange={setLinkSnrDb}
-              bandwidthLimitEnabled={linkBwEnabled}
-              onBandwidthLimitEnabledChange={setLinkBwEnabled}
-              channelBandwidthHz={effectiveLinkBwHz}
-              onChannelBandwidthHzChange={setLinkBwHz}
-              bwMinHz={inputSource === 'audio' ? 800 : 4}
-              bwMaxHz={inputSource === 'audio' ? 6000 : 120}
-              bwStepHz={inputSource === 'audio' ? 100 : 2}
-              phaseDistortionDeg={linkPhaseDistDeg}
-              onPhaseDistortionDegChange={setLinkPhaseDistDeg}
-              freqSelectiveEnabled={linkFreqSelEnabled}
-              onFreqSelectiveEnabledChange={setLinkFreqSelEnabled}
-              freqSelectiveTiltDb={linkFreqSelTiltDb}
-              onFreqSelectiveTiltDbChange={setLinkFreqSelTiltDb}
-              freqSelectiveNotchDepthDb={linkFreqSelNotchDb}
-              onFreqSelectiveNotchDepthDbChange={setLinkFreqSelNotchDb}
-            />
-
-            <ControlSlider
-              label="Receiver LPF Cutoff"
-              value={effectiveLinkLpfHz}
-              min={inputSource === 'audio' ? 800 : 5}
-              max={inputSource === 'audio' ? 4000 : 80}
-              step={inputSource === 'audio' ? 100 : 1}
-              unit="Hz"
-              decimals={0}
-              onChange={setLinkLpfHz}
-            />
-
-            <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={linkAgcEnabled}
-                onChange={(e) => setLinkAgcEnabled(e.target.checked)}
-                className="rounded border-slate-300 text-indigo-600"
-              />
-              <span>Enable Receiver AGC (1/g Compensation)</span>
-            </label>
-          </div>
-        </aside>
-
-        {/* Right Interactive Visualization Stage */}
-        <div className="space-y-5 lg:col-span-8">
-          {/* Audio Input Preview Card (Original Stereo/Mono Overview) */}
-          {inputSource === 'audio' && (
-            <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span className="font-semibold text-slate-900">
-                  Original Audio Waveform (Full Duration · Selected Interval Highlighted)
-                </span>
-                <span className="font-mono text-slate-500">
-                  Selected: [{audioInterval.actualStartSec.toFixed(2)}, {audioInterval.actualEndSec.toFixed(2)}] s ({audioInterval.rawSamples.length} samples)
-                </span>
               </div>
-              <PlotlyChart
-                data={[
-                  {
-                    x: audioOverview.t,
-                    y: audioOverview.left,
-                    type: 'scatter',
-                    mode: 'lines',
-                    name: 'Left (Ch 1)',
-                    line: { color: '#2563eb', width: 1.1 },
-                    opacity: audioChannel === 'left' ? 1 : 0.35,
-                  },
-                  ...(audioData.channels > 1
-                    ? [
-                        {
-                          x: audioOverview.t,
-                          y: audioOverview.right,
-                          type: 'scatter' as const,
-                          mode: 'lines' as const,
-                          name: 'Right (Ch 2)',
-                          line: { color: '#059669', width: 1.1 },
-                          opacity: audioChannel === 'right' ? 1 : 0.35,
-                        },
-                      ]
-                    : []),
-                  {
-                    x: audioOverview.t,
-                    y: audioOverview.mono,
-                    type: 'scatter',
-                    mode: 'lines',
-                    name: 'Mono (L+R)/2',
-                    line: { color: '#0f172a', width: 1.2, dash: 'dot' as const },
-                    opacity: audioChannel === 'mono' ? 0.95 : 0.25,
-                  },
-                ]}
-                layout={{
-                  xaxis: { title: { text: 'Audio Time t (s)' } },
-                  yaxis: { title: { text: 'Amplitude' } },
-                  shapes: [
-                    {
-                      type: 'rect',
-                      x0: audioInterval.actualStartSec,
-                      x1: audioInterval.actualEndSec,
-                      y0: -1.05,
-                      y1: 1.05,
-                      fillcolor: 'rgba(37, 99, 235, 0.12)',
-                      line: { color: '#2563eb', width: 1 },
-                    },
-                  ],
-                }}
-                height={190}
-              />
-            </div>
-          )}
+            )}
 
-          {/* Video Input Frame & HTML5 Playback Viewer Card */}
-          {inputSource === 'video' && activeFrame && (
-            <VideoTransmissionStageCard
-              title="Extracted Video Frame, HTML5 Playback & 1D Signal Source"
-              subtitle={
-                extractionMode === 'temporal-roi'
-                  ? `Tracks ROI (${roiX}, ${roiY}) r=${roiRadius} px across ${videoFrames.length} frames (${videoComponent.toUpperCase()}) for Fourier & Hilbert analysis. Range [${signalData.peakMin.toFixed(3)}, ${signalData.peakMax.toFixed(3)}] · Mean ${signalData.meanValue.toFixed(3)}`
-                  : `Slices 2D RGBA frame (${activeFrame.width}×${activeFrame.height} px) along ${extractionMode === 'horizontal' ? `row y=${scanPosition}` : `column x=${scanPosition}`} (${videoScan.sampleCount} samples, ${videoComponent.toUpperCase()}) for Fourier & Hilbert analysis.`
-              }
-              videoObjectUrl={videoObjectUrl}
-              activeFrame={activeFrame}
-              framesLength={videoFrames.length}
+            {inputSource === 'audio' && (
+              <div className="border-t border-slate-100 pt-3">
+                <AudioSourceControls
+                  audioData={audioData}
+                  audioChannel={audioChannel}
+                  onChannelChange={setAudioChannel}
+                  audioStartSec={audioStartSec}
+                  onStartSecChange={setAudioStartSec}
+                  audioIntervalSec={audioIntervalSec}
+                  onIntervalSecChange={setAudioIntervalSec}
+                  maxIntervalSec={0.5}
+                  intervalHelperLabel="RF/IF Inspection Slice (ΔT) — full clip is transmitted below"
+                  onUploadFile={handleAudioUpload}
+                  onLoadSample={handleLoadSampleAudio}
+                  audioError={audioError}
+                  origPlayUrl={audioPlayUrl}
+                  preserveStereo={preserveStereo}
+                  onPreserveStereoChange={setPreserveStereo}
+                />
+              </div>
+            )}
+
+            {inputSource === 'video' && (
+              <div className="border-t border-slate-100 pt-3">
+                <VideoSourceControls
+                  videoMeta={videoMeta}
+                  frames={videoFrames}
+                  selectedFrameIdx={selectedFrameIdx}
+                  onFrameIdxChange={setSelectedFrameIdx}
+                  extractionMode={extractionMode}
+                  onExtractionModeChange={setExtractionMode}
+                  scanPosition={scanPosition}
+                  onScanPositionChange={setScanPosition}
+                  roiX={roiX}
+                  onRoiXChange={setRoiX}
+                  roiY={roiY}
+                  onRoiYChange={setRoiY}
+                  roiRadius={roiRadius}
+                  onRoiRadiusChange={setRoiRadius}
+                  videoComponent={videoComponent}
+                  onVideoComponentChange={setVideoComponent}
+                  onUploadFile={handleVideoUpload}
+                  onLoadSample={handleLoadSampleVideo}
+                  videoProgress={videoProgress}
+                  videoError={videoError}
+                  targetVideoFps={targetVideoFps}
+                  onTargetVideoFpsChange={setTargetVideoFps}
+                />
+              </div>
+            )}
+          </div>
+
+          {superhetResult && (
+            <SuperheterodynePanel
+              params={superhetParams}
+              onChange={setSuperhetParams}
+              result={superhetResult}
+              isAudio={inputSource === 'audio'}
+              isVideo={inputSource === 'video'}
+              audioData={audioData}
+              audioChannelLabel={audioChannel.toUpperCase()}
+              origAudioUrl={audioPlayUrl}
+              recAudioUrl={recAudioPlayUrl}
+              fullAudioResult={fullAudioResult}
+              fullAudioProgress={fullAudioProgress}
+              fullAudioError={fullAudioError}
+              videoFrames={videoFrames}
               selectedFrameIdx={selectedFrameIdx}
               onFrameIdxChange={setSelectedFrameIdx}
-              isSteppingFrames={isSteppingFrames}
-              onToggleStepping={() => setIsSteppingFrames((v) => !v)}
               extractionMode={extractionMode}
               scanPosition={scanPosition}
               roiX={roiX}
               roiY={roiY}
               roiRadius={roiRadius}
               videoComponent={videoComponent}
-            />
-          )}
-
-          {/* Time Domain View (always visible in 'time' or when Comparison Mode is ON) */}
-          {(activeView === 'time' || comparisonMode) && (
-            <div className="space-y-4">
-              <PlotlyChart data={timeTraces} layout={timeLayout} height={300} />
-
-              {activeView === 'time' && (
-                <div className="grid grid-cols-2 gap-4 rounded-lg border border-slate-200 bg-white p-4 sm:grid-cols-4">
-                  <div className="rounded-md bg-slate-50 p-3">
-                    <div className="text-[11px] uppercase tracking-wider text-slate-500">
-                      Peak Maximum
-                    </div>
-                    <div className="mt-1 font-mono text-lg font-semibold text-slate-900 tabular-nums">
-                      {signalData.peakMax.toFixed(3)}{' '}
-                      <span className="text-xs font-normal text-slate-500">V</span>
-                    </div>
-                  </div>
-                  <div className="rounded-md bg-slate-50 p-3">
-                    <div className="text-[11px] uppercase tracking-wider text-slate-500">
-                      Peak Minimum
-                    </div>
-                    <div className="mt-1 font-mono text-lg font-semibold text-slate-900 tabular-nums">
-                      {signalData.peakMin.toFixed(3)}{' '}
-                      <span className="text-xs font-normal text-slate-500">V</span>
-                    </div>
-                  </div>
-                  <div className="rounded-md bg-slate-50 p-3">
-                    <div className="text-[11px] uppercase tracking-wider text-slate-500">
-                      Time-Window Mean
-                    </div>
-                    <div className="mt-1 font-mono text-lg font-semibold text-slate-900 tabular-nums">
-                      {signalData.meanValue.toFixed(3)}{' '}
-                      <span className="text-xs font-normal text-slate-500">V</span>
-                    </div>
-                  </div>
-                  <div className="rounded-md bg-slate-50 p-3">
-                    <div className="text-[11px] uppercase tracking-wider text-slate-500">
-                      Signal Energy (∫x²dt)
-                    </div>
-                    <div className="mt-1 font-mono text-lg font-semibold text-slate-900 tabular-nums">
-                      {signalData.energyEstimate.toFixed(3)}{' '}
-                      <span className="text-xs font-normal text-slate-500">V²·s</span>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Fourier Transform View */}
-          {activeView === 'fourier' && (
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-4 py-2.5">
-                <div className="text-xs text-slate-700">
-                  <span className="font-semibold text-slate-900">Continuous-Time Fourier Transform: </span>
-                  <span className="font-mono">X(f) = ∫ x(t) e^(−j2πft) dt</span>
-                </div>
-
-                <div className="flex items-center gap-1 rounded-md bg-slate-100 p-0.5">
-                  <button
-                    type="button"
-                    onClick={() => setFourierSubTab('mag-phase')}
-                    className={`rounded px-2.5 py-1 text-xs font-medium whitespace-nowrap ${
-                      fourierSubTab === 'mag-phase'
-                        ? 'bg-white text-slate-900 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    Magnitude &amp; Phase
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setFourierSubTab('real-imag')}
-                    className={`rounded px-2.5 py-1 text-xs font-medium whitespace-nowrap ${
-                      fourierSubTab === 'real-imag'
-                        ? 'bg-white text-slate-900 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    Real &amp; Imaginary
-                  </button>
-                </div>
-              </div>
-
-              {fourierSubTab === 'mag-phase' ? (
-                <div className="space-y-4">
-                  <PlotlyChart data={fourierMagTraces} layout={fourierMagLayout} height={300} />
-                  <PlotlyChart
-                    data={fourierPhaseTraces}
-                    layout={fourierPhaseLayout}
-                    height={250}
-                  />
-                </div>
-              ) : (
-                <PlotlyChart
-                  data={fourierRealImagTraces}
-                  layout={fourierRealImagLayout}
-                  height={360}
-                />
-              )}
-
-              {/* Dominant Components & Theoretical Interpretation */}
-              <div className="rounded-lg border border-slate-200 bg-white p-5 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="text-sm font-semibold text-slate-900">
-                    Dominant Frequency Components &amp; Spectrum Analysis
-                  </h2>
-                  <span className="text-xs text-slate-500">
-                    Window [−{(params.durationSec / 2).toFixed(1)}, +
-                    {(params.durationSec / 2).toFixed(1)}] s
-                  </span>
-                </div>
-
-                <p className="text-xs leading-relaxed text-slate-700">
-                  {fourierData.theoreticalSummary}
-                </p>
-
-                {fourierData.dominantFrequencies.length > 0 && (
-                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 pt-1">
-                    {fourierData.dominantFrequencies.map((pk, idx) => (
-                      <div
-                        key={`${pk.frequencyHz}-${idx}`}
-                        className="rounded border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs tabular-nums"
-                      >
-                        <div className="text-[11px] text-slate-500">Peak {idx + 1}</div>
-                        <div className="font-semibold text-slate-900">
-                          {pk.frequencyHz.toFixed(2)} Hz · {pk.magnitude.toFixed(3)} V·s
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                <div className="rounded-md border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-600 leading-relaxed">
-                  <span className="font-semibold text-slate-800">Magnitude &amp; Phase Notes: </span>
-                  Magnitude |X(f)| = √(Re² + Im²) measures spectral strength at both positive and
-                  negative frequencies. Phase ∠X(f) = arctan2(Im, Re) encodes waveform symmetry and
-                  time shifts (delaying by t₀ adds a linear phase slope −2πft₀ without changing
-                  |X(f)|). Because integration runs over a finite interval T rather than (−∞, ∞),
-                  pure sinusoids appear as finite-height sinc lobes instead of infinitely tall Dirac
-                  impulses.
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Hilbert Transform View */}
-          {activeView === 'hilbert' && (
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-4 py-2.5">
-                <div className="text-xs text-slate-700">
-                  <span className="font-semibold text-slate-900">Hilbert &amp; Analytic Signal: </span>
-                  <span className="font-mono">z(t) = x(t) + jH&#123;x(t)&#125;</span>
-                </div>
-
-                <div className="flex items-center gap-1 rounded-md bg-slate-100 p-0.5">
-                  <button
-                    type="button"
-                    onClick={() => setHilbertSubTab('pair-analytic')}
-                    className={`rounded px-2.5 py-1 text-xs font-medium whitespace-nowrap ${
-                      hilbertSubTab === 'pair-analytic'
-                        ? 'bg-white text-slate-900 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    Hilbert Pair &amp; Analytic z(t)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setHilbertSubTab('instantaneous')}
-                    className={`rounded px-2.5 py-1 text-xs font-medium whitespace-nowrap ${
-                      hilbertSubTab === 'instantaneous'
-                        ? 'bg-white text-slate-900 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    Instantaneous Amplitude, Phase &amp; Freq
-                  </button>
-                </div>
-              </div>
-
-              {hilbertSubTab === 'pair-analytic' ? (
-                <div className="space-y-4">
-                  <PlotlyChart
-                    data={hilbertPairTraces}
-                    layout={hilbertPairLayout}
-                    height={300}
-                  />
-                  <PlotlyChart data={analyticTraces} layout={analyticLayout} height={300} />
-                </div>
-              ) : (
-                <div className="space-y-4">
-                  <PlotlyChart data={analyticTraces} layout={analyticLayout} height={270} />
-                  <PlotlyChart data={instPhaseTraces} layout={instPhaseLayout} height={240} />
-                  <PlotlyChart data={instFreqTraces} layout={instFreqLayout} height={240} />
-                </div>
-              )}
-
-              <div className="rounded-lg border border-slate-200 bg-white p-5 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="text-sm font-semibold text-slate-900">
-                    Hilbert Transform &amp; Analytic Signal Interpretation
-                  </h2>
-                  {hilbertData.measuredPhaseShiftDeg !== null && (
-                    <span className="font-mono text-xs font-semibold text-emerald-700 tabular-nums">
-                      Measured Quadrature Shift: {hilbertData.measuredPhaseShiftDeg.toFixed(2)}°
-                    </span>
-                  )}
-                </div>
-
-                <p className="text-xs leading-relaxed text-slate-700">
-                  {hilbertData.theoreticalRelationship}
-                </p>
-
-                <div className="rounded-md border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-600 leading-relaxed">
-                  <span className="font-semibold text-slate-800">Mathematical Definition &amp; Numerical Note: </span>
-                  The continuous-time Hilbert transform is defined by the Cauchy principal value
-                  integral{' '}
-                  <span className="font-mono">
-                    H&#123;x(t)&#125; = (1/π) P.V. ∫ x(τ)/(t − τ) dτ
-                  </span>
-                  . Numerically, it is evaluated over an extended symmetric domain using quadrature
-                  phase-shift filtering (with DC removed since H&#123;C&#125; = 0) so boundary edges
-                  remain accurate inside [−T/2, T/2]. For discontinuous signals such as Square or
-                  Unit Step, ideal Hilbert transforms diverge logarithmically at step discontinuities,
-                  producing tall spikes at transitions.
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* 06. Communication Channel & 07. Receiver Systems View */}
-          {activeView === 'channel' && (
-            <div className="space-y-5">
-              {inputSource === 'audio' && (
-                <AudioPlaybackComparisonCard
-                  title="CT Link Audio Playback (Original vs Recovered Receiver Output)"
-                  subtitle={`Selected interval transmitted via ${linkMode.toUpperCase()} through ${linkChannelMode.toUpperCase()} channel`}
-                  channelLabel={audioChannel.toUpperCase()}
-                  recoveredLabel={`Recovered (${linkMode.toUpperCase()})`}
-                  origUrl={audioPlayUrl}
-                  recUrl={recAudioPlayUrl}
-                  correlation={linkStageResult.correlation}
-                  outputSnrDb={linkStageResult.outputSnrDb}
-                  rmse={linkStageResult.rmse}
-                />
-              )}
-
-              <ChannelAnalysisPanel
-                title={`06. Communication Channel — ${linkMode.toUpperCase()} Link`}
-                channelMode={linkChannelMode}
-                t={linkStageResult.t}
-                transmitted={linkStageResult.modulatedTx}
-                received={linkStageResult.receivedChannel}
-                noise={linkStageResult.noise}
-                channelFreqsHz={linkStageResult.channelFreqsHz}
-                channelResponseMag={linkStageResult.channelResponseMag}
-                spectrumTx={linkStageResult.spectrumTx}
-                spectrumRx={linkStageResult.spectrumRx}
-                maxSpectrumFreqHz={
-                  linkMode === 'direct'
-                    ? effectiveLinkLpfHz * 2.5
-                    : effectiveLinkCarrierHz + effectiveLinkLpfHz * 2.5
-                }
-                txPowerW={linkStageResult.txPowerW}
-                rxPowerW={linkStageResult.rxPowerW}
-                noisePowerW={linkStageResult.noisePowerW}
-                measuredSnrDb={linkStageResult.measuredChannelSnrDb}
-                effectiveBandwidthHz={linkStageResult.channelEffectiveBandwidthHz}
-                effectiveGain={linkChannelMode === 'ideal' ? 1 : linkGain}
-                phaseDistortionDeg={linkChannelMode === 'ideal' ? 0 : linkPhaseDistDeg}
-                hasFreqSelective={linkChannelMode === 'impaired' && linkFreqSelEnabled}
-              />
-
-              <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-3">
-                <div className="border-b border-slate-100 pb-2">
-                  <h3 className="text-sm font-semibold text-slate-900">
-                    07. Receiver Systems — Demodulation &amp; LPF Signal Reconstruction
-                  </h3>
-                  <p className="text-xs text-slate-500">
-                    Recovered baseband output after {linkAgcEnabled ? 'AGC (1/g)' : 'unscaled'} detection and 4th-order zero-phase LPF ({effectiveLinkLpfHz} Hz).
-                  </p>
-                </div>
-                <PlotlyChart
-                  data={[
-                    {
-                      x: linkStageResult.t,
-                      y: linkStageResult.basebandTx,
-                      type: 'scatter',
-                      mode: 'lines',
-                      name: 'Original Input Signal x(t)',
-                      line: { color: '#0f172a', width: 2, dash: 'dash' },
-                    },
-                    {
-                      x: linkStageResult.t,
-                      y: linkStageResult.recoveredRx,
-                      type: 'scatter',
-                      mode: 'lines',
-                      name: 'Receiver Demodulated Output x̂(t)',
-                      line: { color: '#059669', width: 2 },
-                    },
-                  ]}
-                  layout={{
-                    title: { text: 'Receiver Output vs Original Continuous-Time Input Signal' },
-                    xaxis: { title: { text: 'Time / Scan Axis' } },
-                    yaxis: { title: { text: 'Amplitude (V)' } },
-                  }}
-                  height={300}
-                />
-              </div>
-            </div>
-          )}
-
-          {/* 08. Performance Analysis View */}
-          {activeView === 'performance' && (
-            <PerformanceAnalysisPanel
-              title="08. Performance Analysis — Continuous-Time Signal & Link Evaluation"
-              t={linkStageResult.t}
-              originalSignal={linkStageResult.basebandTx}
-              recoveredSignal={linkStageResult.recoveredRx}
-              originalLabel="Original Signal x(t)"
-              recoveredLabel={`Recovered (${linkMode.toUpperCase()})`}
-              transmittedPowerW={linkStageResult.txPowerW}
-              receivedPowerW={linkStageResult.rxPowerW}
-              noisePowerW={linkStageResult.noisePowerW}
-              channelSnrDb={linkStageResult.measuredChannelSnrDb}
-              theoreticalBandwidthHz={linkStageResult.estimatedBandwidthHz}
-              measuredBandwidthHz={linkStageResult.estimatedBandwidthHz}
-              edgeSkipFraction={linkChannelMode === 'ideal' ? 0 : 0.03}
-              extraMetrics={[
-                {
-                  label: 'FT Dominant Peak',
-                  value:
-                    fourierData.dominantFrequencies.length > 0
-                      ? `${fourierData.dominantFrequencies[0].frequencyHz.toFixed(2)} Hz`
-                      : 'DC / Broadband',
-                  sublabel:
-                    fourierData.dominantFrequencies.length > 0
-                      ? `|X(f)| = ${fourierData.dominantFrequencies[0].magnitude.toFixed(3)} V·s`
-                      : 'Continuous spectrum',
-                },
-                {
-                  label: 'Hilbert Quadrature Shift',
-                  value:
-                    hilbertData.measuredPhaseShiftDeg !== null
-                      ? `${hilbertData.measuredPhaseShiftDeg.toFixed(2)}°`
-                      : 'N/A',
-                  sublabel: 'Target: −90.0°',
-                },
-                {
-                  label: 'Signal Energy ∫x²dt',
-                  value: `${signalData.energyEstimate.toFixed(3)} V²·s`,
-                  sublabel: `Mean = ${signalData.meanValue.toFixed(3)} V`,
-                },
-                {
-                  label: 'Link Mode & Fs',
-                  value: linkMode.toUpperCase(),
-                  sublabel: `Fs = ${linkStageResult.fsUsedHz.toFixed(0)} Hz`,
-                },
-              ]}
-              tableRows={[
-                {
-                  parameter: 'Fourier Transform Spectral Peak',
-                  measured:
-                    fourierData.dominantFrequencies.length > 0
-                      ? `${fourierData.dominantFrequencies[0].frequencyHz.toFixed(2)} Hz (${fourierData.dominantFrequencies[0].magnitude.toFixed(3)} V·s)`
-                      : 'Broadband',
-                  expected:
-                    inputSource === 'math' && (params.signalType === 'sine' || params.signalType === 'cosine')
-                      ? `±${params.frequencyHz.toFixed(2)} Hz`
-                      : 'Spectral energy locus',
-                  unit: 'Hz / V·s',
-                  notes: 'Continuous-time Fourier transform peak accuracy',
-                },
-                {
-                  parameter: 'Hilbert Quadrature Phase Shift',
-                  measured:
-                    hilbertData.measuredPhaseShiftDeg !== null
-                      ? hilbertData.measuredPhaseShiftDeg.toFixed(2)
-                      : 'Non-periodic',
-                  expected: '-90.00',
-                  unit: 'deg',
-                  notes: 'Analytic signal quadrature orthogonality',
-                },
-              ]}
+              fullVideoResult={fullVideoResult}
+              fullVideoProgress={fullVideoProgress}
+              fullVideoError={fullVideoError}
+              videoRecAudioUrl={videoRecAudioUrl}
             />
           )}
         </div>
-      </div>
+      )}
 
-      {/* Educational Experiments, Equations & Guide */}
+      {/* ==================================================================
+          SECTION 5: PERFORMANCE ANALYSIS (Complete Chain Metrics + Friis)
+         ================================================================== */}
+      {activeView === 'performance' && superhetResult && sm && (
+        <div className="space-y-5">
+          {/* Receiver & Link KPI Cards (Part 8) */}
+          <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+              <div>
+                <h2 className="text-sm font-semibold text-slate-900">
+                  Superheterodyne &amp; End-to-End Link Budget Summary
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Calculated directly from active {superhetParams.modulationType.toUpperCase()} TX,{' '}
+                  {superhetParams.channelMode.toUpperCase()} channel, and 9-stage Superheterodyne
+                  Receiver simulation.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveView('channel')}
+                className="rounded border border-slate-300 bg-white px-3 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Tune Channel &amp; Receiver
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6">
+              <div className="rounded bg-slate-50 p-2.5">
+                <div className="text-[11px] text-slate-500">Transmitter Power</div>
+                <div className="font-mono text-xs font-semibold text-blue-700">
+                  {sm.txPowerW.toFixed(4)} W
+                </div>
+              </div>
+              <div className="rounded bg-slate-50 p-2.5">
+                <div className="text-[11px] text-slate-500">Channel Attenuation</div>
+                <div className="font-mono text-xs font-semibold text-slate-900">
+                  {sm.channelAttenuationDb.toFixed(2)} dB (g={superhetParams.channelMode === 'ideal' ? '1.00' : superhetParams.channelGain.toFixed(2)})
+                </div>
+              </div>
+              <div className="rounded bg-slate-50 p-2.5">
+                <div className="text-[11px] text-slate-500">RX Input / Output Power</div>
+                <div className="font-mono text-xs font-semibold text-slate-900">
+                  {sm.rxInputPowerW.toFixed(4)} / {sm.rxOutputPowerW.toFixed(4)} W
+                </div>
+              </div>
+              <div className="rounded bg-slate-50 p-2.5">
+                <div className="text-[11px] text-slate-500">Conversion Gain</div>
+                <div className="font-mono text-xs font-semibold text-slate-900">
+                  {sm.conversionGainDb.toFixed(2)} dB
+                </div>
+              </div>
+              <div className="rounded bg-slate-50 p-2.5">
+                <div className="text-[11px] text-slate-500">IF / Image Frequency</div>
+                <div className="font-mono text-xs font-semibold text-cyan-800">
+                  {sm.ifActualFreqHz.toFixed(1)} / {sm.imageFreqHz.toFixed(1)} Hz
+                </div>
+              </div>
+              <div className="rounded bg-slate-50 p-2.5">
+                <div className="text-[11px] text-slate-500">Friis Noise Figure</div>
+                <div className="font-mono text-xs font-semibold text-slate-900">
+                  {sm.cascadedNoiseFigureDb.toFixed(2)} dB (F={sm.cascadedNoiseFactor.toFixed(2)})
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <PerformanceAnalysisPanel
+            title="Performance Analysis — End-to-End TX, Channel & Superheterodyne Receiver"
+            t={superhetResult.t}
+            originalSignal={superhetResult.originalMessage}
+            recoveredSignal={superhetResult.recoveredOutput}
+            originalLabel="Original Message m(t)"
+            recoveredLabel={`Superhet Output (${superhetParams.modulationType.toUpperCase()})`}
+            transmittedPowerW={sm.txPowerW}
+            receivedPowerW={sm.rxInputPowerW}
+            noisePowerW={sm.channelNoisePowerW}
+            channelSnrDb={sm.channelSnrDb}
+            theoreticalBandwidthHz={superhetParams.ifBandwidthHz}
+            measuredBandwidthHz={superhetParams.rfBandwidthHz}
+            edgeSkipFraction={0.04}
+            extraMetrics={[
+              {
+                label: 'Intermediate Frequency',
+                value: `${sm.ifActualFreqHz.toFixed(1)} Hz`,
+                sublabel: `IF BW = ${superhetParams.ifBandwidthHz.toFixed(0)} Hz`,
+              },
+              {
+                label: 'Image Frequency',
+                value: `${sm.imageFreqHz.toFixed(1)} Hz`,
+                sublabel: `RF Rej = ${sm.rfImageRejectionDb.toFixed(1)} dB`,
+              },
+              {
+                label: 'Cascaded NF (Friis)',
+                value: `${sm.cascadedNoiseFigureDb.toFixed(2)} dB`,
+                sublabel: `LNA ${superhetParams.lnaNoiseFigureDb} dB + Mix ${superhetParams.mixerNoiseFigureDb} dB`,
+              },
+              {
+                label: 'Conversion Gain',
+                value: `${sm.conversionGainDb.toFixed(2)} dB`,
+                sublabel: `IF Sum Rej = ${sm.ifSumRejectionDb.toFixed(1)} dB`,
+              },
+              {
+                label: 'Sensitivity (MDS)',
+                value: `${sm.thermalSensitivityDbm.toFixed(1)} dBm`,
+                sublabel: `Sim ${sm.simulatedSensitivityMv.toFixed(2)} mV`,
+              },
+            ]}
+            tableRows={[
+              {
+                parameter: 'Intermediate Frequency (f_IF)',
+                measured: sm.ifActualFreqHz.toFixed(2),
+                expected: sm.ifTargetFreqHz.toFixed(2),
+                unit: 'Hz',
+                notes: `${superhetParams.injectionMode} injection (f_LO=${sm.loActualFreqHz.toFixed(1)} Hz)`,
+              },
+              {
+                parameter: 'Image Frequency (f_image)',
+                measured: sm.imageFreqHz.toFixed(2),
+                expected:
+                  superhetParams.injectionMode === 'high-side'
+                    ? 'f_RF + 2·f_IF'
+                    : 'f_RF − 2·f_IF',
+                unit: 'Hz',
+                notes: `RF Preselector Rejection = ${sm.rfImageRejectionDb.toFixed(2)} dB`,
+              },
+              {
+                parameter: 'IF Filter Rejection (Sum / Adjacent)',
+                measured: `${sm.ifSumRejectionDb.toFixed(1)} / ${sm.ifAdjacentRejectionDb.toFixed(1)}`,
+                expected: '≥ 25 dB',
+                unit: 'dB',
+                notes: `Order ${superhetParams.ifFilterOrder} ${superhetParams.ifFilterType}`,
+              },
+              {
+                parameter: 'Cascaded Noise Figure (Friis Formula)',
+                measured: sm.cascadedNoiseFigureDb.toFixed(3),
+                expected: `F_tot = ${sm.cascadedNoiseFactor.toFixed(3)}`,
+                unit: 'dB',
+                notes: 'F1 + (F2−1)/G1 + (F3−1)/(G1G2) + (F4−1)/(G1G2G3)',
+              },
+              {
+                parameter: 'Receiver Conversion Gain',
+                measured: sm.conversionGainDb.toFixed(2),
+                expected: 'P_IF / P_RX_in',
+                unit: 'dB',
+                notes: 'RF Preselector + LNA + Mixer + IF Strip',
+              },
+            ]}
+          />
+        </div>
+      )}
+
+      {/* ==================================================================
+          SECTION 6: COMPARISON MODE
+         ================================================================== */}
+      {activeView === 'comparison' && superhetResult && (
+        <LabComparisonPanel
+          tInput={signalData.t}
+          xInput={signalData.x}
+          baseParams={superhetParams}
+          baseResult={superhetResult}
+          isAudio={inputSource === 'audio'}
+        />
+      )}
+
+      {/* ==================================================================
+          EDUCATIONAL EXPERIMENTS, TEST REPORT, EQUATIONS & GUIDE
+         ================================================================== */}
       <section className="rounded-lg border border-slate-200 bg-white">
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 px-5 py-3">
           <div className="flex items-center gap-3">
             <h2 className="text-sm font-semibold text-slate-900">
-              Continuous-Time Theory &amp; Guided Experiments
+              E2E-CSS Theory, Guided Experiments &amp; Automated Verification
             </h2>
           </div>
 
@@ -2311,7 +2597,7 @@ export function SignalGeneratorLab() {
               }`}
             >
               <HelpCircle className="h-3.5 w-3.5" />
-              Lab Guide &amp; Limitations
+              Lab Guide
             </button>
           </div>
         </div>
@@ -2360,7 +2646,7 @@ export function SignalGeneratorLab() {
               <div className="flex flex-wrap items-center justify-between gap-4 rounded-md border border-slate-200 bg-slate-50 px-4 py-3">
                 <div className="space-y-0.5">
                   <div className="text-xs font-semibold text-slate-900">
-                    Continuous-Time Verification Test Report ({testSummary.total} Test Cases)
+                    E2E-CSS Lab 1 Verification Test Report ({testSummary.total} Test Cases)
                   </div>
                   <div className="flex flex-wrap items-center gap-4 text-xs text-slate-600 font-mono tabular-nums">
                     <span className="text-emerald-700 font-semibold">
@@ -2386,7 +2672,12 @@ export function SignalGeneratorLab() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setTestReport(createNotTestedCTReport())}
+                    onClick={() =>
+                      setTestReport([
+                        ...createNotTestedCTReport(),
+                        ...createNotTestedMultimediaReport(),
+                      ])
+                    }
                     className="flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors whitespace-nowrap"
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
@@ -2466,67 +2757,47 @@ export function SignalGeneratorLab() {
           )}
 
           {eduTab === 'theory' && (
-            <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-              <div className="space-y-3 lg:col-span-7">
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+              <div className="space-y-3">
                 <div className="rounded-md border border-slate-200 bg-slate-50 p-4">
                   <div className="text-xs font-semibold text-slate-500">
-                    Continuous-Time Fourier Transform (CTFT)
+                    Continuous-Time Fourier Transform (CTFT) &amp; Fourier Series
                   </div>
-                  <div className="mt-1 font-mono text-sm font-semibold text-slate-900">
-                    X(f) = ∫ x(t) e^(−j2πft) dt
+                  <div className="mt-1 font-mono text-xs font-semibold text-slate-900 space-y-1">
+                    <div>X(f) = ∫ x(t) e^(−j2πft) dt</div>
+                    <div>x(t) = a₀/2 + Σ [aₙ cos(nω₀t) + bₙ sin(nω₀t)] = Σ Cₙ e^(jnω₀t)</div>
                   </div>
-                  <p className="mt-1 text-xs text-slate-600 leading-relaxed">
-                    Decomposes a continuous-time signal into complex exponentials across both
-                    positive and negative frequencies f. Magnitude |X(f)| gives spectral strength;
-                    phase ∠X(f) captures alignment and time shifts.
+                  <p className="mt-1.5 text-xs text-slate-600 leading-relaxed">
+                    Fourier Series represents periodic signals with discrete harmonic weights, while
+                    CTFT provides a continuous spectral density across positive and negative frequencies.
                   </p>
                 </div>
 
                 <div className="rounded-md border border-slate-200 bg-slate-50 p-4">
                   <div className="text-xs font-semibold text-slate-500">
-                    Continuous-Time Hilbert Transform &amp; Analytic Signal
+                    Hilbert Transform &amp; Analytic Signal
                   </div>
-                  <div className="mt-1 font-mono text-sm font-semibold text-slate-900">
-                    H&#123;x(t)&#125; = (1/π) P.V. ∫ x(τ)/(t − τ) dτ   |   z(t) = x(t) + jH&#123;x(t)&#125;
+                  <div className="mt-1 font-mono text-xs font-semibold text-slate-900">
+                    H&#123;x(t)&#125; = (1/π) P.V. ∫ x(τ)/(t − τ) dτ | z(t) = x(t) + jH&#123;x(t)&#125;
                   </div>
-                  <p className="mt-1 text-xs text-slate-600 leading-relaxed">
-                    Shifts positive frequencies by −90° and negative frequencies by +90°. Combining
-                    x(t) and jH&#123;x(t)&#125; forms the complex analytic signal z(t), from which
-                    instantaneous envelope |z(t)|, phase θ(t), and frequency f_i(t) = (1/2π)dθ/dt
-                    are directly extracted.
-                  </p>
                 </div>
               </div>
 
-              <div className="lg:col-span-5">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                  Signal Parameter Roles
-                </h3>
-                <div className="mt-2 divide-y divide-slate-200 rounded-md border border-slate-200 text-xs">
-                  <div className="px-3.5 py-2">
-                    <span className="font-semibold text-slate-900">Amplitude (A, V): </span>
-                    <span className="text-slate-600">Scales signal height and spectral magnitude proportionally.</span>
+              <div className="space-y-3">
+                <div className="rounded-md border border-slate-200 bg-slate-50 p-4">
+                  <div className="text-xs font-semibold text-slate-500">
+                    Superheterodyne Receiver &amp; Friis Cascaded Noise Figure
                   </div>
-                  <div className="px-3.5 py-2">
-                    <span className="font-semibold text-slate-900">Frequency (f, Hz): </span>
-                    <span className="text-slate-600">Sets oscillation rate and locates spectral peaks at ±f.</span>
+                  <div className="mt-1 font-mono text-xs font-semibold text-slate-900 space-y-1">
+                    <div>High-Side: f_LO = f_RF + f_IF | f_image = f_RF + 2f_IF</div>
+                    <div>Low-Side: f_LO = f_RF − f_IF | f_image = f_RF − 2f_IF</div>
+                    <div>F_total = F₁ + (F₂ − 1)/G₁ + (F₃ − 1)/(G₁G₂) + (F₄ − 1)/(G₁G₂G₃)</div>
                   </div>
-                  <div className="px-3.5 py-2">
-                    <span className="font-semibold text-slate-900">Phase (φ, deg): </span>
-                    <span className="text-slate-600">Rotates the complex spectrum between Real and Imaginary axes.</span>
-                  </div>
-                  <div className="px-3.5 py-2">
-                    <span className="font-semibold text-slate-900">Time Shift (t₀, s): </span>
-                    <span className="text-slate-600">Shifts x(t−t₀) in time and adds linear phase −2πft₀ in frequency.</span>
-                  </div>
-                  <div className="px-3.5 py-2">
-                    <span className="font-semibold text-slate-900">Exponential Rate (a, 1/s): </span>
-                    <span className="text-slate-600">Controls decay (a &lt; 0) or growth (a &gt; 0) speed and bandwidth.</span>
-                  </div>
-                  <div className="px-3.5 py-2">
-                    <span className="font-semibold text-slate-900">DC Offset (C, V): </span>
-                    <span className="text-slate-600">Adds vertical bias in time and a spectral component at f = 0 Hz.</span>
-                  </div>
+                  <p className="mt-1.5 text-xs text-slate-600 leading-relaxed">
+                    The RF preselector attenuates signals at f_image before mixing; the LNA sets the
+                    system noise floor; the mixer translates RF to IF; and the narrow IF strip
+                    provides adjacent-channel selectivity before matched demodulation.
+                  </p>
                 </div>
               </div>
             </div>
@@ -2535,26 +2806,35 @@ export function SignalGeneratorLab() {
           {eduTab === 'guide' && (
             <div className="grid grid-cols-1 gap-6 md:grid-cols-2 text-xs leading-relaxed text-slate-700">
               <div className="space-y-2">
-                <h3 className="font-semibold text-slate-900">How to Use This Laboratory</h3>
+                <h3 className="font-semibold text-slate-900">Architectural Workflow</h3>
                 <ol className="space-y-1.5 list-decimal list-inside">
-                  <li>Choose any of the 10 continuous-time signals from the signal menu.</li>
-                  <li>Adjust Amplitude, Frequency, Phase, Time Shift, DC Offset, Exponential Rate, or Duration.</li>
-                  <li>Click <strong>Generate Signal</strong>, <strong>Apply Fourier Transform</strong>, or <strong>Apply Hilbert Transform</strong> to inspect each representation.</li>
-                  <li>Enable <strong>Comparison Mode</strong> to view the time-domain signal alongside its Fourier or Hilbert transform.</li>
+                  <li>
+                    Use <strong>1. Signal &amp; Spectrum</strong>, <strong>2. Fourier Analysis</strong>,
+                    and <strong>3. Hilbert Transform</strong> for pure mathematical, audio, and video
+                    signal analysis.
+                  </li>
+                  <li>
+                    Switch to <strong>4. Channel &amp; Receiver</strong> to pass the active message
+                    through the Transmitter, Communication Channel, and 9-stage Superheterodyne
+                    Receiver.
+                  </li>
+                  <li>
+                    Inspect <strong>5. Performance Analysis</strong> for full link budgets and Friis
+                    noise figure, and <strong>6. Comparison Mode</strong> for synchronized overlays.
+                  </li>
                 </ol>
               </div>
               <div className="rounded-md border border-slate-200 bg-slate-50 p-4 space-y-2">
-                <h3 className="font-semibold text-slate-900">Numerical Method Limitations</h3>
-                <p>
-                  Because computers evaluate integrals over a finite observation window [−T/2, T/2],
-                  the numerical CTFT of infinite-duration periodic waveforms shows sinc-shaped lobes
-                  of width proportional to 1/T rather than zero-width Dirac impulses.
-                </p>
-                <p>
-                  Similarly, an ideal unit impulse δ(t) is approximated by a smooth unit-area
-                  Gaussian pulse of width ε, and discontinuous signals (Step, Square) exhibit
-                  logarithmic overshoot peaks in their numerical Hilbert transforms at jump points.
-                </p>
+                <h3 className="font-semibold text-slate-900">Color Coding Legend</h3>
+                <div className="grid grid-cols-2 gap-1.5 font-mono text-[11px]">
+                  <span style={{ color: SIGNAL_COLORS.originalMessage }}>■ Original Message (Purple)</span>
+                  <span style={{ color: SIGNAL_COLORS.transmittedSignal }}>■ Transmitted Signal (Blue)</span>
+                  <span style={{ color: SIGNAL_COLORS.channelOutput }}>■ Channel Output (Orange)</span>
+                  <span style={{ color: SIGNAL_COLORS.noise }}>■ Noise / Error (Red)</span>
+                  <span style={{ color: SIGNAL_COLORS.recoveredSignal }}>■ Recovered Output (Green)</span>
+                  <span style={{ color: SIGNAL_COLORS.localOscillator }}>■ Local Oscillator (Teal)</span>
+                  <span style={{ color: SIGNAL_COLORS.ifSignal }}>■ IF Signal (Dark Cyan)</span>
+                </div>
               </div>
             </div>
           )}

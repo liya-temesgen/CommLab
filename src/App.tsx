@@ -36,7 +36,7 @@ export default function App() {
             className="text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 hover:text-blue-700 transition-colors"
             style={{ fontFamily: 'var(--font-display)' }}
           >
-            CommLab Studio
+            E2E-CSS Simulator
           </button>
 
           {/* Zone 2: Concise single-line nav links */}
@@ -92,7 +92,9 @@ export default function App() {
       {/* Quiet Footer */}
       <footer className="border-t border-slate-200 bg-white">
         <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-4 px-6 py-3.5 text-xs text-slate-500">
-          <span>CommLab Studio · Analog Communication Systems Educational Simulator</span>
+          <span>
+            End-to-End Communication Systems Simulator (E2E-CSS) · Browser DSP Engine
+          </span>
           <span>
             Browser DSP Engine · Signals, AM, DSB-SC, SSB-SC, PM &amp; FM (Built-in, Audio &amp;
             Video Inputs)

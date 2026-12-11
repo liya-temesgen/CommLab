@@ -14,6 +14,8 @@ export interface MultiChannelAudioData {
   left: Float32Array;
   right: Float32Array;
   mono: Float32Array;
+  fileSizeBytes?: number;
+  mimeType?: string;
 }
 
 export interface ExtractedVideoFrameData {
@@ -32,6 +34,11 @@ export interface ExtractedVideoMetadata {
   extractWidth: number;
   extractHeight: number;
   frameCount: number;
+  aspectRatio?: number;
+  targetFps?: number;
+  hasAudioTrack?: boolean;
+  fileSizeBytes?: number;
+  mimeType?: string;
 }
 
 export async function decodeMultiChannelAudioFile(file: File): Promise<MultiChannelAudioData> {
@@ -66,11 +73,62 @@ export async function decodeMultiChannelAudioFile(file: File): Promise<MultiChan
       left,
       right,
       mono,
+      fileSizeBytes: file.size,
+      mimeType: file.type || undefined,
     };
   } catch {
     throw new Error(
       `Unable to decode audio from "${file.name}". Please upload a valid WAV, MP3, OGG, FLAC, M4A, or WebM/MP4 audio file.`
     );
+  } finally {
+    await ctx.close().catch(() => undefined);
+  }
+}
+
+/**
+ * Attempts to decode an embedded audio track from an uploaded video file (MP4/WebM/etc.).
+ * Returns null cleanly if the video has no audio stream or its audio codec is unsupported.
+ */
+export async function extractAudioTrackFromVideoFile(
+  file: File
+): Promise<MultiChannelAudioData | null> {
+  const AudioCtx =
+    typeof window !== 'undefined'
+      ? window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
+      : undefined;
+  if (!AudioCtx) return null;
+
+  const ctx = new AudioCtx();
+  try {
+    const arrayBuffer = await file.arrayBuffer();
+    const audioBuffer = await ctx.decodeAudioData(arrayBuffer);
+    const len = audioBuffer.length;
+    if (len <= 0) return null;
+    const numChannels = audioBuffer.numberOfChannels;
+    const ch0 = audioBuffer.getChannelData(0);
+    const ch1 = numChannels > 1 ? audioBuffer.getChannelData(1) : ch0;
+
+    const left = new Float32Array(ch0);
+    const right = new Float32Array(ch1);
+    const mono = new Float32Array(len);
+    for (let i = 0; i < len; i++) {
+      mono[i] = numChannels > 1 ? 0.5 * (left[i] + right[i]) : left[i];
+    }
+
+    return {
+      fileName: `${file.name} (Audio Track)`,
+      durationSec: audioBuffer.duration,
+      sampleRate: audioBuffer.sampleRate,
+      channels: numChannels,
+      left,
+      right,
+      mono,
+      fileSizeBytes: file.size,
+      mimeType: file.type || undefined,
+    };
+  } catch {
+    return null;
   } finally {
     await ctx.close().catch(() => undefined);
   }
@@ -294,13 +352,150 @@ export async function extractVideoFramesFromFile(
 }
 
 /**
+ * Extracts ALL frames across the entire duration of a browser-loaded video URL
+ * at the requested target FPS without truncating to 2 seconds or 20 frames.
+ */
+export async function extractFullVideoFrames(
+  videoUrl: string,
+  fileName: string,
+  options?: {
+    targetWidth?: number;
+    targetFps?: number;
+    maxMemoryMb?: number;
+    fileSizeBytes?: number;
+    mimeType?: string;
+    onProgress?: (pct: number, detail?: string) => void;
+    abortSignal?: AbortSignal;
+  }
+): Promise<{ metadata: ExtractedVideoMetadata; frames: ExtractedVideoFrameData[] }> {
+  const targetWidth = options?.targetWidth ?? 160;
+  const targetFps = Math.max(2, Math.min(30, options?.targetFps ?? 10));
+  const maxMemoryMb = options?.maxMemoryMb ?? 320;
+
+  const video = document.createElement('video');
+  video.src = videoUrl;
+  video.muted = true;
+  video.playsInline = true;
+  video.preload = 'auto';
+
+  await new Promise<void>((resolve, reject) => {
+    const onLoaded = () => {
+      cleanup();
+      resolve();
+    };
+    const onErr = () => {
+      cleanup();
+      reject(
+        new Error(
+          `Unable to load video "${fileName}". Ensure it is a browser-supported MP4 or WebM file.`
+        )
+      );
+    };
+    const cleanup = () => {
+      video.removeEventListener('loadedmetadata', onLoaded);
+      video.removeEventListener('error', onErr);
+    };
+    video.addEventListener('loadedmetadata', onLoaded);
+    video.addEventListener('error', onErr);
+  });
+
+  const durationSec = video.duration;
+  if (!Number.isFinite(durationSec) || durationSec <= 0) {
+    throw new Error(`Invalid video duration in "${fileName}".`);
+  }
+
+  const nativeWidth = video.videoWidth || 320;
+  const nativeHeight = video.videoHeight || 240;
+  const aspect = nativeHeight / Math.max(1, nativeWidth);
+  const extractWidth = Math.max(48, Math.min(240, targetWidth));
+  const extractHeight = Math.max(36, Math.round((extractWidth * aspect) / 2) * 2);
+
+  const frameCount = Math.max(2, Math.round(durationSec * targetFps));
+  const estMb = (frameCount * extractWidth * extractHeight * 4) / (1024 * 1024);
+  if (estMb > maxMemoryMb) {
+    throw new Error(
+      `Requested extraction (${frameCount} frames at ${extractWidth}×${extractHeight}, ≈${estMb.toFixed(0)} MB RGBA) exceeds the ${maxMemoryMb} MB browser memory guardrail. Reduce extraction FPS or video resolution.`
+    );
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = extractWidth;
+  canvas.height = extractHeight;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) throw new Error('2D Canvas context is unavailable.');
+
+  const frames: ExtractedVideoFrameData[] = [];
+  const maxSeekTs = Math.max(0.001, durationSec - 0.004);
+
+  for (let i = 0; i < frameCount; i++) {
+    if (options?.abortSignal?.aborted) {
+      throw new Error('Video extraction cancelled.');
+    }
+    const ts =
+      frameCount > 1
+        ? Math.min(maxSeekTs, (i / frameCount) * durationSec)
+        : 0;
+
+    await new Promise<void>((resolve) => {
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        video.removeEventListener('seeked', onSeeked);
+        window.clearTimeout(timer);
+        resolve();
+      };
+      const onSeeked = () => finish();
+      const timer = window.setTimeout(finish, 400);
+      video.addEventListener('seeked', onSeeked);
+      video.currentTime = ts;
+    });
+
+    ctx.drawImage(video, 0, 0, extractWidth, extractHeight);
+    const imgData = ctx.getImageData(0, 0, extractWidth, extractHeight);
+    frames.push({
+      index: i,
+      timestampSec: ts,
+      width: extractWidth,
+      height: extractHeight,
+      rgba: new Uint8ClampedArray(imgData.data),
+    });
+
+    if (options?.onProgress && (i % 2 === 0 || i === frameCount - 1)) {
+      options.onProgress(
+        Math.round(((i + 1) / frameCount) * 100),
+        `Frame ${i + 1}/${frameCount}`
+      );
+    }
+  }
+
+  return {
+    metadata: {
+      fileName,
+      durationSec,
+      nativeWidth,
+      nativeHeight,
+      extractWidth,
+      extractHeight,
+      frameCount: frames.length,
+      aspectRatio: nativeWidth / Math.max(1, nativeHeight),
+      targetFps: frames.length / Math.max(1e-6, durationSec),
+      fileSizeBytes: options?.fileSizeBytes,
+      mimeType: options?.mimeType,
+    },
+    frames,
+  };
+}
+
+/**
  * Generates deterministic synthetic RGBA frames via pure math (works in both browser Canvas
  * and Node tests) representing color bars, sinusoidal grating, and a moving circular target.
  */
 export function generateSyntheticVideoFrames(
   width = 160,
   height = 120,
-  frameCount = 12
+  frameCount = 12,
+  durationSec = 2.0
 ): { metadata: ExtractedVideoMetadata; frames: ExtractedVideoFrameData[] } {
   const barColors: [number, number, number][] = [
     [240, 240, 240],
@@ -313,7 +508,7 @@ export function generateSyntheticVideoFrames(
   ];
 
   const frames: ExtractedVideoFrameData[] = [];
-  const durationSec = 2.0;
+  const safeDur = Math.max(0.1, durationSec);
 
   for (let f = 0; f < frameCount; f++) {
     const p = frameCount > 1 ? f / (frameCount - 1) : 0;
@@ -359,7 +554,7 @@ export function generateSyntheticVideoFrames(
 
     frames.push({
       index: f,
-      timestampSec: p * durationSec,
+      timestampSec: (f / Math.max(1, frameCount)) * safeDur,
       width,
       height,
       rgba,
@@ -368,13 +563,15 @@ export function generateSyntheticVideoFrames(
 
   return {
     metadata: {
-      fileName: 'Built-in Color Bar & Spatial Grating Video (12 frames)',
-      durationSec,
+      fileName: `Built-in Color Bar & Spatial Grating Video (${frameCount} frames, ${safeDur.toFixed(1)} s)`,
+      durationSec: safeDur,
       nativeWidth: width,
       nativeHeight: height,
       extractWidth: width,
       extractHeight: height,
       frameCount,
+      aspectRatio: width / Math.max(1, height),
+      targetFps: frameCount / safeDur,
     },
     frames,
   };

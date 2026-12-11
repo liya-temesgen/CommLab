@@ -7,8 +7,9 @@ export function TheoryAndHelpView() {
         </h1>
         <p className="mt-1 text-xs leading-relaxed text-slate-600">
           Engineering equations, channel propagation models, receiver architectures, and automated
-          verification procedures across all six CommLab Studio laboratories (Continuous-Time Signals
-          &amp; Transforms, AM, DSB-SC, SSB-SC, PM, and FM).
+          verification procedures across all End-to-End Communication Systems Simulator (E2E-CSS)
+          laboratories (Signals, Fourier &amp; Hilbert Transforms, Superheterodyne Links, AM,
+          DSB-SC, SSB-SC, PM, and FM).
         </p>
       </div>
 
@@ -98,12 +99,16 @@ export function TheoryAndHelpView() {
             </div>
 
             <div className="rounded border border-slate-200 bg-slate-50 p-3">
-              <div className="font-semibold text-slate-800">Fourier &amp; Hilbert Transforms (Lab 1)</div>
+              <div className="font-semibold text-slate-800">
+                Fourier Analysis, Hilbert Transform &amp; Superheterodyne Receiver (Lab 1)
+              </div>
               <p className="mt-1 text-slate-600 leading-relaxed">
-                Lab 1 provides interactive Continuous-Time Fourier Transform (CTFT{' '}
-                <span className="font-mono">|X(f)|, ∠X(f)</span>) and Hilbert Transform (analytic
-                signal <span className="font-mono">z(t) = x(t) + jH&#123;x(t)&#125;</span>,
-                envelope, and instantaneous frequency) analysis alongside channel link experiments.
+                Lab 1 provides Continuous-Time Fourier Transform (CTFT{' '}
+                <span className="font-mono">|X(f)|, ∠X(f)</span>), Trigonometric &amp; Complex
+                Fourier Series, and Hilbert Transform (analytic signal{' '}
+                <span className="font-mono">z(t) = x(t) + jH&#123;x(t)&#125;</span>) in pure analysis
+                views, plus an end-to-end 9-stage Superheterodyne Receiver inside Channel &amp;
+                Receiver.
               </p>
             </div>
           </div>
@@ -143,9 +148,9 @@ export function TheoryAndHelpView() {
           <div className="rounded-md border border-slate-200 bg-slate-50 p-4">
             <div className="font-semibold text-slate-900">1. Continuous-Time Signals (Lab 1)</div>
             <p className="mt-1">
-              Generate any of the 11 CT waveforms, inspect Fourier &amp; Hilbert Transforms, open the
-              Channel &amp; Receiver view to test AM/DSB-SC/SSB links, and inspect Performance
-              Analysis.
+              Generate any of the 11 CT waveforms, inspect Fourier Transform, Fourier Series &amp;
+              Hilbert Transform, open Channel &amp; Receiver for 9-stage Superheterodyne links, and
+              review Performance Analysis and Comparison Mode.
             </p>
           </div>
           <div className="rounded-md border border-slate-200 bg-slate-50 p-4">
