@@ -1,6 +1,6 @@
 import { besselJ, buildBesselSpectrumTable, type BesselSidebandRow } from './angleMod';
 import { simulateAM } from './am';
-import { zeroPhaseLowPass4th } from './audioTx';
+import { resampleSignal, zeroPhaseLowPass4th } from './audioTx';
 import { simulateDsbSc } from './dsbSc';
 import { computeFFT, computeIFFT, computeSpectrum } from './fft';
 import { simulateFm, type FmDetectorType } from './fm';
@@ -635,6 +635,15 @@ export interface SharedMessageOutput {
   spectrum: SpectrumResult;
 }
 
+export interface ExternalSharedMessageInput {
+  samples: Float64Array;
+  sampleRate: number;
+  durationSec: number;
+  bandwidthHz: number;
+  label: string;
+  equationText: string;
+}
+
 export interface TechniqueComparisonResult {
   id: ModulationSchemeId;
   name: string;
@@ -651,6 +660,9 @@ export interface TechniqueComparisonResult {
   received: number[];
   recovered: number[];
   error: number[];
+  // Optional full-rate baseband array for lossless audio WAV A/B playback
+  recoveredAudio?: Float32Array;
+  recoveredAudioRate?: number;
   // All intermediate DSP stages for the Interactive Block Diagram
   stages: BlockStageData[];
   // Technical diagnostics (FFT resolution, Bessel table, PLL lock, envelope ripple/clipping)
@@ -950,6 +962,73 @@ function wrapToPi(rad: number): number {
   return x - Math.PI;
 }
 
+function createSharedMessageFromExternal(
+  ext: ExternalSharedMessageInput,
+  carrierFrequencyHz: number
+): SharedMessageOutput {
+  const fs = Math.max(4000, ext.sampleRate);
+  const N = Math.max(64, ext.samples.length);
+  const rawSamples = new Float64Array(ext.samples);
+  let sum = 0;
+  for (let n = 0; n < N; n++) sum += rawSamples[n];
+  const rawMean = sum / N;
+  const dcRemovedV = Math.abs(rawMean) > 1e-4 ? rawMean : 0;
+
+  const samples = new Float64Array(N);
+  let peakAmplitudeV = 0;
+  let sumSq = 0;
+  for (let n = 0; n < N; n++) {
+    const v = rawSamples[n] - dcRemovedV;
+    samples[n] = v;
+    const a = Math.abs(v);
+    if (a > peakAmplitudeV) peakAmplitudeV = a;
+    sumSq += v * v;
+  }
+  if (peakAmplitudeV < 1e-6) peakAmplitudeV = 1.0;
+
+  const powerW = sumSq / N;
+  const rmsAmplitudeV = Math.sqrt(powerW);
+  const maxAllowedBw = Math.max(15, carrierFrequencyHz * 0.44);
+  const bandwidthHz = Math.min(maxAllowedBw, Math.max(5, ext.bandwidthHz));
+
+  const spectrum = computeSpectrum(samples, fs, 'hann', Math.min(8192, Math.max(2048, N * 2)));
+  const idxs = decimateIndices(N, 1200);
+  const tMs = idxs.map((i) => (i / fs) * 1000);
+
+  return {
+    fs,
+    tMs,
+    samples,
+    rawSamples,
+    peakAmplitudeV,
+    rmsAmplitudeV,
+    powerW,
+    dcRemovedV,
+    bandwidthHz,
+    equationText: ext.equationText,
+    parseError: null,
+    spectrum,
+  };
+}
+
+function buildRecoveredAudioBuffer(
+  recovered: Float64Array,
+  srcFs: number,
+  targetFs: number,
+  bandwidthHz: number
+): Float32Array {
+  const safeCutoff = Math.min(targetFs * 0.44, Math.max(40, bandwidthHz * 1.15));
+  const resampled =
+    Math.abs(srcFs - targetFs) < 1
+      ? recovered
+      : resampleSignal(recovered, srcFs, targetFs, safeCutoff);
+  const out = new Float32Array(resampled.length);
+  for (let i = 0; i < resampled.length; i++) {
+    out[i] = resampled[i];
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------------------
 // Unified Multi-Technique Experiment Runner
 // ---------------------------------------------------------------------------
@@ -960,18 +1039,25 @@ export function runModulationComparison(input: {
   carrier: ComparisonCarrierConfig;
   schemeParams: ComparisonSchemeParams;
   channel: ComparisonChannelConfig;
+  externalMessage?: ExternalSharedMessageInput | null;
+  includeFullRecovered?: boolean;
 }): ComparisonExperimentResult {
-  const { messageConfig, selectedSchemes, carrier, schemeParams, channel } = input;
+  const { messageConfig, selectedSchemes, carrier, schemeParams, channel, externalMessage, includeFullRecovered } =
+    input;
   const Ac = Math.max(0.2, carrier.carrierAmplitude);
   const fc = Math.max(250, carrier.carrierFrequencyHz);
-  const sharedMessage = generateSharedMessageSignal(messageConfig, fc);
+  const sharedMessage = externalMessage
+    ? createSharedMessageFromExternal(externalMessage, fc)
+    : generateSharedMessageSignal(messageConfig, fc);
 
   const W = sharedMessage.bandwidthHz;
   const AmEff = sharedMessage.peakAmplitudeV;
-  const fm = Math.max(2, messageConfig.frequencyHz);
-  const T = Math.max(0.04, Math.min(0.3, messageConfig.durationSec));
-  const safeCondCutoffHz = Math.min(fc * 0.44, Math.max(W * 2.5, fm * 3.5, 110));
-  const rxLpfCutoffHz = Math.min(fc * 0.65, Math.max(W * 2.4, fm * 3.0, 100));
+  const fm = externalMessage ? Math.max(20, Math.min(W, W * 0.5)) : Math.max(2, messageConfig.frequencyHz);
+  const T = externalMessage
+    ? Math.max(0.04, Math.min(0.4, externalMessage.durationSec))
+    : Math.max(0.04, Math.min(0.3, messageConfig.durationSec));
+  const safeCondCutoffHz = Math.min(fc * 0.44, Math.max(W <= 250 ? W * 2.5 : W * 1.15, fm * 2.5, 110));
+  const rxLpfCutoffHz = Math.min(fc * 0.65, Math.max(W <= 250 ? W * 2.4 : W * 1.2, fm * 2.5, 100));
 
   const nyquistWarning =
     fc < 2.2 * W
@@ -1246,6 +1332,10 @@ export function runModulationComparison(input: {
         received: idxs.map((i) => sim.received[i]),
         recovered: idxs.map((i) => recoveredScaled[i]),
         error: idxs.map((i) => perf.errorSignal[i]),
+        recoveredAudio: includeFullRecovered
+          ? buildRecoveredAudioBuffer(recoveredScaled, amFs, sharedMessage.fs, W)
+          : undefined,
+        recoveredAudioRate: includeFullRecovered ? sharedMessage.fs : undefined,
         stages,
         diagnostics: {
           fftSize: sim.spectrumModulated.fftSize,
@@ -1465,6 +1555,10 @@ export function runModulationComparison(input: {
         received: idxs.map((i) => sim.received[i]),
         recovered: idxs.map((i) => sim.recoveredMessage[i]),
         error: idxs.map((i) => perf.errorSignal[i]),
+        recoveredAudio: includeFullRecovered
+          ? buildRecoveredAudioBuffer(sim.recoveredMessage, sim.metrics.sampleRateHz, sharedMessage.fs, W)
+          : undefined,
+        recoveredAudioRate: includeFullRecovered ? sharedMessage.fs : undefined,
         stages,
         diagnostics: {
           fftSize: sim.spectrumTransmitted.fftSize,
@@ -1702,6 +1796,10 @@ export function runModulationComparison(input: {
         received: idxs.map((i) => sim.received[i]),
         recovered: idxs.map((i) => sim.recoveredMessage[i]),
         error: idxs.map((i) => perf.errorSignal[i]),
+        recoveredAudio: includeFullRecovered
+          ? buildRecoveredAudioBuffer(sim.recoveredMessage, sim.metrics.sampleRateHz, sharedMessage.fs, W)
+          : undefined,
+        recoveredAudioRate: includeFullRecovered ? sharedMessage.fs : undefined,
         stages,
         diagnostics: {
           fftSize: sim.spectrumTransmitted.fftSize,
@@ -1745,12 +1843,15 @@ export function runModulationComparison(input: {
       const pllTrack =
         schemeParams.fm.pllTrackingRangeAuto !== false
           ? autoPllTrack
-          : Math.max(30, Math.min(1200, schemeParams.fm.pllTrackingRangeHz ?? autoPllTrack));
+          : Math.max(30, Math.min(Math.max(1200, fc * 0.6), schemeParams.fm.pllTrackingRangeHz ?? autoPllTrack));
       const limiterEnabled = schemeParams.fm.limiterEnabled !== false;
 
       const preEmphOn = Boolean(schemeParams.fm.preEmphasisEnabled);
       const deEmphOn = Boolean(schemeParams.fm.deEmphasisEnabled);
-      const emphCutHz = Math.max(5, Math.min(200, schemeParams.fm.emphasisCutoffHz ?? Math.max(12, Math.round(W * 0.6))));
+      const emphCutHz = Math.max(
+        5,
+        Math.min(Math.max(200, W * 0.9), schemeParams.fm.emphasisCutoffHz ?? Math.max(12, Math.round(W * 0.55)))
+      );
 
       // Apply Pre-emphasis to shared message if enabled (unity DC gain textbook H_pe(f) = 1 + j f/f_pe)
       const baseSamples = sharedMessage.samples;
@@ -2171,6 +2272,10 @@ export function runModulationComparison(input: {
         received: idxs.map((i) => sim.received[i]),
         recovered: idxs.map((i) => recoveredFinal[i]),
         error: idxs.map((i) => perf.errorSignal[i]),
+        recoveredAudio: includeFullRecovered
+          ? buildRecoveredAudioBuffer(recoveredFinal, fmFs, sharedMessage.fs, W)
+          : undefined,
+        recoveredAudioRate: includeFullRecovered ? sharedMessage.fs : undefined,
         stages,
         diagnostics: {
           fftSize: sim.spectrumFm.fftSize,
@@ -2220,7 +2325,7 @@ export function runModulationComparison(input: {
       const pllTrack =
         schemeParams.pm.pllTrackingRangeAuto !== false
           ? autoPllTrack
-          : Math.max(30, Math.min(1200, schemeParams.pm.pllTrackingRangeHz ?? autoPllTrack));
+          : Math.max(30, Math.min(Math.max(1200, fc * 0.6), schemeParams.pm.pllTrackingRangeHz ?? autoPllTrack));
       const limiterEnabled = schemeParams.pm.limiterEnabled !== false;
       const phaseEstErrDeg = schemeParams.pm.phaseEstimationErrorDeg ?? 0;
       const freqOffsetHz = schemeParams.pm.freqOffsetHz ?? 0;
@@ -2459,6 +2564,10 @@ export function runModulationComparison(input: {
         received: idxs.map((i) => sim.received[i]),
         recovered: idxs.map((i) => recArr[i]),
         error: idxs.map((i) => perf.errorSignal[i]),
+        recoveredAudio: includeFullRecovered
+          ? buildRecoveredAudioBuffer(recArr, sim.metrics.sampleRateHz, sharedMessage.fs, W)
+          : undefined,
+        recoveredAudioRate: includeFullRecovered ? sharedMessage.fs : undefined,
         stages,
         diagnostics: {
           fftSize: sim.spectrumPm.fftSize,
@@ -2524,6 +2633,7 @@ export function runSnrSweepComparison(
     carrier: ComparisonCarrierConfig;
     schemeParams: ComparisonSchemeParams;
     channel: ComparisonChannelConfig;
+    externalMessage?: ExternalSharedMessageInput | null;
   },
   snrPointsDb: number[] = [-2, 2, 6, 9, 12, 16, 20, 26, 32]
 ): SnrSweepPoint[] {
@@ -2540,6 +2650,7 @@ export function runSnrSweepComparison(
         noiseEnabled: true,
         snrDb,
       },
+      includeFullRecovered: false,
     });
     const outputs: Partial<Record<ModulationSchemeId, number>> = {};
     for (const r of exp.results) {

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronDown,
   ChevronUp,
@@ -11,13 +11,35 @@ import {
 import type { Data, Layout } from 'plotly.js';
 import { AdvancedSpectrumPanel } from '../components/compare/AdvancedSpectrumPanel';
 import { BlockDiagramExplorer } from '../components/compare/BlockDiagramExplorer';
+import {
+  CompareAudioControls,
+  CompareVideoControls,
+  type CompareInputSource,
+} from '../components/compare/CompareMediaControls';
 import { FmEmphasisPanel } from '../components/compare/FmEmphasisPanel';
+import {
+  AudioComparisonPlaybackPanel,
+  VideoFrameComparisonPanel,
+} from '../components/compare/MediaCompareViews';
 import { PracticalExperimentsPanel } from '../components/compare/PracticalExperimentsPanel';
 import { ReportExportPanel } from '../components/compare/ReportExportPanel';
 import { ControlSlider } from '../components/ControlSlider';
 import { PlotlyChart } from '../components/PlotlyChart';
+import {
+  prepareAudioSegmentForComparison,
+  prepareVideoScanlineSignal,
+  reconstructVideoFrameAcrossSchemes,
+} from '../dsp/compareMedia';
 import { exportComparisonCsv, generateComparisonPdfReport } from '../dsp/comparisonReport';
 import type { FmDetectorType } from '../dsp/fm';
+import {
+  generateSyntheticStereoTestAudio,
+  generateSyntheticVideoFrames,
+  type AudioChannelChoice,
+  type ExtractedVideoFrameData,
+  type ExtractedVideoMetadata,
+  type MultiChannelAudioData,
+} from '../dsp/mediaInputs';
 import {
   CUSTOM_MATH_PRESETS,
   runModulationComparison,
@@ -25,11 +47,13 @@ import {
   type ComparisonCarrierConfig,
   type ComparisonChannelConfig,
   type ComparisonSchemeParams,
+  type ExternalSharedMessageInput,
   type ModulationSchemeId,
   type SharedMessageConfig,
   type SharedMessageType,
 } from '../dsp/modulationComparison';
 import type { SsbGenerationMethod, SsbSideband } from '../dsp/ssbSc';
+import { createWavBlobFromStereo } from '../dsp/webAudio';
 
 const ALL_SCHEMES: ModulationSchemeId[] = ['am', 'dsb', 'ssb', 'fm', 'pm'];
 
@@ -112,21 +136,160 @@ export function ExperimentComparisonLab() {
   const [rfZoomMs, setRfZoomMs] = useState<number>(45);
   const [spectrumScale, setSpectrumScale] = useState<SpectrumScaleMode>('linear');
 
+  // --- Integrated Audio / Video Input Source State ---
+  const [inputSource, setInputSource] = useState<CompareInputSource>('math');
+  const [audioData, setAudioData] = useState<MultiChannelAudioData | null>(null);
+  const [audioChannel, setAudioChannel] = useState<AudioChannelChoice>('mono');
+  const [audioStartSec, setAudioStartSec] = useState<number>(0.04);
+  const [audioDurationSec, setAudioDurationSec] = useState<number>(0.3);
+  const [audioBandwidthHz, setAudioBandwidthHz] = useState<number>(2200);
+  const [audioSourceUrl, setAudioSourceUrl] = useState<string | null>(null);
+  const [audioCarrierHz, setAudioCarrierHz] = useState<number>(10000);
+  const [audioFmKf, setAudioFmKf] = useState<number>(1200);
+
+  const [videoMeta, setVideoMeta] = useState<ExtractedVideoMetadata | null>(null);
+  const [videoFrames, setVideoFrames] = useState<ExtractedVideoFrameData[]>([]);
+  const [videoObjectUrl, setVideoObjectUrl] = useState<string | null>(null);
+  const [selectedFrameIdx, setSelectedFrameIdx] = useState<number>(0);
+  const [videoScanRow, setVideoScanRow] = useState<number>(36);
+  const [videoScanBandwidthHz, setVideoScanBandwidthHz] = useState<number>(70);
+
+  const audioUrlRef = useRef<string | null>(null);
+  const videoUrlRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    audioUrlRef.current = audioSourceUrl;
+  }, [audioSourceUrl]);
+
+  useEffect(() => {
+    videoUrlRef.current = videoObjectUrl;
+  }, [videoObjectUrl]);
+
+  useEffect(() => {
+    return () => {
+      if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current);
+      if (videoUrlRef.current) URL.revokeObjectURL(videoUrlRef.current);
+    };
+  }, []);
+
+  const handleAudioLoaded = (data: MultiChannelAudioData, url: string) => {
+    if (audioUrlRef.current && audioUrlRef.current !== url) {
+      URL.revokeObjectURL(audioUrlRef.current);
+    }
+    setAudioData(data);
+    setAudioSourceUrl(url);
+    setAudioStartSec(0);
+    setAudioDurationSec(Math.min(0.3, Math.max(0.1, Number((data.durationSec * 0.6).toFixed(2)))));
+    setAudioChannel(data.channels > 1 ? 'mono' : 'left');
+  };
+
+  const handleVideoLoaded = (
+    meta: ExtractedVideoMetadata,
+    frames: ExtractedVideoFrameData[],
+    objectUrl: string | null
+  ) => {
+    if (videoUrlRef.current && videoUrlRef.current !== objectUrl) {
+      URL.revokeObjectURL(videoUrlRef.current);
+    }
+    setVideoMeta(meta);
+    setVideoFrames(frames);
+    setVideoObjectUrl(objectUrl);
+    setSelectedFrameIdx(0);
+    setVideoScanRow(Math.floor(meta.extractHeight / 2));
+  };
+
+  const handleSwitchInputSource = (next: CompareInputSource) => {
+    setInputSource(next);
+    if (next === 'audio' && !audioData) {
+      const sample = generateSyntheticStereoTestAudio(44100, 1.5);
+      const blob = createWavBlobFromStereo(sample.left, sample.right, sample.sampleRate);
+      handleAudioLoaded(sample, URL.createObjectURL(blob));
+    } else if (next === 'video' && videoFrames.length === 0) {
+      const { metadata, frames } = generateSyntheticVideoFrames(96, 72, 16, 2.0);
+      handleVideoLoaded(metadata, frames, null);
+    }
+  };
+
+  const preparedAudioSegment = useMemo(() => {
+    if (inputSource !== 'audio' || !audioData) return null;
+    return prepareAudioSegmentForComparison(
+      audioData,
+      audioChannel,
+      audioStartSec,
+      audioDurationSec,
+      audioBandwidthHz,
+      12000
+    );
+  }, [inputSource, audioData, audioChannel, audioStartSec, audioDurationSec, audioBandwidthHz]);
+
+  const activeVideoFrame = useMemo(() => {
+    if (inputSource !== 'video' || videoFrames.length === 0) return null;
+    return videoFrames[Math.max(0, Math.min(videoFrames.length - 1, selectedFrameIdx))] ?? null;
+  }, [inputSource, videoFrames, selectedFrameIdx]);
+
+  const externalMessage = useMemo<ExternalSharedMessageInput | null>(() => {
+    if (inputSource === 'audio' && preparedAudioSegment) {
+      return preparedAudioSegment;
+    }
+    if (inputSource === 'video' && activeVideoFrame) {
+      return prepareVideoScanlineSignal(activeVideoFrame, videoScanRow, videoScanBandwidthHz);
+    }
+    return null;
+  }, [inputSource, preparedAudioSegment, activeVideoFrame, videoScanRow, videoScanBandwidthHz]);
+
+  const effectiveCarrier = useMemo<ComparisonCarrierConfig>(
+    () =>
+      inputSource === 'audio'
+        ? { ...carrier, carrierFrequencyHz: audioCarrierHz }
+        : carrier,
+    [inputSource, carrier, audioCarrierHz]
+  );
+
+  const effectiveSchemeParams = useMemo<ComparisonSchemeParams>(
+    () =>
+      inputSource === 'audio'
+        ? { ...schemeParams, fm: { ...schemeParams.fm, kf: audioFmKf } }
+        : schemeParams,
+    [inputSource, schemeParams, audioFmKf]
+  );
+
   const experiment = useMemo(
     () =>
       runModulationComparison({
         messageConfig,
         selectedSchemes,
-        carrier,
-        schemeParams,
+        carrier: effectiveCarrier,
+        schemeParams: effectiveSchemeParams,
         channel,
+        externalMessage,
+        includeFullRecovered: inputSource === 'audio',
       }),
-    [messageConfig, selectedSchemes, carrier, schemeParams, channel]
+    [
+      messageConfig,
+      selectedSchemes,
+      effectiveCarrier,
+      effectiveSchemeParams,
+      channel,
+      externalMessage,
+      inputSource,
+    ]
   );
 
+  const videoFrameBundle = useMemo(() => {
+    if (inputSource !== 'video' || !activeVideoFrame) return null;
+    return reconstructVideoFrameAcrossSchemes(
+      activeVideoFrame,
+      videoScanRow,
+      selectedSchemes,
+      effectiveSchemeParams,
+      channel
+    );
+  }, [inputSource, activeVideoFrame, videoScanRow, selectedSchemes, effectiveSchemeParams, channel]);
+
   const { sharedMessage, results, nyquistWarning } = experiment;
-  const maxDurationMs = Math.round(messageConfig.durationSec * 1000);
-  const effectiveZoomMs = Math.min(maxDurationMs, Math.max(12, rfZoomMs));
+  const effectiveDurationSec = externalMessage ? externalMessage.durationSec : messageConfig.durationSec;
+  const maxDurationMs = Math.max(20, Math.round(effectiveDurationSec * 1000));
+  const effectiveZoomMs = Math.min(maxDurationMs, Math.max(4, rfZoomMs));
 
   const toggleScheme = (id: ModulationSchemeId) => {
     setSelectedSchemes((prev) => {
@@ -139,6 +302,7 @@ export function ExperimentComparisonLab() {
   };
 
   const handleResetAll = () => {
+    setInputSource('math');
     setMessageConfig(DEFAULT_MESSAGE_CONFIG);
     setSelectedSchemes(['am', 'dsb', 'ssb', 'fm', 'pm']);
     setCarrier(DEFAULT_CARRIER);
@@ -151,6 +315,7 @@ export function ExperimentComparisonLab() {
   const applyPreset = (
     presetId: 'all5' | 'fm-gain' | 'am-overmod' | 'ssb-bw' | 'custom-math'
   ) => {
+    setInputSource('math');
     if (presetId === 'all5') {
       handleResetAll();
     } else if (presetId === 'fm-gain') {
@@ -327,8 +492,8 @@ export function ExperimentComparisonLab() {
       260,
       ...results.map((r) => Math.max(r.metrics.theoreticalBandwidthHz * 0.9, 200))
     );
-    const fMin = Math.max(0, carrier.carrierFrequencyHz - maxSpan);
-    const fMax = carrier.carrierFrequencyHz + maxSpan;
+    const fMin = Math.max(0, effectiveCarrier.carrierFrequencyHz - maxSpan);
+    const fMax = effectiveCarrier.carrierFrequencyHz + maxSpan;
 
     return results.map((res) => {
       const x: number[] = [];
@@ -350,7 +515,7 @@ export function ExperimentComparisonLab() {
         line: { color: res.color, width: 1.6 },
       };
     });
-  }, [results, carrier.carrierFrequencyHz, spectrumScale]);
+  }, [results, effectiveCarrier.carrierFrequencyHz, spectrumScale]);
 
   // --- Summary Highlights & Comparison Bar Charts ---
   const summaryStats = useMemo(() => {
@@ -493,8 +658,8 @@ export function ExperimentComparisonLab() {
               onClick={() =>
                 exportComparisonCsv(experiment, {
                   messageConfig,
-                  carrier,
-                  schemeParams,
+                  carrier: effectiveCarrier,
+                  schemeParams: effectiveSchemeParams,
                   channel,
                 })
               }
@@ -508,8 +673,8 @@ export function ExperimentComparisonLab() {
               onClick={() =>
                 generateComparisonPdfReport(experiment, {
                   messageConfig,
-                  carrier,
-                  schemeParams,
+                  carrier: effectiveCarrier,
+                  schemeParams: effectiveSchemeParams,
                   channel,
                 })
               }
@@ -536,8 +701,12 @@ export function ExperimentComparisonLab() {
               1. Message m(t)
             </div>
             <div className="mt-0.5 font-mono text-xs font-semibold text-slate-900 tabular-nums truncate">
-              {MESSAGE_TYPE_OPTIONS.find((o) => o.id === messageConfig.type)?.label} · W ={' '}
-              {sharedMessage.bandwidthHz.toFixed(0)} Hz
+              {inputSource === 'audio'
+                ? 'Audio Input'
+                : inputSource === 'video'
+                  ? 'Video Frame'
+                  : MESSAGE_TYPE_OPTIONS.find((o) => o.id === messageConfig.type)?.label}{' '}
+              · W = {sharedMessage.bandwidthHz.toFixed(0)} Hz
             </div>
           </div>
 
@@ -598,29 +767,93 @@ export function ExperimentComparisonLab() {
               </span>
             </div>
 
-            <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-5 lg:grid-cols-3">
-              {MESSAGE_TYPE_OPTIONS.map((opt) => {
-                const active = messageConfig.type === opt.id;
+            {/* Message Input Source Selector */}
+            <div className="grid grid-cols-3 gap-1.5">
+              {(
+                [
+                  { id: 'math', label: 'Math Signals' },
+                  { id: 'audio', label: 'Audio Input' },
+                  { id: 'video', label: 'Video Input' },
+                ] as { id: CompareInputSource; label: string }[]
+              ).map((srcOpt) => {
+                const active = inputSource === srcOpt.id;
                 return (
                   <button
-                    key={opt.id}
+                    key={srcOpt.id}
                     type="button"
-                    onClick={() => setMessageConfig((prev) => ({ ...prev, type: opt.id }))}
-                    className={`rounded border px-2 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                    onClick={() => handleSwitchInputSource(srcOpt.id)}
+                    className={`rounded border px-2 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
                       active
-                        ? 'border-blue-600 bg-blue-600 text-white'
+                        ? 'border-slate-900 bg-slate-900 text-white'
                         : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
                     }`}
                   >
-                    {opt.label}
+                    {srcOpt.label}
                   </button>
                 );
               })}
             </div>
 
+            {inputSource === 'audio' && (
+              <CompareAudioControls
+                audioData={audioData}
+                audioChannel={audioChannel}
+                audioStartSec={audioStartSec}
+                audioDurationSec={audioDurationSec}
+                audioBandwidthHz={audioBandwidthHz}
+                audioSourceUrl={audioSourceUrl}
+                onAudioLoaded={handleAudioLoaded}
+                onChannelChange={setAudioChannel}
+                onStartChange={setAudioStartSec}
+                onDurationChange={setAudioDurationSec}
+                onBandwidthChange={setAudioBandwidthHz}
+              />
+            )}
+
+            {inputSource === 'video' && (
+              <CompareVideoControls
+                metadata={videoMeta}
+                frames={videoFrames}
+                selectedFrameIdx={selectedFrameIdx}
+                scanRow={videoScanRow}
+                scanBandwidthHz={videoScanBandwidthHz}
+                onVideoLoaded={handleVideoLoaded}
+                onFrameIndexChange={setSelectedFrameIdx}
+                onScanRowChange={setVideoScanRow}
+                onScanBandwidthChange={setVideoScanBandwidthHz}
+              />
+            )}
+
+            {inputSource === 'math' && (
+              <>
+                <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-5 lg:grid-cols-3">
+                  {MESSAGE_TYPE_OPTIONS.map((opt) => {
+                    const active = messageConfig.type === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setMessageConfig((prev) => ({ ...prev, type: opt.id }))}
+                        className={`rounded border px-2 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                          active
+                            ? 'border-blue-600 bg-blue-600 text-white'
+                            : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+
             <div className="rounded border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-[11px] text-slate-800 break-all">
               {sharedMessage.equationText}
             </div>
+
+            {inputSource === 'math' && (
+              <>
 
             {messageConfig.type === 'custom' && (
               <div className="space-y-3 rounded border border-slate-200 bg-slate-50/70 p-3">
@@ -777,6 +1010,8 @@ export function ExperimentComparisonLab() {
               decimals={2}
               onChange={(v) => setMessageConfig((prev) => ({ ...prev, durationSec: v }))}
             />
+              </>
+            )}
 
             {sharedMessage.dcRemovedV !== 0 && (
               <div className="rounded border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900">
@@ -809,16 +1044,29 @@ export function ExperimentComparisonLab() {
               </div>
             </div>
 
-            <ControlSlider
-              label="Carrier Frequency fc"
-              value={carrier.carrierFrequencyHz}
-              min={500}
-              max={2000}
-              step={50}
-              unit="Hz"
-              decimals={0}
-              onChange={(v) => setCarrier((prev) => ({ ...prev, carrierFrequencyHz: v }))}
-            />
+            {inputSource === 'audio' ? (
+              <ControlSlider
+                label="Audio Carrier Frequency fc"
+                value={audioCarrierHz}
+                min={6000}
+                max={20000}
+                step={500}
+                unit="Hz"
+                decimals={0}
+                onChange={setAudioCarrierHz}
+              />
+            ) : (
+              <ControlSlider
+                label="Carrier Frequency fc"
+                value={carrier.carrierFrequencyHz}
+                min={500}
+                max={2000}
+                step={50}
+                unit="Hz"
+                decimals={0}
+                onChange={(v) => setCarrier((prev) => ({ ...prev, carrierFrequencyHz: v }))}
+              />
+            )}
 
             <ControlSlider
               label="Carrier Amplitude Ac"
@@ -998,18 +1246,31 @@ export function ExperimentComparisonLab() {
               {selectedSchemes.includes('fm') && (
                 <div className="space-y-2 rounded border border-slate-200 bg-slate-50/70 p-3">
                   <div className="text-xs font-semibold text-slate-800">FM Parameters</div>
-                  <ControlSlider
-                    label="Freq Sensitivity kf"
-                    value={schemeParams.fm.kf}
-                    min={20}
-                    max={260}
-                    step={10}
-                    unit="Hz/V"
-                    decimals={0}
-                    onChange={(v) =>
-                      setSchemeParams((prev) => ({ ...prev, fm: { ...prev.fm, kf: v } }))
-                    }
-                  />
+                  {inputSource === 'audio' ? (
+                    <ControlSlider
+                      label="Audio Freq Sensitivity kf"
+                      value={audioFmKf}
+                      min={200}
+                      max={4000}
+                      step={100}
+                      unit="Hz/V"
+                      decimals={0}
+                      onChange={setAudioFmKf}
+                    />
+                  ) : (
+                    <ControlSlider
+                      label="Freq Sensitivity kf"
+                      value={schemeParams.fm.kf}
+                      min={20}
+                      max={260}
+                      step={10}
+                      unit="Hz/V"
+                      decimals={0}
+                      onChange={(v) =>
+                        setSchemeParams((prev) => ({ ...prev, fm: { ...prev.fm, kf: v } }))
+                      }
+                    />
+                  )}
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] font-medium text-slate-600">FM Detector</span>
                     <select
@@ -1469,8 +1730,8 @@ export function ExperimentComparisonLab() {
               setMessageConfig={setMessageConfig}
               selectedSchemes={selectedSchemes}
               setSelectedSchemes={setSelectedSchemes}
-              carrier={carrier}
-              schemeParams={schemeParams}
+              carrier={effectiveCarrier}
+              schemeParams={effectiveSchemeParams}
               setSchemeParams={setSchemeParams}
               channel={channel}
               setChannel={setChannel}
@@ -1480,7 +1741,7 @@ export function ExperimentComparisonLab() {
           {activeTab === 'spectrum' && (
             <AdvancedSpectrumPanel
               experiment={experiment}
-              carrier={carrier}
+              carrier={effectiveCarrier}
               messageConfig={messageConfig}
             />
           )}
@@ -1492,7 +1753,7 @@ export function ExperimentComparisonLab() {
               setMessageConfig={setMessageConfig}
               selectedSchemes={selectedSchemes}
               setSelectedSchemes={setSelectedSchemes}
-              schemeParams={schemeParams}
+              schemeParams={effectiveSchemeParams}
               setSchemeParams={setSchemeParams}
               channel={channel}
               setChannel={setChannel}
@@ -1502,12 +1763,40 @@ export function ExperimentComparisonLab() {
           {activeTab === 'report' && (
             <ReportExportPanel
               experiment={experiment}
-              config={{ messageConfig, carrier, schemeParams, channel }}
+              config={{
+                messageConfig,
+                carrier: effectiveCarrier,
+                schemeParams: effectiveSchemeParams,
+                channel,
+              }}
             />
           )}
 
           {activeTab === 'overview' && (
             <>
+              {/* Audio A/B Playback Panel when Audio Input is active */}
+              {inputSource === 'audio' && preparedAudioSegment && (
+                <AudioComparisonPlaybackPanel
+                  sharedMessage={sharedMessage}
+                  results={results}
+                  segmentLabel={preparedAudioSegment.label}
+                />
+              )}
+
+              {/* Video Frame-to-Signal & Reconstructed Video Panel when Video Input is active */}
+              {inputSource === 'video' && videoMeta && videoFrameBundle && (
+                <VideoFrameComparisonPanel
+                  metadata={videoMeta}
+                  frames={videoFrames}
+                  selectedFrameIdx={selectedFrameIdx}
+                  onFrameIndexChange={setSelectedFrameIdx}
+                  scanRow={videoScanRow}
+                  videoObjectUrl={videoObjectUrl}
+                  bundle={videoFrameBundle}
+                  results={results}
+                />
+              )}
+
               {/* Stage 1 Always Visible: Original Message Signal & Spectrum */}
               <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
@@ -1572,7 +1861,7 @@ export function ExperimentComparisonLab() {
                   <input
                     aria-label="RF waveform zoom window in milliseconds"
                     type="range"
-                    min={12}
+                    min={4}
                     max={maxDurationMs}
                     step={2}
                     value={effectiveZoomMs}
