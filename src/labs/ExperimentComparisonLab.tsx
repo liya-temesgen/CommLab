@@ -22,14 +22,23 @@ import {
   VideoFrameComparisonPanel,
 } from '../components/compare/MediaCompareViews';
 import { PracticalExperimentsPanel } from '../components/compare/PracticalExperimentsPanel';
+import { ReceiverStageInspector } from '../components/compare/ReceiverStageInspector';
 import { ReportExportPanel } from '../components/compare/ReportExportPanel';
 import { ControlSlider } from '../components/ControlSlider';
 import { PlotlyChart } from '../components/PlotlyChart';
 import {
+  filterFramesInInterval,
   prepareAudioSegmentForComparison,
   prepareVideoScanlineSignal,
   reconstructVideoFrameAcrossSchemes,
 } from '../dsp/compareMedia';
+import {
+  computeSuperhetFrequencyPlan,
+  createDefaultCompareSuperhetConfig,
+  type CompareSuperhetConfig,
+  type ReceiverArchitectureMode,
+  type SuperhetTuningMode,
+} from '../dsp/compareSuperhet';
 import { exportComparisonCsv, generateComparisonPdfReport } from '../dsp/comparisonReport';
 import type { FmDetectorType } from '../dsp/fm';
 import {
@@ -103,6 +112,7 @@ type SpectrumScaleMode = 'linear' | 'db';
 type WorkspaceTab =
   | 'overview'
   | 'block-diagram'
+  | 'superhet-rx'
   | 'experiments'
   | 'spectrum'
   | 'emphasis'
@@ -111,6 +121,7 @@ type WorkspaceTab =
 const WORKSPACE_TABS: { id: WorkspaceTab; label: string }[] = [
   { id: 'overview', label: 'Waveforms Overview' },
   { id: 'block-diagram', label: 'Block Diagram' },
+  { id: 'superhet-rx', label: 'Receiver & Superhet' },
   { id: 'experiments', label: 'Experiments' },
   { id: 'spectrum', label: 'Spectrum & Bessel' },
   { id: 'emphasis', label: 'FM Pre/De-Emphasis' },
@@ -150,9 +161,18 @@ export function ExperimentComparisonLab() {
   const [videoMeta, setVideoMeta] = useState<ExtractedVideoMetadata | null>(null);
   const [videoFrames, setVideoFrames] = useState<ExtractedVideoFrameData[]>([]);
   const [videoObjectUrl, setVideoObjectUrl] = useState<string | null>(null);
+  const [videoStartSec, setVideoStartSec] = useState<number>(0);
+  const [videoDurationSec, setVideoDurationSec] = useState<number>(3.0);
   const [selectedFrameIdx, setSelectedFrameIdx] = useState<number>(0);
   const [videoScanRow, setVideoScanRow] = useState<number>(36);
   const [videoScanBandwidthHz, setVideoScanBandwidthHz] = useState<number>(70);
+
+  // --- Selectable Receiver Architecture (Direct vs Superheterodyne Front-End) ---
+  const [receiverArchitecture, setReceiverArchitecture] =
+    useState<ReceiverArchitectureMode>('direct');
+  const [superhetConfig, setSuperhetConfig] = useState<CompareSuperhetConfig>(() =>
+    createDefaultCompareSuperhetConfig(DEFAULT_CARRIER.carrierFrequencyHz, false)
+  );
 
   const audioUrlRef = useRef<string | null>(null);
   const videoUrlRef = useRef<string | null>(null);
@@ -179,7 +199,7 @@ export function ExperimentComparisonLab() {
     setAudioData(data);
     setAudioSourceUrl(url);
     setAudioStartSec(0);
-    setAudioDurationSec(Math.min(0.3, Math.max(0.1, Number((data.durationSec * 0.6).toFixed(2)))));
+    setAudioDurationSec(Math.max(0.05, Number(data.durationSec.toFixed(2))));
     setAudioChannel(data.channels > 1 ? 'mono' : 'left');
   };
 
@@ -194,18 +214,30 @@ export function ExperimentComparisonLab() {
     setVideoMeta(meta);
     setVideoFrames(frames);
     setVideoObjectUrl(objectUrl);
+    setVideoStartSec(0);
+    setVideoDurationSec(Math.max(0.1, Number(meta.durationSec.toFixed(2))));
     setSelectedFrameIdx(0);
     setVideoScanRow(Math.floor(meta.extractHeight / 2));
   };
 
   const handleSwitchInputSource = (next: CompareInputSource) => {
+    const prevWasAudio = inputSource === 'audio';
+    const nextIsAudio = next === 'audio';
     setInputSource(next);
+    if (prevWasAudio !== nextIsAudio) {
+      setSuperhetConfig(
+        createDefaultCompareSuperhetConfig(
+          nextIsAudio ? audioCarrierHz : carrier.carrierFrequencyHz,
+          nextIsAudio
+        )
+      );
+    }
     if (next === 'audio' && !audioData) {
-      const sample = generateSyntheticStereoTestAudio(44100, 1.5);
+      const sample = generateSyntheticStereoTestAudio(44100, 2.0);
       const blob = createWavBlobFromStereo(sample.left, sample.right, sample.sampleRate);
       handleAudioLoaded(sample, URL.createObjectURL(blob));
     } else if (next === 'video' && videoFrames.length === 0) {
-      const { metadata, frames } = generateSyntheticVideoFrames(96, 72, 16, 2.0);
+      const { metadata, frames } = generateSyntheticVideoFrames(96, 72, 24, 3.0);
       handleVideoLoaded(metadata, frames, null);
     }
   };
@@ -222,10 +254,24 @@ export function ExperimentComparisonLab() {
     );
   }, [inputSource, audioData, audioChannel, audioStartSec, audioDurationSec, audioBandwidthHz]);
 
+  const videoFramesInSegment = useMemo(() => {
+    return filterFramesInInterval(videoFrames, videoStartSec, videoDurationSec);
+  }, [videoFrames, videoStartSec, videoDurationSec]);
+
+  useEffect(() => {
+    if (videoFramesInSegment.length > 0 && selectedFrameIdx >= videoFramesInSegment.length) {
+      setSelectedFrameIdx(0);
+    }
+  }, [videoFramesInSegment.length, selectedFrameIdx]);
+
   const activeVideoFrame = useMemo(() => {
-    if (inputSource !== 'video' || videoFrames.length === 0) return null;
-    return videoFrames[Math.max(0, Math.min(videoFrames.length - 1, selectedFrameIdx))] ?? null;
-  }, [inputSource, videoFrames, selectedFrameIdx]);
+    if (inputSource !== 'video' || videoFramesInSegment.length === 0) return null;
+    return (
+      videoFramesInSegment[
+        Math.max(0, Math.min(videoFramesInSegment.length - 1, selectedFrameIdx))
+      ] ?? null
+    );
+  }, [inputSource, videoFramesInSegment, selectedFrameIdx]);
 
   const externalMessage = useMemo<ExternalSharedMessageInput | null>(() => {
     if (inputSource === 'audio' && preparedAudioSegment) {
@@ -253,6 +299,11 @@ export function ExperimentComparisonLab() {
     [inputSource, schemeParams, audioFmKf]
   );
 
+  const liveSuperhetPlan = useMemo(
+    () => computeSuperhetFrequencyPlan(effectiveCarrier.carrierFrequencyHz, superhetConfig),
+    [effectiveCarrier.carrierFrequencyHz, superhetConfig]
+  );
+
   const experiment = useMemo(
     () =>
       runModulationComparison({
@@ -262,7 +313,10 @@ export function ExperimentComparisonLab() {
         schemeParams: effectiveSchemeParams,
         channel,
         externalMessage,
+        longAudioData: inputSource === 'audio' ? preparedAudioSegment : null,
         includeFullRecovered: inputSource === 'audio',
+        receiverArchitecture,
+        superhetConfig,
       }),
     [
       messageConfig,
@@ -272,6 +326,9 @@ export function ExperimentComparisonLab() {
       channel,
       externalMessage,
       inputSource,
+      preparedAudioSegment,
+      receiverArchitecture,
+      superhetConfig,
     ]
   );
 
@@ -308,6 +365,8 @@ export function ExperimentComparisonLab() {
     setCarrier(DEFAULT_CARRIER);
     setSchemeParams(DEFAULT_SCHEME_PARAMS);
     setChannel(DEFAULT_CHANNEL);
+    setReceiverArchitecture('direct');
+    setSuperhetConfig(createDefaultCompareSuperhetConfig(DEFAULT_CARRIER.carrierFrequencyHz, false));
     setRfZoomMs(45);
     setSpectrumScale('linear');
   };
@@ -731,10 +790,12 @@ export function ExperimentComparisonLab() {
 
           <div className="rounded border border-slate-200 bg-slate-50/70 px-3 py-2">
             <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-              4. Auto Receivers
+              4. Receiver Architecture
             </div>
             <div className="mt-0.5 font-mono text-xs font-semibold text-slate-900 tabular-nums truncate">
-              {results.length} Matched Demodulator{results.length > 1 ? 's' : ''}
+              {receiverArchitecture === 'superheterodyne'
+                ? `Superhet (f_IF=${liveSuperhetPlan.ifActualFreqHz.toFixed(0)} Hz)`
+                : `Direct (${results.length} Matched Demod)`}
             </div>
           </div>
 
@@ -813,12 +874,17 @@ export function ExperimentComparisonLab() {
             {inputSource === 'video' && (
               <CompareVideoControls
                 metadata={videoMeta}
-                frames={videoFrames}
+                frames={videoFramesInSegment}
+                totalExtractedFrames={videoFrames.length}
                 selectedFrameIdx={selectedFrameIdx}
+                videoStartSec={videoStartSec}
+                videoDurationSec={videoDurationSec}
                 scanRow={videoScanRow}
                 scanBandwidthHz={videoScanBandwidthHz}
                 onVideoLoaded={handleVideoLoaded}
                 onFrameIndexChange={setSelectedFrameIdx}
+                onVideoStartChange={setVideoStartSec}
+                onVideoDurationChange={setVideoDurationSec}
                 onScanRowChange={setVideoScanRow}
                 onScanBandwidthChange={setVideoScanBandwidthHz}
               />
@@ -1657,11 +1723,189 @@ export function ExperimentComparisonLab() {
             />
           </div>
 
-          {/* Control Block 4: Automatic Receivers */}
-          <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-2.5">
-            <h2 className="text-sm font-semibold text-slate-900 border-b border-slate-100 pb-2">
-              4. Automatic Receiver Mapping
-            </h2>
+          {/* Control Block 4: Receiver Architecture & Superheterodyne Front-End */}
+          <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-3">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+              <h2 className="text-sm font-semibold text-slate-900">
+                4. Receiver Architecture &amp; Demodulators
+              </h2>
+              <span
+                className={`rounded px-2 py-0.5 font-mono text-[10px] font-semibold ${
+                  receiverArchitecture === 'superheterodyne'
+                    ? 'bg-blue-50 text-blue-800 border border-blue-200'
+                    : 'bg-slate-100 text-slate-700 border border-slate-200'
+                }`}
+              >
+                {receiverArchitecture === 'superheterodyne' ? 'SUPERHET + DEMOD' : 'DIRECT PATH'}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-1.5">
+              {(
+                [
+                  { id: 'direct', label: 'Direct Demodulation' },
+                  { id: 'superheterodyne', label: 'Superheterodyne Rx' },
+                ] as { id: ReceiverArchitectureMode; label: string }[]
+              ).map((modeOpt) => {
+                const active = receiverArchitecture === modeOpt.id;
+                return (
+                  <button
+                    key={modeOpt.id}
+                    type="button"
+                    onClick={() => setReceiverArchitecture(modeOpt.id)}
+                    className={`rounded border px-2 py-1.5 text-[11px] font-semibold transition-colors ${
+                      active
+                        ? modeOpt.id === 'superheterodyne'
+                          ? 'border-blue-600 bg-blue-600 text-white'
+                          : 'border-slate-900 bg-slate-900 text-white'
+                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    {modeOpt.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {receiverArchitecture === 'superheterodyne' && (
+              <div className="space-y-3 rounded border border-blue-200 bg-blue-50/50 p-3">
+                <div className="space-y-1">
+                  <div className="text-[11px] font-semibold text-blue-950">
+                    RF Amp → Mixer + LO → IF Filter → Existing Demodulator
+                  </div>
+                  <div className="rounded border border-blue-200/80 bg-white px-2 py-1.5 font-mono text-[11px] text-slate-800">
+                    f_IF = |f_LO − fc| = |{liveSuperhetPlan.loFreqHz.toFixed(0)} −{' '}
+                    {liveSuperhetPlan.rfCarrierHz.toFixed(0)}| ={' '}
+                    <strong className="text-blue-700">
+                      {liveSuperhetPlan.ifActualFreqHz.toFixed(0)} Hz
+                    </strong>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-1.5 font-mono text-[10px]">
+                  <div className="rounded border border-slate-200 bg-white px-2 py-1">
+                    <span className="text-slate-500">Sum f_LO+fc:</span>{' '}
+                    <strong className="text-slate-900">
+                      {liveSuperhetPlan.sumFreqHz.toFixed(0)} Hz
+                    </strong>
+                  </div>
+                  <div className="rounded border border-slate-200 bg-white px-2 py-1">
+                    <span className="text-slate-500">Image f_img:</span>{' '}
+                    <strong className="text-slate-900">
+                      {liveSuperhetPlan.imageFreqHz.toFixed(0)} Hz
+                    </strong>
+                  </div>
+                </div>
+
+                {/* LO Injection Tuning Mode */}
+                <div className="space-y-1">
+                  <span className="text-[11px] font-medium text-slate-700">LO Injection Mode</span>
+                  <div className="grid grid-cols-3 gap-1">
+                    {(
+                      [
+                        { id: 'high-side', label: 'High-Side' },
+                        { id: 'low-side', label: 'Low-Side' },
+                        { id: 'manual', label: 'Manual LO' },
+                      ] as { id: SuperhetTuningMode; label: string }[]
+                    ).map((tOpt) => (
+                      <button
+                        key={tOpt.id}
+                        type="button"
+                        onClick={() =>
+                          setSuperhetConfig((prev) => ({ ...prev, tuningMode: tOpt.id }))
+                        }
+                        className={`rounded border px-1.5 py-1 text-[10px] font-semibold ${
+                          superhetConfig.tuningMode === tOpt.id
+                            ? 'border-blue-600 bg-blue-600 text-white'
+                            : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                        }`}
+                      >
+                        {tOpt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <ControlSlider
+                  label="IF Center Frequency f_IF"
+                  value={superhetConfig.ifTargetFreqHz}
+                  min={inputSource === 'audio' ? 2200 : 180}
+                  max={inputSource === 'audio' ? 6000 : 750}
+                  step={inputSource === 'audio' ? 100 : 10}
+                  unit="Hz"
+                  decimals={0}
+                  onChange={(v) =>
+                    setSuperhetConfig((prev) => ({
+                      ...prev,
+                      ifTargetFreqHz: v,
+                      loFreqHz:
+                        prev.tuningMode === 'high-side'
+                          ? effectiveCarrier.carrierFrequencyHz + v
+                          : prev.tuningMode === 'low-side'
+                            ? Math.max(50, effectiveCarrier.carrierFrequencyHz - v)
+                            : prev.loFreqHz,
+                    }))
+                  }
+                />
+
+                <ControlSlider
+                  label="Local Oscillator f_LO"
+                  value={liveSuperhetPlan.loFreqHz}
+                  min={inputSource === 'audio' ? 4000 : 100}
+                  max={inputSource === 'audio' ? 26000 : 3000}
+                  step={inputSource === 'audio' ? 100 : 10}
+                  unit="Hz"
+                  decimals={0}
+                  disabled={superhetConfig.tuningMode !== 'manual'}
+                  onChange={(v) => setSuperhetConfig((prev) => ({ ...prev, loFreqHz: v }))}
+                />
+
+                <ControlSlider
+                  label="IF Filter Bandwidth B_IF"
+                  value={superhetConfig.ifBandwidthHz}
+                  min={inputSource === 'audio' ? 3000 : 140}
+                  max={inputSource === 'audio' ? 10000 : 900}
+                  step={inputSource === 'audio' ? 100 : 10}
+                  unit="Hz"
+                  decimals={0}
+                  onChange={(v) =>
+                    setSuperhetConfig((prev) => ({ ...prev, ifBandwidthHz: v }))
+                  }
+                />
+
+                <div className="grid grid-cols-2 gap-2">
+                  <ControlSlider
+                    label="RF Gain"
+                    value={superhetConfig.rfGainDb}
+                    min={0}
+                    max={24}
+                    step={2}
+                    unit="dB"
+                    decimals={0}
+                    onChange={(v) => setSuperhetConfig((prev) => ({ ...prev, rfGainDb: v }))}
+                  />
+                  <ControlSlider
+                    label="IF Gain"
+                    value={superhetConfig.ifGainDb}
+                    min={0}
+                    max={24}
+                    step={2}
+                    unit="dB"
+                    decimals={0}
+                    onChange={(v) => setSuperhetConfig((prev) => ({ ...prev, ifGainDb: v }))}
+                  />
+                </div>
+
+                {liveSuperhetPlan.ifMistuneHz > superhetConfig.ifBandwidthHz * 0.45 && (
+                  <div className="rounded border border-amber-300 bg-amber-50 px-2 py-1 text-[10px] text-amber-900">
+                    LO Mistuning: |f_LO − fc| = {liveSuperhetPlan.ifActualFreqHz.toFixed(0)} Hz is
+                    offset by {liveSuperhetPlan.ifMistuneHz.toFixed(0)} Hz from the IF filter
+                    center ({liveSuperhetPlan.ifTargetFreqHz.toFixed(0)} Hz).
+                  </div>
+                )}
+              </div>
+            )}
+
             <div className="space-y-2">
               {results.map((res) => (
                 <div
@@ -1723,6 +1967,19 @@ export function ExperimentComparisonLab() {
             <BlockDiagramExplorer results={results} sharedMessage={sharedMessage} />
           )}
 
+          {activeTab === 'superhet-rx' && (
+            <ReceiverStageInspector
+              results={results}
+              sharedMessage={sharedMessage}
+              receiverArchitecture={receiverArchitecture}
+              superhetConfig={superhetConfig}
+              superhetPlanSummary={experiment.superhetPlanSummary}
+              directBaseline={experiment.directBaseline}
+              carrier={effectiveCarrier}
+              onArchitectureChange={setReceiverArchitecture}
+            />
+          )}
+
           {activeTab === 'experiments' && (
             <PracticalExperimentsPanel
               experiment={experiment}
@@ -1780,6 +2037,9 @@ export function ExperimentComparisonLab() {
                   sharedMessage={sharedMessage}
                   results={results}
                   segmentLabel={preparedAudioSegment.label}
+                  segmentStartSec={preparedAudioSegment.actualStartSec}
+                  segmentEndSec={preparedAudioSegment.actualEndSec}
+                  totalAudioDurationSec={audioData?.durationSec}
                 />
               )}
 
@@ -1787,9 +2047,12 @@ export function ExperimentComparisonLab() {
               {inputSource === 'video' && videoMeta && videoFrameBundle && (
                 <VideoFrameComparisonPanel
                   metadata={videoMeta}
-                  frames={videoFrames}
+                  frames={videoFramesInSegment}
                   selectedFrameIdx={selectedFrameIdx}
                   onFrameIndexChange={setSelectedFrameIdx}
+                  segmentStartSec={videoStartSec}
+                  segmentDurationSec={videoDurationSec}
+                  totalDurationSec={videoMeta.durationSec}
                   scanRow={videoScanRow}
                   videoObjectUrl={videoObjectUrl}
                   bundle={videoFrameBundle}

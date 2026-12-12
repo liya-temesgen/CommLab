@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { ArrowRight, ChevronRight, Pause, Play, RotateCcw } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowRight, ChevronRight, Pause, Play, RotateCcw, Volume2 } from 'lucide-react';
 import type { Data } from 'plotly.js';
 import { PlotlyChart } from '../PlotlyChart';
 import type {
@@ -7,6 +7,7 @@ import type {
   SharedMessageOutput,
   TechniqueComparisonResult,
 } from '../../dsp/modulationComparison';
+import { createWavBlobFromMono } from '../../dsp/webAudio';
 
 interface BlockDiagramExplorerProps {
   results: TechniqueComparisonResult[];
@@ -59,6 +60,9 @@ export function BlockDiagramExplorer({ results, sharedMessage }: BlockDiagramExp
   const [cursorMs, setCursorMs] = useState<number>(20);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [playbackSpeed, setPlaybackSpeed] = useState<number>(1);
+  const [stagePlotMode, setStagePlotMode] = useState<'waveform' | 'spectrum'>('waveform');
+  const [isStageAudioPlaying, setIsStageAudioPlaying] = useState<boolean>(false);
+  const stageAudioRef = useRef<HTMLAudioElement | null>(null);
 
   const effectiveWindowMs = Math.min(totalDurationMs, Math.max(10, windowMs));
   const maxStartMs = Math.max(0, totalDurationMs - effectiveWindowMs);
@@ -107,6 +111,25 @@ export function BlockDiagramExplorer({ results, sharedMessage }: BlockDiagramExp
     };
   }, [activeResult, effectiveStartMs, effectiveEndMs]);
 
+  const selectedStageObj = stages[safeSelectedIdx];
+  const stageAudioUrl = useMemo(() => {
+    if (!selectedStageObj?.playableAudio || !selectedStageObj.playableSampleRate) return null;
+    const src = selectedStageObj.playableAudio;
+    const f32 = new Float32Array(src.length);
+    for (let i = 0; i < src.length; i++) {
+      const v = src[i] * 0.75;
+      f32[i] = v > 0.99 ? 0.99 : v < -0.99 ? -0.99 : v;
+    }
+    return URL.createObjectURL(createWavBlobFromMono(f32, selectedStageObj.playableSampleRate));
+  }, [selectedStageObj]);
+
+  useEffect(() => {
+    setIsStageAudioPlaying(false);
+    return () => {
+      if (stageAudioUrl) URL.revokeObjectURL(stageAudioUrl);
+    };
+  }, [stageAudioUrl]);
+
   if (!activeResult || stages.length === 0) {
     return (
       <div className="rounded-lg border border-slate-200 bg-white p-6 text-sm text-slate-600">
@@ -116,6 +139,7 @@ export function BlockDiagramExplorer({ results, sharedMessage }: BlockDiagramExp
   }
 
   const selectedStage = stages[safeSelectedIdx];
+  const isSuperhetChain = stages.some((s) => s.id === 'mixer-lo' || s.id === 'if-filter');
   const stageA = stages[safeCompareA];
   const stageB = stages[safeCompareB];
   const sameCompareUnit = stageA.signalUnit === stageB.signalUnit;
@@ -227,7 +251,7 @@ export function BlockDiagramExplorer({ results, sharedMessage }: BlockDiagramExp
           </div>
         </div>
 
-        {/* High-level 7-Stage Chain Banner */}
+        {/* High-level Signal Chain Banner */}
         <div className="flex flex-wrap items-center gap-1.5 rounded bg-slate-50 px-3 py-2 text-[11px] font-medium text-slate-600 border border-slate-200/80">
           <span className="font-semibold text-slate-800">Signal Chain:</span>
           <span>Message Generator</span>
@@ -238,8 +262,21 @@ export function BlockDiagramExplorer({ results, sharedMessage }: BlockDiagramExp
           <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
           <span>AWGN Channel</span>
           <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
-          <span>Receiver</span>
-          <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
+          {isSuperhetChain ? (
+            <>
+              <span className="text-blue-700 font-semibold">RF Amp</span>
+              <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
+              <span className="text-blue-700 font-semibold">Mixer + LO</span>
+              <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
+              <span className="text-blue-700 font-semibold">IF Filter</span>
+              <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
+            </>
+          ) : (
+            <>
+              <span>Receiver</span>
+              <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
+            </>
+          )}
           <span>Demodulator</span>
           <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
           <span>Recovered Message</span>
@@ -411,12 +448,48 @@ export function BlockDiagramExplorer({ results, sharedMessage }: BlockDiagramExp
             <p className="text-xs leading-relaxed text-slate-600">{selectedStage.purpose}</p>
           </div>
 
-          <div className="rounded border border-slate-200 bg-slate-50 px-3 py-2 text-right font-mono text-xs tabular-nums">
-            <div className="text-[10px] uppercase text-slate-500">
-              Instantaneous @ {cursorMs.toFixed(1)} ms
-            </div>
-            <div className="font-bold text-slate-900">
-              {selectedStage.signalLabel} = {cursorYSelected.toFixed(4)} {selectedStage.signalUnit}
+          <div className="flex flex-wrap items-center gap-2">
+            {stageAudioUrl && (
+              <div className="flex items-center gap-1.5 rounded border border-emerald-200 bg-emerald-50 px-2.5 py-1.5">
+                <Volume2 className="h-3.5 w-3.5 text-emerald-700" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const el = stageAudioRef.current;
+                    if (!el) return;
+                    if (isStageAudioPlaying) {
+                      el.pause();
+                      setIsStageAudioPlaying(false);
+                    } else {
+                      if (el.ended) el.currentTime = 0;
+                      void el
+                        .play()
+                        .then(() => setIsStageAudioPlaying(true))
+                        .catch(() => setIsStageAudioPlaying(false));
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 rounded bg-emerald-700 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-emerald-800"
+                >
+                  {isStageAudioPlaying ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
+                  {isStageAudioPlaying ? 'Pause' : 'Play Stage'}
+                </button>
+                <audio
+                  ref={stageAudioRef}
+                  src={stageAudioUrl}
+                  onPause={() => setIsStageAudioPlaying(false)}
+                  onEnded={() => setIsStageAudioPlaying(false)}
+                  className="hidden"
+                />
+              </div>
+            )}
+
+            <div className="rounded border border-slate-200 bg-slate-50 px-3 py-2 text-right font-mono text-xs tabular-nums">
+              <div className="text-[10px] uppercase text-slate-500">
+                Instantaneous @ {cursorMs.toFixed(1)} ms
+              </div>
+              <div className="font-bold text-slate-900">
+                {selectedStage.signalLabel} = {cursorYSelected.toFixed(4)} {selectedStage.signalUnit}
+              </div>
             </div>
           </div>
         </div>
@@ -431,6 +504,25 @@ export function BlockDiagramExplorer({ results, sharedMessage }: BlockDiagramExp
                 {selectedStage.equation}
               </div>
             </div>
+
+            {selectedStage.frequencies && selectedStage.frequencies.length > 0 && (
+              <div className="rounded border border-blue-200 bg-blue-50/50 p-3 space-y-1.5">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-blue-800">
+                  Frequency Breakdown
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {selectedStage.frequencies.map((f) => (
+                    <span
+                      key={f.label}
+                      className="rounded border border-blue-200 bg-white px-2 py-0.5 font-mono text-[11px] text-slate-900"
+                    >
+                      <span className="text-slate-500">{f.label}:</span>{' '}
+                      <strong>{f.value}</strong>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <div className="rounded border border-slate-200 bg-slate-50 p-3 space-y-2">
               <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
@@ -458,39 +550,92 @@ export function BlockDiagramExplorer({ results, sharedMessage }: BlockDiagramExp
             </div>
           </div>
 
-          <div className="lg:col-span-8">
-            <PlotlyChart
-              data={selectedStageChartData}
-              layout={{
-                title: {
-                  text: `Stage ${safeSelectedIdx + 1}: ${selectedStage.title} — ${selectedStage.signalLabel} (${effectiveStartMs.toFixed(0)}–${effectiveEndMs.toFixed(0)} ms)`,
-                  font: { size: 13 },
-                },
-                xaxis: {
-                  title: { text: 'Time (ms)' },
-                  range: [effectiveStartMs, effectiveEndMs],
-                },
-                yaxis: {
-                  title: { text: `${selectedStage.signalLabel} (${selectedStage.signalUnit})` },
-                },
-                shapes:
-                  cursorMs >= effectiveStartMs && cursorMs <= effectiveEndMs
-                    ? [
-                        {
-                          type: 'line',
-                          x0: cursorMs,
-                          x1: cursorMs,
-                          y0: 0,
-                          y1: 1,
-                          yref: 'paper',
-                          line: { color: '#ef4444', width: 1.5, dash: 'dot' },
-                        },
-                      ]
-                    : [],
-                margin: { l: 54, r: 16, t: 40, b: 42 },
-              }}
-              height={260}
-            />
+          <div className="lg:col-span-8 space-y-2">
+            {selectedStage.spectrum && (
+              <div className="flex items-center justify-end gap-1">
+                {(['waveform', 'spectrum'] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setStagePlotMode(m)}
+                    className={`rounded border px-2.5 py-1 text-[11px] font-semibold capitalize ${
+                      stagePlotMode === m
+                        ? 'border-slate-900 bg-slate-900 text-white'
+                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    {m === 'waveform' ? 'Time Waveform' : 'FFT Frequency Spectrum'}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {stagePlotMode === 'spectrum' && selectedStage.spectrum ? (
+              <PlotlyChart
+                data={[
+                  {
+                    x: Array.from(selectedStage.spectrum.freqsSingle),
+                    y: Array.from(selectedStage.spectrum.ampSingle),
+                    type: 'scatter',
+                    mode: 'lines',
+                    fill: 'tozeroy',
+                    name: `${selectedStage.shortLabel} Spectrum`,
+                    line: { color: activeResult.color, width: 1.7 },
+                  },
+                ]}
+                layout={{
+                  title: {
+                    text: `Stage ${safeSelectedIdx + 1}: ${selectedStage.title} — FFT Magnitude Spectrum`,
+                    font: { size: 13 },
+                  },
+                  xaxis: {
+                    title: { text: 'Frequency (Hz)' },
+                    range: selectedStage.spectrumFocusHz
+                      ? [
+                          selectedStage.spectrumFocusHz.minHz,
+                          selectedStage.spectrumFocusHz.maxHz,
+                        ]
+                      : undefined,
+                  },
+                  yaxis: { title: { text: 'Magnitude (V)' } },
+                  margin: { l: 54, r: 16, t: 40, b: 42 },
+                }}
+                height={260}
+              />
+            ) : (
+              <PlotlyChart
+                data={selectedStageChartData}
+                layout={{
+                  title: {
+                    text: `Stage ${safeSelectedIdx + 1}: ${selectedStage.title} — ${selectedStage.signalLabel} (${effectiveStartMs.toFixed(0)}–${effectiveEndMs.toFixed(0)} ms)`,
+                    font: { size: 13 },
+                  },
+                  xaxis: {
+                    title: { text: 'Time (ms)' },
+                    range: [effectiveStartMs, effectiveEndMs],
+                  },
+                  yaxis: {
+                    title: { text: `${selectedStage.signalLabel} (${selectedStage.signalUnit})` },
+                  },
+                  shapes:
+                    cursorMs >= effectiveStartMs && cursorMs <= effectiveEndMs
+                      ? [
+                          {
+                            type: 'line',
+                            x0: cursorMs,
+                            x1: cursorMs,
+                            y0: 0,
+                            y1: 1,
+                            yref: 'paper',
+                            line: { color: '#ef4444', width: 1.5, dash: 'dot' },
+                          },
+                        ]
+                      : [],
+                  margin: { l: 54, r: 16, t: 40, b: 42 },
+                }}
+                height={260}
+              />
+            )}
           </div>
         </div>
       </div>

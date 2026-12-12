@@ -1,8 +1,13 @@
 import { zeroPhaseLowPass4th, resampleSignal } from './audioTx';
 import { applyAWGNChannel } from './channel';
 import { computeHilbertTransform } from './hilbert';
-import type { ExtractedVideoFrameData, MultiChannelAudioData, AudioChannelChoice } from './mediaInputs';
-import { getAudioChannelArray } from './mediaInputs';
+import type {
+  ExtractedVideoFrameData,
+  ExtractedVideoMetadata,
+  MultiChannelAudioData,
+  AudioChannelChoice,
+} from './mediaInputs';
+import { getAudioChannelArray, extractFullVideoFrames } from './mediaInputs';
 import type {
   ComparisonChannelConfig,
   ComparisonSchemeParams,
@@ -545,4 +550,92 @@ export function prepareVideoScanlineSignal(
     equationText: `m(t) = 2·[Y_frame${frame.index + 1}(x, y=${safeRow}) − μ_row]`,
   };
 }
+
+/**
+ * Probes video duration quickly via metadata, chooses an adaptive FPS that spans the
+ * entire video cleanly without truncation, and extracts full-duration frames.
+ */
+export async function extractFullCompareVideoFrames(
+  videoUrl: string,
+  fileName: string,
+  targetWidth = 96,
+  onProgress?: (pct: number, detail?: string) => void
+): Promise<{ metadata: ExtractedVideoMetadata; frames: ExtractedVideoFrameData[] }> {
+  let durationSec = 5;
+  try {
+    const probe = document.createElement('video');
+    probe.src = videoUrl;
+    probe.muted = true;
+    probe.preload = 'metadata';
+    durationSec = await new Promise<number>((resolve) => {
+      const done = (val: number) => {
+        probe.removeEventListener('loadedmetadata', onMeta);
+        probe.removeEventListener('error', onErr);
+        window.clearTimeout(timer);
+        resolve(val);
+      };
+      const onMeta = () =>
+        done(Number.isFinite(probe.duration) && probe.duration > 0 ? probe.duration : 5);
+      const onErr = () => done(5);
+      const timer = window.setTimeout(() => done(5), 2500);
+      probe.addEventListener('loadedmetadata', onMeta);
+      probe.addEventListener('error', onErr);
+    });
+  } catch {
+    durationSec = 5;
+  }
+
+  // Aim for ~120 frames across long clips while keeping short clips crisp (~10-12 FPS)
+  let targetFps = 10;
+  if (durationSec <= 6) {
+    targetFps = 10;
+  } else if (durationSec <= 15) {
+    targetFps = 8;
+  } else if (durationSec <= 30) {
+    targetFps = 5;
+  } else if (durationSec <= 60) {
+    targetFps = 3;
+  } else {
+    targetFps = 2;
+  }
+
+  return extractFullVideoFrames(videoUrl, fileName, {
+    targetWidth,
+    targetFps,
+    maxMemoryMb: 280,
+    onProgress,
+  });
+}
+
+/**
+ * Filters extracted video frames to the user-selected [startSec, startSec + durationSec]
+ * interval, always guaranteeing at least the nearest frame if frames exist.
+ */
+export function filterFramesInInterval(
+  frames: ExtractedVideoFrameData[],
+  startSec: number,
+  durationSec: number
+): ExtractedVideoFrameData[] {
+  if (frames.length === 0) return [];
+  const safeStart = Math.max(0, startSec);
+  const safeEnd = safeStart + Math.max(0.05, durationSec);
+  const eps = 0.025;
+  const subset = frames.filter(
+    (f) => f.timestampSec >= safeStart - eps && f.timestampSec <= safeEnd + eps
+  );
+  if (subset.length > 0) return subset;
+
+  // Fallback: return single frame closest to safeStart
+  let best = frames[0];
+  let bestDist = Math.abs(frames[0].timestampSec - safeStart);
+  for (let i = 1; i < frames.length; i++) {
+    const d = Math.abs(frames[i].timestampSec - safeStart);
+    if (d < bestDist) {
+      bestDist = d;
+      best = frames[i];
+    }
+  }
+  return [best];
+}
+
 

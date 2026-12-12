@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { Film, Mic, Pause, Play, Square, Upload, Volume2 } from 'lucide-react';
+import { Film, Mic, Pause, Play, RotateCcw, Square, Upload, Volume2 } from 'lucide-react';
 import { ControlSlider } from '../ControlSlider';
+import { extractFullCompareVideoFrames } from '../../dsp/compareMedia';
 import {
   decodeMultiChannelAudioFile,
-  extractVideoFramesFromFile,
   generateSyntheticStereoTestAudio,
   generateSyntheticVideoFrames,
   type AudioChannelChoice,
@@ -29,6 +29,11 @@ interface CompareAudioControlsProps {
   onBandwidthChange: (hz: number) => void;
 }
 
+function clampNum(v: number, min: number, max: number): number {
+  if (!Number.isFinite(v)) return min;
+  return Math.max(min, Math.min(max, v));
+}
+
 export function CompareAudioControls({
   audioData,
   audioChannel,
@@ -52,8 +57,16 @@ export function CompareAudioControls({
   const [isRecording, setIsRecording] = useState(false);
   const [recSeconds, setRecSeconds] = useState(0);
   const [isPreviewPlaying, setIsPreviewPlaying] = useState(false);
+  const [previewElapsedSec, setPreviewElapsedSec] = useState(0);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isDecoding, setIsDecoding] = useState(false);
+
+  const totalDur = audioData?.durationSec ?? 0;
+  const maxStart = audioData ? Math.max(0, Number((totalDur - 0.05).toFixed(3))) : 0;
+  const safeStart = audioData ? clampNum(audioStartSec, 0, maxStart) : 0;
+  const maxDur = audioData ? Math.max(0.05, Number((totalDur - safeStart).toFixed(3))) : 0.5;
+  const safeDur = audioData ? clampNum(audioDurationSec, 0.05, maxDur) : 0.5;
+  const selectedEnd = audioData ? Math.min(totalDur, safeStart + safeDur) : 0;
 
   // Clean up microphone stream & timers on unmount
   useEffect(() => {
@@ -77,11 +90,24 @@ export function CompareAudioControls({
   // Reset playing state when source URL changes
   useEffect(() => {
     setIsPreviewPlaying(false);
+    setPreviewElapsedSec(0);
     if (previewAudioRef.current) {
       previewAudioRef.current.pause();
       previewAudioRef.current.currentTime = 0;
     }
   }, [audioSourceUrl]);
+
+  // Keep segment preview clamped when start/duration changes
+  useEffect(() => {
+    const el = previewAudioRef.current;
+    if (!el || !audioData) return;
+    if (el.currentTime < safeStart || el.currentTime > selectedEnd) {
+      el.pause();
+      el.currentTime = safeStart;
+      setIsPreviewPlaying(false);
+      setPreviewElapsedSec(0);
+    }
+  }, [safeStart, selectedEnd, audioData]);
 
   const handleFileUpload = async (file: File) => {
     setErrorMsg(null);
@@ -99,7 +125,7 @@ export function CompareAudioControls({
 
   const handleLoadSampleAudio = () => {
     setErrorMsg(null);
-    const sample = generateSyntheticStereoTestAudio(44100, 1.5);
+    const sample = generateSyntheticStereoTestAudio(44100, 2.0);
     const blob = createWavBlobFromStereo(sample.left, sample.right, sample.sampleRate);
     const url = URL.createObjectURL(blob);
     onAudioLoaded(sample, url);
@@ -168,7 +194,6 @@ export function CompareAudioControls({
             type: blob.type || 'audio/webm',
           });
           const decoded = await decodeMultiChannelAudioFile(recFile);
-          // Also build clean WAV URL so <audio> playback seeks consistently across browsers
           const wavBlob = createWavBlobFromMono(decoded.mono, decoded.sampleRate);
           const url = URL.createObjectURL(wavBlob);
           onAudioLoaded(decoded, url);
@@ -188,7 +213,7 @@ export function CompareAudioControls({
       recTimerRef.current = window.setInterval(() => {
         const elapsed = (Date.now() - startedAt) / 1000;
         setRecSeconds(elapsed);
-        if (elapsed >= 8.0) {
+        if (elapsed >= 12.0) {
           stopRecordingInternal();
         }
       }, 100);
@@ -201,21 +226,34 @@ export function CompareAudioControls({
     }
   };
 
-  const toggleSourcePreview = () => {
+  const handlePlayPauseSegment = () => {
     const el = previewAudioRef.current;
     if (!el || !audioSourceUrl) return;
     if (isPreviewPlaying) {
       el.pause();
       setIsPreviewPlaying(false);
-    } else {
-      void el
-        .play()
-        .then(() => setIsPreviewPlaying(true))
-        .catch(() => setIsPreviewPlaying(false));
+      return;
     }
+    if (el.currentTime < safeStart || el.currentTime >= selectedEnd - 0.02) {
+      el.currentTime = safeStart;
+      setPreviewElapsedSec(0);
+    }
+    void el
+      .play()
+      .then(() => setIsPreviewPlaying(true))
+      .catch(() => setIsPreviewPlaying(false));
   };
 
-  const maxStart = audioData ? Math.max(0.02, audioData.durationSec - audioDurationSec) : 0.8;
+  const handleRestartSegment = () => {
+    const el = previewAudioRef.current;
+    if (!el || !audioSourceUrl) return;
+    el.currentTime = safeStart;
+    setPreviewElapsedSec(0);
+    void el
+      .play()
+      .then(() => setIsPreviewPlaying(true))
+      .catch(() => setIsPreviewPlaying(false));
+  };
 
   return (
     <div className="space-y-3 rounded border border-slate-200 bg-slate-50/80 p-3">
@@ -291,36 +329,125 @@ export function CompareAudioControls({
           <div className="flex items-center justify-between gap-2 text-[11px] text-slate-600">
             <span className="font-medium text-slate-800 truncate">{audioData.fileName}</span>
             <span className="font-mono shrink-0">
-              {(audioData.sampleRate / 1000).toFixed(1)} kHz · {audioData.durationSec.toFixed(2)} s ·{' '}
+              {(audioData.sampleRate / 1000).toFixed(1)} kHz · {totalDur.toFixed(2)} s ·{' '}
               {audioData.channels}ch
             </span>
           </div>
 
-          {audioSourceUrl && (
-            <div className="flex items-center gap-2 rounded border border-slate-200 bg-white px-2.5 py-1.5">
+          {/* Segment Telemetry Summary & Full Selection */}
+          <div className="rounded border border-slate-200 bg-white p-2 space-y-2">
+            <div className="grid grid-cols-4 gap-1 text-center font-mono text-[10px]">
+              <div className="rounded bg-slate-50 px-1 py-1">
+                <div className="text-slate-500">Total</div>
+                <div className="font-semibold text-slate-900">{totalDur.toFixed(2)}s</div>
+              </div>
+              <div className="rounded bg-slate-50 px-1 py-1">
+                <div className="text-slate-500">Start t₀</div>
+                <div className="font-semibold text-slate-900">{safeStart.toFixed(2)}s</div>
+              </div>
+              <div className="rounded bg-slate-50 px-1 py-1">
+                <div className="text-slate-500">End t₁</div>
+                <div className="font-semibold text-slate-900">{selectedEnd.toFixed(2)}s</div>
+              </div>
+              <div className="rounded bg-blue-50 px-1 py-1">
+                <div className="text-blue-700">Selected ΔT</div>
+                <div className="font-semibold text-blue-900">{safeDur.toFixed(2)}s</div>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] text-slate-500">
+                Full file duration selectable (0.05 s – {totalDur.toFixed(2)} s)
+              </span>
               <button
                 type="button"
-                onClick={toggleSourcePreview}
-                className="inline-flex items-center gap-1 rounded bg-slate-900 px-2 py-1 text-[11px] font-semibold text-white hover:bg-slate-800 shrink-0"
+                onClick={() => {
+                  onStartChange(0);
+                  onDurationChange(Number(totalDur.toFixed(2)));
+                }}
+                className="rounded border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-700 hover:bg-blue-100 shrink-0"
               >
-                {isPreviewPlaying ? (
-                  <>
-                    <Pause className="h-3 w-3" /> Pause
-                  </>
-                ) : (
-                  <>
-                    <Play className="h-3 w-3" /> Play Full
-                  </>
-                )}
+                Use Entire Audio
               </button>
+            </div>
+          </div>
+
+          {/* Segment Range Audio Preview Player */}
+          {audioSourceUrl && (
+            <div className="rounded border border-slate-200 bg-white p-2 space-y-1.5">
+              <div className="flex items-center justify-between gap-1.5">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={handlePlayPauseSegment}
+                    className="inline-flex items-center gap-1 rounded bg-slate-900 px-2 py-1 text-[11px] font-semibold text-white hover:bg-slate-800"
+                  >
+                    {isPreviewPlaying ? (
+                      <>
+                        <Pause className="h-3 w-3" /> Pause
+                      </>
+                    ) : previewElapsedSec > 0.02 && previewElapsedSec < safeDur - 0.02 ? (
+                      <>
+                        <Play className="h-3 w-3" /> Resume
+                      </>
+                    ) : (
+                      <>
+                        <Play className="h-3 w-3" /> Play Segment
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleRestartSegment}
+                    title="Restart selected segment"
+                    className="inline-flex items-center gap-1 rounded border border-slate-300 bg-slate-50 px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+                  >
+                    <RotateCcw className="h-3 w-3" /> Restart
+                  </button>
+                </div>
+                <span className="font-mono text-[10px] text-slate-600 tabular-nums">
+                  {previewElapsedSec.toFixed(2)}s / {safeDur.toFixed(2)}s
+                </span>
+              </div>
+
+              <input
+                type="range"
+                min={0}
+                max={safeDur}
+                step={0.01}
+                value={Math.min(safeDur, previewElapsedSec)}
+                onChange={(e) => {
+                  const offset = Number(e.target.value);
+                  setPreviewElapsedSec(offset);
+                  if (previewAudioRef.current) {
+                    previewAudioRef.current.currentTime = safeStart + offset;
+                  }
+                }}
+                aria-label="Audio segment preview progress"
+                className="w-full accent-blue-600 h-1.5 cursor-pointer"
+              />
+
               <audio
                 ref={previewAudioRef}
                 src={audioSourceUrl}
-                controls
-                onEnded={() => setIsPreviewPlaying(false)}
+                onTimeUpdate={(e) => {
+                  const t = e.currentTarget.currentTime;
+                  if (t >= selectedEnd - 0.015) {
+                    e.currentTarget.pause();
+                    e.currentTarget.currentTime = safeStart;
+                    setIsPreviewPlaying(false);
+                    setPreviewElapsedSec(0);
+                  } else {
+                    setPreviewElapsedSec(Math.max(0, t - safeStart));
+                  }
+                }}
                 onPause={() => setIsPreviewPlaying(false)}
                 onPlay={() => setIsPreviewPlaying(true)}
-                className="h-7 w-full"
+                onEnded={() => {
+                  setIsPreviewPlaying(false);
+                  setPreviewElapsedSec(0);
+                }}
+                className="hidden"
               />
             </div>
           )}
@@ -347,27 +474,83 @@ export function CompareAudioControls({
             </div>
           </div>
 
-          <ControlSlider
-            label="Segment Start t₀"
-            value={Math.min(maxStart, audioStartSec)}
-            min={0}
-            max={Number(maxStart.toFixed(2))}
-            step={0.02}
-            unit="s"
-            decimals={2}
-            onChange={onStartChange}
-          />
+          {/* Start Time Slider + Exact Numeric Entry */}
+          <div className="space-y-1">
+            <ControlSlider
+              label="Segment Start t₀"
+              value={safeStart}
+              min={0}
+              max={Number(maxStart.toFixed(2))}
+              step={totalDur > 10 ? 0.1 : 0.02}
+              unit="s"
+              decimals={2}
+              onChange={(v) => {
+                const nextStart = clampNum(v, 0, maxStart);
+                onStartChange(nextStart);
+                const avail = Math.max(0.05, Number((totalDur - nextStart).toFixed(2)));
+                if (audioDurationSec > avail) {
+                  onDurationChange(avail);
+                }
+              }}
+            />
+            <div className="flex items-center justify-between gap-2 text-[11px]">
+              <label htmlFor="audio-start-num" className="text-slate-600">
+                Exact Start t₀ (s)
+              </label>
+              <input
+                id="audio-start-num"
+                type="number"
+                min={0}
+                max={Number(maxStart.toFixed(2))}
+                step={0.01}
+                value={Number(safeStart.toFixed(2))}
+                onChange={(e) => {
+                  const val = parseFloat(e.target.value);
+                  if (!Number.isFinite(val)) return;
+                  const nextStart = clampNum(val, 0, maxStart);
+                  onStartChange(nextStart);
+                  const avail = Math.max(0.05, Number((totalDur - nextStart).toFixed(2)));
+                  if (audioDurationSec > avail) {
+                    onDurationChange(avail);
+                  }
+                }}
+                className="w-24 rounded border border-slate-300 bg-white px-2 py-0.5 text-right font-mono text-[11px] text-slate-800"
+              />
+            </div>
+          </div>
 
-          <ControlSlider
-            label="Segment Length ΔT"
-            value={audioDurationSec}
-            min={0.1}
-            max={0.4}
-            step={0.02}
-            unit="s"
-            decimals={2}
-            onChange={onDurationChange}
-          />
+          {/* Duration Slider + Exact Numeric Entry */}
+          <div className="space-y-1">
+            <ControlSlider
+              label="Segment Duration ΔT"
+              value={safeDur}
+              min={0.05}
+              max={Number(maxDur.toFixed(2))}
+              step={maxDur > 10 ? 0.1 : 0.02}
+              unit="s"
+              decimals={2}
+              onChange={(v) => onDurationChange(clampNum(v, 0.05, maxDur))}
+            />
+            <div className="flex items-center justify-between gap-2 text-[11px]">
+              <label htmlFor="audio-dur-num" className="text-slate-600">
+                Exact Duration ΔT (s)
+              </label>
+              <input
+                id="audio-dur-num"
+                type="number"
+                min={0.05}
+                max={Number(maxDur.toFixed(2))}
+                step={0.01}
+                value={Number(safeDur.toFixed(2))}
+                onChange={(e) => {
+                  const val = parseFloat(e.target.value);
+                  if (!Number.isFinite(val)) return;
+                  onDurationChange(clampNum(val, 0.05, maxDur));
+                }}
+                className="w-24 rounded border border-slate-300 bg-white px-2 py-0.5 text-right font-mono text-[11px] text-slate-800"
+              />
+            </div>
+          </div>
 
           <ControlSlider
             label="Baseband Bandwidth W"
@@ -388,7 +571,10 @@ export function CompareAudioControls({
 interface CompareVideoControlsProps {
   metadata: ExtractedVideoMetadata | null;
   frames: ExtractedVideoFrameData[];
+  totalExtractedFrames: number;
   selectedFrameIdx: number;
+  videoStartSec: number;
+  videoDurationSec: number;
   scanRow: number;
   scanBandwidthHz: number;
   onVideoLoaded: (
@@ -397,6 +583,8 @@ interface CompareVideoControlsProps {
     objectUrl: string | null
   ) => void;
   onFrameIndexChange: (idx: number) => void;
+  onVideoStartChange: (sec: number) => void;
+  onVideoDurationChange: (sec: number) => void;
   onScanRowChange: (row: number) => void;
   onScanBandwidthChange: (hz: number) => void;
 }
@@ -404,29 +592,38 @@ interface CompareVideoControlsProps {
 export function CompareVideoControls({
   metadata,
   frames,
+  totalExtractedFrames,
   selectedFrameIdx,
+  videoStartSec,
+  videoDurationSec,
   scanRow,
   scanBandwidthHz,
   onVideoLoaded,
   onFrameIndexChange,
+  onVideoStartChange,
+  onVideoDurationChange,
   onScanRowChange,
   onScanBandwidthChange,
 }: CompareVideoControlsProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [extractPct, setExtractPct] = useState<number | null>(null);
+  const [extractDetail, setExtractDetail] = useState<string>('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const handleVideoFile = async (file: File) => {
     setErrorMsg(null);
     setExtractPct(0);
+    setExtractDetail('');
     const url = URL.createObjectURL(file);
     try {
-      const { metadata: meta, frames: extracted } = await extractVideoFramesFromFile(
+      const { metadata: meta, frames: extracted } = await extractFullCompareVideoFrames(
         url,
         file.name,
         96,
-        24,
-        (pct) => setExtractPct(pct)
+        (pct, detail) => {
+          setExtractPct(pct);
+          if (detail) setExtractDetail(detail);
+        }
       );
       onVideoLoaded(meta, extracted, url);
     } catch (err) {
@@ -434,16 +631,23 @@ export function CompareVideoControls({
       setErrorMsg(err instanceof Error ? err.message : 'Unable to extract video frames.');
     } finally {
       setExtractPct(null);
+      setExtractDetail('');
     }
   };
 
   const handleLoadSyntheticVideo = () => {
     setErrorMsg(null);
-    const { metadata: meta, frames: synthFrames } = generateSyntheticVideoFrames(96, 72, 16, 2.0);
+    const { metadata: meta, frames: synthFrames } = generateSyntheticVideoFrames(96, 72, 24, 3.0);
     onVideoLoaded(meta, synthFrames, null);
   };
 
   const activeFrame = frames[selectedFrameIdx] ?? frames[0] ?? null;
+  const totalDur = metadata?.durationSec ?? 0;
+  const maxStart = metadata ? Math.max(0, Number((totalDur - 0.1).toFixed(2))) : 0;
+  const safeVStart = metadata ? clampNum(videoStartSec, 0, maxStart) : 0;
+  const maxVDur = metadata ? Math.max(0.1, Number((totalDur - safeVStart).toFixed(2))) : 1;
+  const safeVDur = metadata ? clampNum(videoDurationSec, 0.1, maxVDur) : 1;
+  const safeVEnd = metadata ? Math.min(totalDur, safeVStart + safeVDur) : 0;
 
   return (
     <div className="space-y-3 rounded border border-slate-200 bg-slate-50/80 p-3">
@@ -468,7 +672,9 @@ export function CompareVideoControls({
         className="flex w-full items-center justify-center gap-1.5 rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-100 disabled:opacity-50"
       >
         <Upload className="h-3.5 w-3.5 text-blue-600" />
-        {extractPct !== null ? `Extracting Frames (${extractPct}%)...` : 'Upload Video (MP4 / WebM)'}
+        {extractPct !== null
+          ? `Extracting Full Video (${extractPct}%${extractDetail ? ` · ${extractDetail}` : ''})...`
+          : 'Upload Video (MP4 / WebM)'}
       </button>
 
       <input
@@ -503,13 +709,129 @@ export function CompareVideoControls({
           <div className="flex items-center justify-between gap-2 text-[11px] text-slate-600">
             <span className="font-medium text-slate-800 truncate">{metadata.fileName}</span>
             <span className="font-mono shrink-0">
-              {metadata.extractWidth}×{metadata.extractHeight} · {frames.length}f
+              {metadata.extractWidth}×{metadata.extractHeight} · {frames.length}/{totalExtractedFrames}f
             </span>
           </div>
 
+          {/* Video Segment Summary + Full Video Button */}
+          <div className="rounded border border-slate-200 bg-white p-2 space-y-2">
+            <div className="grid grid-cols-4 gap-1 text-center font-mono text-[10px]">
+              <div className="rounded bg-slate-50 px-1 py-1">
+                <div className="text-slate-500">Total</div>
+                <div className="font-semibold text-slate-900">{totalDur.toFixed(2)}s</div>
+              </div>
+              <div className="rounded bg-slate-50 px-1 py-1">
+                <div className="text-slate-500">Start t₀</div>
+                <div className="font-semibold text-slate-900">{safeVStart.toFixed(2)}s</div>
+              </div>
+              <div className="rounded bg-slate-50 px-1 py-1">
+                <div className="text-slate-500">End t₁</div>
+                <div className="font-semibold text-slate-900">{safeVEnd.toFixed(2)}s</div>
+              </div>
+              <div className="rounded bg-blue-50 px-1 py-1">
+                <div className="text-blue-700">Selected ΔT</div>
+                <div className="font-semibold text-blue-900">{safeVDur.toFixed(2)}s</div>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] text-slate-500">
+                {frames.length} extracted frames inside selected window
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  onVideoStartChange(0);
+                  onVideoDurationChange(Number(totalDur.toFixed(2)));
+                }}
+                className="rounded border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-700 hover:bg-blue-100 shrink-0"
+              >
+                Use Entire Video
+              </button>
+            </div>
+          </div>
+
+          {/* Video Segment Start t0 */}
+          <div className="space-y-1">
+            <ControlSlider
+              label="Video Segment Start t₀"
+              value={safeVStart}
+              min={0}
+              max={Number(maxStart.toFixed(2))}
+              step={totalDur > 10 ? 0.1 : 0.05}
+              unit="s"
+              decimals={2}
+              onChange={(v) => {
+                const nextStart = clampNum(v, 0, maxStart);
+                onVideoStartChange(nextStart);
+                const avail = Math.max(0.1, Number((totalDur - nextStart).toFixed(2)));
+                if (videoDurationSec > avail) {
+                  onVideoDurationChange(avail);
+                }
+              }}
+            />
+            <div className="flex items-center justify-between gap-2 text-[11px]">
+              <label htmlFor="video-start-num" className="text-slate-600">
+                Exact Start t₀ (s)
+              </label>
+              <input
+                id="video-start-num"
+                type="number"
+                min={0}
+                max={Number(maxStart.toFixed(2))}
+                step={0.05}
+                value={Number(safeVStart.toFixed(2))}
+                onChange={(e) => {
+                  const val = parseFloat(e.target.value);
+                  if (!Number.isFinite(val)) return;
+                  const nextStart = clampNum(val, 0, maxStart);
+                  onVideoStartChange(nextStart);
+                  const avail = Math.max(0.1, Number((totalDur - nextStart).toFixed(2)));
+                  if (videoDurationSec > avail) {
+                    onVideoDurationChange(avail);
+                  }
+                }}
+                className="w-24 rounded border border-slate-300 bg-white px-2 py-0.5 text-right font-mono text-[11px] text-slate-800"
+              />
+            </div>
+          </div>
+
+          {/* Video Segment Duration ΔT */}
+          <div className="space-y-1">
+            <ControlSlider
+              label="Video Segment Duration ΔT"
+              value={safeVDur}
+              min={0.1}
+              max={Number(maxVDur.toFixed(2))}
+              step={maxVDur > 10 ? 0.1 : 0.05}
+              unit="s"
+              decimals={2}
+              onChange={(v) => onVideoDurationChange(clampNum(v, 0.1, maxVDur))}
+            />
+            <div className="flex items-center justify-between gap-2 text-[11px]">
+              <label htmlFor="video-dur-num" className="text-slate-600">
+                Exact Duration ΔT (s)
+              </label>
+              <input
+                id="video-dur-num"
+                type="number"
+                min={0.1}
+                max={Number(maxVDur.toFixed(2))}
+                step={0.05}
+                value={Number(safeVDur.toFixed(2))}
+                onChange={(e) => {
+                  const val = parseFloat(e.target.value);
+                  if (!Number.isFinite(val)) return;
+                  onVideoDurationChange(clampNum(val, 0.1, maxVDur));
+                }}
+                className="w-24 rounded border border-slate-300 bg-white px-2 py-0.5 text-right font-mono text-[11px] text-slate-800"
+              />
+            </div>
+          </div>
+
           <ControlSlider
-            label="Active Frame Index"
-            value={selectedFrameIdx + 1}
+            label="Active Frame in Segment"
+            value={Math.min(frames.length, selectedFrameIdx + 1)}
             min={1}
             max={Math.max(1, frames.length)}
             step={1}

@@ -2,12 +2,20 @@ import { besselJ, buildBesselSpectrumTable, type BesselSidebandRow } from './ang
 import { simulateAM } from './am';
 import { resampleSignal, zeroPhaseLowPass4th } from './audioTx';
 import { simulateDsbSc } from './dsbSc';
-import { computeFFT, computeIFFT, computeSpectrum } from './fft';
+import { computeFFT, computeIFFT, computeSpectrum, nextPowerOfTwo } from './fft';
 import { simulateFm, type FmDetectorType } from './fm';
 import { computePerformanceComparison } from './performance';
 import { simulatePm } from './pm';
 import { simulateSsbSc, type SsbGenerationMethod, type SsbSideband } from './ssbSc';
 import type { SpectrumResult } from './types';
+import {
+  computeSuperhetFrequencyPlan,
+  processLongAudioSegmentCompare,
+  runSchemeSuperheterodyneResult,
+  type CompareSuperhetConfig,
+  type ReceiverArchitectureMode,
+  type SuperhetFrequencyPlan,
+} from './compareSuperhet';
 
 export type ModulationSchemeId = 'am' | 'dsb' | 'ssb' | 'fm' | 'pm';
 
@@ -560,6 +568,11 @@ export interface BlockStageData {
   signalUnit: string;
   values: number[];
   params: { label: string; value: string }[];
+  frequencies?: { label: string; value: string }[];
+  spectrum?: SpectrumResult;
+  spectrumFocusHz?: { minHz: number; maxHz: number };
+  playableAudio?: Float32Array;
+  playableSampleRate?: number;
 }
 
 export interface SchemeDiagnostics {
@@ -592,6 +605,8 @@ export interface SchemeDiagnostics {
   // Coherent LO errors
   loPhaseErrorDeg?: number;
   loFreqOffsetHz?: number;
+  // Superheterodyne frequency plan (when active)
+  superhetPlan?: SuperhetFrequencyPlan;
 }
 
 export interface FmEmphasisAnalysis {
@@ -689,11 +704,21 @@ export interface TechniqueComparisonResult {
   };
 }
 
+export interface DirectBaselineMetric {
+  outputSnrDb: number;
+  rmse: number;
+  correlation: number;
+  demodulatorUsed: string;
+}
+
 export interface ComparisonExperimentResult {
   sharedMessage: SharedMessageOutput;
   results: TechniqueComparisonResult[];
   fmEmphasisAnalysis: FmEmphasisAnalysis | null;
   nyquistWarning: string | null;
+  receiverArchitecture?: ReceiverArchitectureMode;
+  superhetPlanSummary?: SuperhetFrequencyPlan | null;
+  directBaseline?: Partial<Record<ModulationSchemeId, DirectBaselineMetric>>;
 }
 
 function decimateIndices(length: number, maxPoints = 1400): number[] {
@@ -1040,21 +1065,60 @@ export function runModulationComparison(input: {
   schemeParams: ComparisonSchemeParams;
   channel: ComparisonChannelConfig;
   externalMessage?: ExternalSharedMessageInput | null;
+  longAudioData?: ExternalSharedMessageInput | null;
   includeFullRecovered?: boolean;
+  receiverArchitecture?: ReceiverArchitectureMode;
+  superhetConfig?: CompareSuperhetConfig;
 }): ComparisonExperimentResult {
-  const { messageConfig, selectedSchemes, carrier, schemeParams, channel, externalMessage, includeFullRecovered } =
-    input;
+  const {
+    messageConfig,
+    selectedSchemes,
+    carrier,
+    schemeParams,
+    channel,
+    externalMessage,
+    longAudioData,
+    includeFullRecovered,
+    receiverArchitecture = 'direct',
+    superhetConfig,
+  } = input;
   const Ac = Math.max(0.2, carrier.carrierAmplitude);
   const fc = Math.max(250, carrier.carrierFrequencyHz);
-  const sharedMessage = externalMessage
-    ? createSharedMessageFromExternal(externalMessage, fc)
+
+  // Use inspection slice when externalMessage is long, or synthesize/use sharedMessage directly
+  const inspectExternal: ExternalSharedMessageInput | null = externalMessage
+    ? externalMessage.durationSec > 0.36
+      ? {
+          ...externalMessage,
+          samples: externalMessage.samples.slice(
+            0,
+            Math.max(128, Math.round(0.35 * externalMessage.sampleRate))
+          ),
+          durationSec: 0.35,
+        }
+      : externalMessage
+    : null;
+
+  const inspectMessage = inspectExternal
+    ? createSharedMessageFromExternal(inspectExternal, fc)
     : generateSharedMessageSignal(messageConfig, fc);
 
-  const W = sharedMessage.bandwidthHz;
-  const AmEff = sharedMessage.peakAmplitudeV;
-  const fm = externalMessage ? Math.max(20, Math.min(W, W * 0.5)) : Math.max(2, messageConfig.frequencyHz);
-  const T = externalMessage
-    ? Math.max(0.04, Math.min(0.4, externalMessage.durationSec))
+  const longSrc =
+    longAudioData && longAudioData.samples.length / Math.max(4000, longAudioData.sampleRate) > 0.36
+      ? longAudioData
+      : externalMessage && externalMessage.durationSec > 0.36
+        ? externalMessage
+        : null;
+
+  const sharedMessage = longSrc
+    ? createSharedMessageFromExternal(longSrc, fc)
+    : inspectMessage;
+
+  const W = inspectMessage.bandwidthHz;
+  const AmEff = inspectMessage.peakAmplitudeV;
+  const fm = inspectExternal ? Math.max(20, Math.min(W, W * 0.5)) : Math.max(2, messageConfig.frequencyHz);
+  const T = inspectExternal
+    ? Math.max(0.04, Math.min(0.4, inspectExternal.durationSec))
     : Math.max(0.04, Math.min(0.3, messageConfig.durationSec));
   const safeCondCutoffHz = Math.min(fc * 0.44, Math.max(W <= 250 ? W * 2.5 : W * 1.15, fm * 2.5, 110));
   const rxLpfCutoffHz = Math.min(fc * 0.65, Math.max(W <= 250 ? W * 2.4 : W * 1.2, fm * 2.5, 100));
@@ -1066,6 +1130,108 @@ export function runModulationComparison(input: {
 
   const results: TechniqueComparisonResult[] = [];
   let fmEmphasisAnalysis: FmEmphasisAnalysis | null = null;
+  let directBaseline: Partial<Record<ModulationSchemeId, DirectBaselineMetric>> | undefined;
+
+  if (receiverArchitecture === 'superheterodyne' && superhetConfig) {
+    const planSummary = computeSuperhetFrequencyPlan(fc, superhetConfig);
+    directBaseline = {};
+    const baselineExp = runModulationComparison({
+      messageConfig,
+      selectedSchemes,
+      carrier,
+      schemeParams,
+      channel,
+      externalMessage: inspectExternal,
+      longAudioData: null,
+      includeFullRecovered: false,
+      receiverArchitecture: 'direct',
+    });
+    for (const br of baselineExp.results) {
+      directBaseline[br.id] = {
+        outputSnrDb: br.metrics.outputSnrDb,
+        rmse: br.metrics.rmse,
+        correlation: br.metrics.correlation,
+        demodulatorUsed: br.demodulatorUsed,
+      };
+    }
+
+    for (const schemeId of selectedSchemes) {
+      const shRes = runSchemeSuperheterodyneResult({
+        sharedMessage: inspectMessage,
+        schemeId,
+        carrier,
+        schemeParams,
+        channel,
+        superhet: superhetConfig,
+        includeFullRecovered: Boolean(includeFullRecovered && !longSrc),
+      });
+
+      if (longSrc && includeFullRecovered) {
+        const longProcessed = processLongAudioSegmentCompare({
+          fullSamples: sharedMessage.samples,
+          sampleRate: sharedMessage.fs,
+          W,
+          schemeId,
+          carrier,
+          schemeParams,
+          channel,
+          receiverArchitecture: 'superheterodyne',
+          superhet: superhetConfig,
+        });
+        shRes.recoveredAudio = longProcessed.recoveredAudio;
+        shRes.recoveredAudioRate = sharedMessage.fs;
+        shRes.metrics = {
+          ...shRes.metrics,
+          outputSnrDb: longProcessed.outputSnrDb,
+          mse: longProcessed.mse,
+          rmse: longProcessed.rmse,
+          correlation: longProcessed.correlation,
+          channelSnrDb: longProcessed.channelSnrDb,
+          snrGainDb:
+            channel.noiseEnabled && Number.isFinite(longProcessed.channelSnrDb)
+              ? longProcessed.outputSnrDb - longProcessed.channelSnrDb
+              : null,
+          transmittedPowerW: longProcessed.txPowerW,
+          receivedPowerW: longProcessed.rxPowerW,
+          noisePowerW: longProcessed.noisePowerW,
+        };
+        const outStage = shRes.stages[shRes.stages.length - 1];
+        if (outStage) {
+          outStage.playableAudio = longProcessed.recoveredAudio;
+          outStage.playableSampleRate = sharedMessage.fs;
+          outStage.params = [
+            { label: 'Output SNR', value: `${longProcessed.outputSnrDb.toFixed(1)} dB` },
+            { label: 'RMSE', value: `${longProcessed.rmse.toFixed(4)} V` },
+            { label: 'Corr ρ', value: longProcessed.correlation.toFixed(4) },
+          ];
+        }
+        const msgStage = shRes.stages[0];
+        if (msgStage) {
+          msgStage.playableAudio = buildRecoveredAudioBuffer(sharedMessage.samples, sharedMessage.fs, sharedMessage.fs, W);
+          msgStage.playableSampleRate = sharedMessage.fs;
+        }
+      } else if (includeFullRecovered) {
+        const msgStage = shRes.stages[0];
+        if (msgStage) {
+          msgStage.playableAudio = buildRecoveredAudioBuffer(inspectMessage.samples, inspectMessage.fs, inspectMessage.fs, W);
+          msgStage.playableSampleRate = inspectMessage.fs;
+        }
+      }
+      results.push(shRes);
+    }
+
+    return {
+      sharedMessage,
+      results,
+      fmEmphasisAnalysis: baselineExp.fmEmphasisAnalysis,
+      nyquistWarning,
+      receiverArchitecture: 'superheterodyne',
+      superhetPlanSummary: planSummary,
+      directBaseline,
+    };
+  }
+
+  const basebandFocusHz = { minHz: 0, maxHz: Math.max(180, W * 2.6) };
 
   for (const schemeId of selectedSchemes) {
     if (schemeId === 'am') {
@@ -1105,8 +1271,8 @@ export function runModulationComparison(input: {
         agcEnabled: true,
         lpfCutoffHz: rxLpfCutoffHz,
         messageBandwidthHz: safeCondCutoffHz,
-        rawMessageSamples: sharedMessage.samples,
-        rawMessageSampleRate: sharedMessage.fs,
+        rawMessageSamples: inspectMessage.samples,
+        rawMessageSampleRate: inspectMessage.fs,
       });
 
       const useCoherent = schemeParams.am.demodulator === 'coherent';
@@ -1181,13 +1347,33 @@ export function runModulationComparison(input: {
         statusNote = `Carrier ripple high (${envelopeRipplePct.toFixed(1)}%): RC τ=${tauMs.toFixed(1)} ms too small`;
       }
 
+      const amFftSize = Math.min(4096, Math.max(2048, nextPowerOfTwo(sim.t.length)));
+      const amRecSpec = computeSpectrum(recoveredScaled, amFs, 'hann', sim.spectrumModulated.fftSize);
+      const amRxIntermSpec = useCoherent
+        ? computeSpectrum(mixerArr, amFs, 'hann', amFftSize)
+        : computeSpectrum(sim.diodeEnvelopeRaw, amFs, 'hann', amFftSize);
+      const amRfFocus = {
+        minHz: Math.max(0, fc - Math.max(W * 2.5, 220)),
+        maxHz: fc + Math.max(W * 2.5, 220),
+      };
+      const amMixFocus = {
+        minHz: 0,
+        maxHz: Math.min(amFs * 0.48, 2 * fc + Math.max(W * 2.5, 250)),
+      };
+      const origAudioAm = includeFullRecovered && !longSrc
+        ? buildRecoveredAudioBuffer(inspectMessage.samples, inspectMessage.fs, sharedMessage.fs, W)
+        : undefined;
+      const recAudioAm = includeFullRecovered && !longSrc
+        ? buildRecoveredAudioBuffer(recoveredScaled, amFs, sharedMessage.fs, W)
+        : undefined;
+
       const stages: BlockStageData[] = [
         {
           id: 'msg-gen',
           title: 'Message Generator',
           shortLabel: 'Message m(t)',
           category: 'generator',
-          equation: sharedMessage.equationText,
+          equation: inspectMessage.equationText,
           purpose: 'Generates the shared baseband information waveform m(t) normalized and AC-coupled before modulation.',
           signalLabel: 'm(t)',
           signalUnit: 'V',
@@ -1196,6 +1382,11 @@ export function runModulationComparison(input: {
             ...formatStatsParams(sim.message, 'V'),
             { label: 'Bandwidth W', value: `${W.toFixed(0)} Hz` },
           ],
+          frequencies: [{ label: 'Baseband W', value: `${W.toFixed(0)} Hz` }],
+          spectrum: inspectMessage.spectrum,
+          spectrumFocusHz: basebandFocusHz,
+          playableAudio: origAudioAm,
+          playableSampleRate: origAudioAm ? sharedMessage.fs : undefined,
         },
         {
           id: 'carrier-osc',
@@ -1211,6 +1402,9 @@ export function runModulationComparison(input: {
             ...formatStatsParams(sim.carrier, 'V'),
             { label: 'Carrier fc', value: `${fc} Hz` },
           ],
+          frequencies: [{ label: 'Carrier fc', value: `${fc} Hz` }],
+          spectrum: computeSpectrum(sim.carrier, amFs, 'hann', amFftSize),
+          spectrumFocusHz: amRfFocus,
         },
         {
           id: 'am-mod',
@@ -1227,6 +1421,12 @@ export function runModulationComparison(input: {
             { label: 'Mod Index μ', value: mu.toFixed(2) },
             { label: 'Efficiency η', value: `${sim.metrics.powerEfficiencyPct.toFixed(1)}%` },
           ],
+          frequencies: [
+            { label: 'RF Carrier fc', value: `${fc} Hz` },
+            { label: 'RF BW (2W)', value: `${(2 * W).toFixed(0)} Hz` },
+          ],
+          spectrum: sim.spectrumModulated,
+          spectrumFocusHz: amRfFocus,
         },
         {
           id: 'awgn-ch',
@@ -1245,6 +1445,9 @@ export function runModulationComparison(input: {
               value: channel.noiseEnabled && Number.isFinite(chSnr) ? `${chSnr.toFixed(1)} dB` : 'Clean',
             },
           ],
+          frequencies: [{ label: 'RF Input fc', value: `${fc} Hz` }],
+          spectrum: sim.spectrumReceived,
+          spectrumFocusHz: amRfFocus,
         },
         useCoherent
           ? {
@@ -1261,6 +1464,12 @@ export function runModulationComparison(input: {
                 ...formatStatsParams(mixerArr, 'V'),
                 { label: 'LO Δφ / Δf', value: `${loPhaseErr.toFixed(0)}° / ${loFreqOff.toFixed(1)} Hz` },
               ],
+              frequencies: [
+                { label: 'LO Freq', value: `${(fc + loFreqOff).toFixed(1)} Hz` },
+                { label: '2·fc Image', value: `${(2 * fc).toFixed(0)} Hz` },
+              ],
+              spectrum: amRxIntermSpec,
+              spectrumFocusHz: amMixFocus,
             }
           : {
               id: 'am-diode-rc',
@@ -1277,6 +1486,12 @@ export function runModulationComparison(input: {
                 { label: 'RC τ', value: `${tauMs.toFixed(2)} ms` },
                 { label: 'Diag Clip', value: `${diagonalClippingPct.toFixed(1)}%` },
               ],
+              frequencies: [
+                { label: '1/(2πτ)', value: `${(1000 / (2 * Math.PI * tauMs)).toFixed(0)} Hz` },
+                { label: 'Carrier fc', value: `${fc} Hz` },
+              ],
+              spectrum: amRxIntermSpec,
+              spectrumFocusHz: basebandFocusHz,
             },
         {
           id: 'am-lpf',
@@ -1292,6 +1507,11 @@ export function runModulationComparison(input: {
             ...formatStatsParams(recoveredScaled, 'V'),
             { label: 'LPF Cutoff', value: `${rxLpfCutoffHz.toFixed(0)} Hz` },
           ],
+          frequencies: [{ label: 'LPF Cutoff', value: `${rxLpfCutoffHz.toFixed(0)} Hz` }],
+          spectrum: amRecSpec,
+          spectrumFocusHz: basebandFocusHz,
+          playableAudio: recAudioAm,
+          playableSampleRate: recAudioAm ? sharedMessage.fs : undefined,
         },
         {
           id: 'recovered-out',
@@ -1308,6 +1528,11 @@ export function runModulationComparison(input: {
             { label: 'RMSE', value: `${perf.rmse.toFixed(4)} V` },
             { label: 'Corr ρ', value: perf.correlation.toFixed(4) },
           ],
+          frequencies: [{ label: 'Baseband W', value: `${W.toFixed(0)} Hz` }],
+          spectrum: amRecSpec,
+          spectrumFocusHz: basebandFocusHz,
+          playableAudio: recAudioAm,
+          playableSampleRate: recAudioAm ? sharedMessage.fs : undefined,
         },
       ];
 
@@ -1332,10 +1557,8 @@ export function runModulationComparison(input: {
         received: idxs.map((i) => sim.received[i]),
         recovered: idxs.map((i) => recoveredScaled[i]),
         error: idxs.map((i) => perf.errorSignal[i]),
-        recoveredAudio: includeFullRecovered
-          ? buildRecoveredAudioBuffer(recoveredScaled, amFs, sharedMessage.fs, W)
-          : undefined,
-        recoveredAudioRate: includeFullRecovered ? sharedMessage.fs : undefined,
+        recoveredAudio: recAudioAm,
+        recoveredAudioRate: recAudioAm ? sharedMessage.fs : undefined,
         stages,
         diagnostics: {
           fftSize: sim.spectrumModulated.fftSize,
@@ -1355,12 +1578,7 @@ export function runModulationComparison(input: {
         },
         spectrumMod: sim.spectrumModulated,
         spectrumRx: sim.spectrumReceived,
-        spectrumRec: computeSpectrum(
-          recoveredScaled,
-          amFs,
-          'hann',
-          sim.spectrumModulated.fftSize
-        ),
+        spectrumRec: amRecSpec,
         metrics: {
           channelSnrDb: chSnr,
           outputSnrDb: perf.outputSnrDb,
@@ -1389,8 +1607,8 @@ export function runModulationComparison(input: {
         comp2Frequency: fm * 2,
         comp2PhaseDeg: 0,
         durationSec: T,
-        rawMessageSamples: sharedMessage.samples,
-        rawMessageSampleRate: sharedMessage.fs,
+        rawMessageSamples: inspectMessage.samples,
+        rawMessageSampleRate: inspectMessage.fs,
         messageBandwidthHz: safeCondCutoffHz,
         carrierAmplitude: Ac,
         carrierFrequency: fc,
@@ -1427,18 +1645,40 @@ export function runModulationComparison(input: {
         statusNote = `Attenuated by cos(${loPhaseErr.toFixed(0)}°) = ${Math.cos((loPhaseErr * Math.PI) / 180).toFixed(2)}`;
       }
 
+      const dsbFs = sim.metrics.sampleRateHz;
+      const dsbFftSize = Math.min(4096, Math.max(2048, nextPowerOfTwo(sim.t.length)));
+      const dsbRfFocus = {
+        minHz: Math.max(0, fc - Math.max(W * 2.5, 220)),
+        maxHz: fc + Math.max(W * 2.5, 220),
+      };
+      const dsbMixFocus = {
+        minHz: 0,
+        maxHz: Math.min(dsbFs * 0.48, 2 * fc + Math.max(W * 2.5, 250)),
+      };
+      const origAudioDsb = includeFullRecovered && !longSrc
+        ? buildRecoveredAudioBuffer(inspectMessage.samples, inspectMessage.fs, sharedMessage.fs, W)
+        : undefined;
+      const recAudioDsb = includeFullRecovered && !longSrc
+        ? buildRecoveredAudioBuffer(sim.recoveredMessage, dsbFs, sharedMessage.fs, W)
+        : undefined;
+
       const stages: BlockStageData[] = [
         {
           id: 'msg-gen',
           title: 'Message Generator',
           shortLabel: 'Message m(t)',
           category: 'generator',
-          equation: sharedMessage.equationText,
+          equation: inspectMessage.equationText,
           purpose: 'Generates the zero-mean baseband message m(t) prior to balanced product modulation.',
           signalLabel: 'm(t)',
           signalUnit: 'V',
           values: idxs.map((i) => sim.message[i]),
           params: [...formatStatsParams(sim.message, 'V'), { label: 'Bandwidth W', value: `${W.toFixed(0)} Hz` }],
+          frequencies: [{ label: 'Baseband W', value: `${W.toFixed(0)} Hz` }],
+          spectrum: inspectMessage.spectrum,
+          spectrumFocusHz: basebandFocusHz,
+          playableAudio: origAudioDsb,
+          playableSampleRate: origAudioDsb ? sharedMessage.fs : undefined,
         },
         {
           id: 'carrier-osc',
@@ -1451,6 +1691,9 @@ export function runModulationComparison(input: {
           signalUnit: 'V',
           values: idxs.map((i) => sim.carrier[i]),
           params: [...formatStatsParams(sim.carrier, 'V'), { label: 'Carrier fc', value: `${fc} Hz` }],
+          frequencies: [{ label: 'Carrier fc', value: `${fc} Hz` }],
+          spectrum: computeSpectrum(sim.carrier, dsbFs, 'hann', dsbFftSize),
+          spectrumFocusHz: dsbRfFocus,
         },
         {
           id: 'dsb-mod',
@@ -1466,6 +1709,12 @@ export function runModulationComparison(input: {
             ...formatStatsParams(sim.transmitted, 'V'),
             { label: 'Carrier Supp.', value: `${sim.metrics.carrierSuppressionDb.toFixed(1)} dB` },
           ],
+          frequencies: [
+            { label: 'Suppressed fc', value: `${fc} Hz` },
+            { label: 'RF BW (2W)', value: `${(2 * W).toFixed(0)} Hz` },
+          ],
+          spectrum: sim.spectrumTransmitted,
+          spectrumFocusHz: dsbRfFocus,
         },
         {
           id: 'awgn-ch',
@@ -1481,6 +1730,9 @@ export function runModulationComparison(input: {
             ...formatStatsParams(sim.received, 'V'),
             { label: 'Ch. SNR', value: channel.noiseEnabled && Number.isFinite(chSnr) ? `${chSnr.toFixed(1)} dB` : 'Clean' },
           ],
+          frequencies: [{ label: 'RF Input fc', value: `${fc} Hz` }],
+          spectrum: sim.spectrumReceived,
+          spectrumFocusHz: dsbRfFocus,
         },
         {
           id: 'rx-lo',
@@ -1497,6 +1749,9 @@ export function runModulationComparison(input: {
             { label: 'LO Δf', value: `${loFreqOff.toFixed(1)} Hz` },
             { label: 'cos(Δφ)', value: Math.cos((loPhaseErr * Math.PI) / 180).toFixed(3) },
           ],
+          frequencies: [{ label: 'LO Freq', value: `${(fc + loFreqOff).toFixed(1)} Hz` }],
+          spectrum: computeSpectrum(sim.localOscillator, dsbFs, 'hann', dsbFftSize),
+          spectrumFocusHz: dsbRfFocus,
         },
         {
           id: 'rx-mixer',
@@ -1509,6 +1764,12 @@ export function runModulationComparison(input: {
           signalUnit: 'V',
           values: idxs.map((i) => sim.productOutput[i]),
           params: formatStatsParams(sim.productOutput, 'V'),
+          frequencies: [
+            { label: 'Baseband', value: `0–${W.toFixed(0)} Hz` },
+            { label: '2·fc Sum', value: `${(2 * fc).toFixed(0)} Hz` },
+          ],
+          spectrum: computeSpectrum(sim.productOutput, dsbFs, 'hann', dsbFftSize),
+          spectrumFocusHz: dsbMixFocus,
         },
         {
           id: 'rx-lpf',
@@ -1521,6 +1782,11 @@ export function runModulationComparison(input: {
           signalUnit: 'V',
           values: idxs.map((i) => sim.lpfOutput[i]),
           params: [...formatStatsParams(sim.lpfOutput, 'V'), { label: 'LPF Cutoff', value: `${rxLpfCutoffHz.toFixed(0)} Hz` }],
+          frequencies: [{ label: 'LPF Cutoff', value: `${rxLpfCutoffHz.toFixed(0)} Hz` }],
+          spectrum: computeSpectrum(sim.lpfOutput, dsbFs, 'hann', dsbFftSize),
+          spectrumFocusHz: basebandFocusHz,
+          playableAudio: recAudioDsb,
+          playableSampleRate: recAudioDsb ? sharedMessage.fs : undefined,
         },
         {
           id: 'recovered-out',
@@ -1537,6 +1803,11 @@ export function runModulationComparison(input: {
             { label: 'RMSE', value: `${perf.rmse.toFixed(4)} V` },
             { label: 'Corr ρ', value: perf.correlation.toFixed(4) },
           ],
+          frequencies: [{ label: 'Baseband W', value: `${W.toFixed(0)} Hz` }],
+          spectrum: sim.spectrumRecovered,
+          spectrumFocusHz: basebandFocusHz,
+          playableAudio: recAudioDsb,
+          playableSampleRate: recAudioDsb ? sharedMessage.fs : undefined,
         },
       ];
 
@@ -1555,10 +1826,8 @@ export function runModulationComparison(input: {
         received: idxs.map((i) => sim.received[i]),
         recovered: idxs.map((i) => sim.recoveredMessage[i]),
         error: idxs.map((i) => perf.errorSignal[i]),
-        recoveredAudio: includeFullRecovered
-          ? buildRecoveredAudioBuffer(sim.recoveredMessage, sim.metrics.sampleRateHz, sharedMessage.fs, W)
-          : undefined,
-        recoveredAudioRate: includeFullRecovered ? sharedMessage.fs : undefined,
+        recoveredAudio: recAudioDsb,
+        recoveredAudioRate: recAudioDsb ? sharedMessage.fs : undefined,
         stages,
         diagnostics: {
           fftSize: sim.spectrumTransmitted.fftSize,
@@ -1603,8 +1872,8 @@ export function runModulationComparison(input: {
         comp2Frequency: fm * 2,
         comp2PhaseDeg: 0,
         durationSec: T,
-        rawMessageSamples: sharedMessage.samples,
-        rawMessageSampleRate: sharedMessage.fs,
+        rawMessageSamples: inspectMessage.samples,
+        rawMessageSampleRate: inspectMessage.fs,
         messageBandwidthHz: safeCondCutoffHz,
         carrierAmplitude: Ac,
         carrierFrequency: fc,
@@ -1653,18 +1922,40 @@ export function runModulationComparison(input: {
       }
 
       const isPhaseShift = schemeParams.ssb.method === 'phase-shift';
+      const ssbFs = sim.metrics.sampleRateHz;
+      const ssbFftSize = Math.min(4096, Math.max(2048, nextPowerOfTwo(sim.t.length)));
+      const ssbRfFocus = {
+        minHz: Math.max(0, fc - Math.max(W * 2.2, 200)),
+        maxHz: fc + Math.max(W * 2.2, 200),
+      };
+      const ssbMixFocus = {
+        minHz: 0,
+        maxHz: Math.min(ssbFs * 0.48, 2 * fc + Math.max(W * 2.5, 250)),
+      };
+      const origAudioSsb = includeFullRecovered && !longSrc
+        ? buildRecoveredAudioBuffer(inspectMessage.samples, inspectMessage.fs, sharedMessage.fs, W)
+        : undefined;
+      const recAudioSsb = includeFullRecovered && !longSrc
+        ? buildRecoveredAudioBuffer(sim.recoveredMessage, ssbFs, sharedMessage.fs, W)
+        : undefined;
+
       const stages: BlockStageData[] = [
         {
           id: 'msg-gen',
           title: 'Message Generator',
           shortLabel: 'Message m(t)',
           category: 'generator',
-          equation: sharedMessage.equationText,
+          equation: inspectMessage.equationText,
           purpose: 'Generates the baseband waveform m(t) entering the SSB modulator.',
           signalLabel: 'm(t)',
           signalUnit: 'V',
           values: idxs.map((i) => sim.message[i]),
           params: [...formatStatsParams(sim.message, 'V'), { label: 'Bandwidth W', value: `${W.toFixed(0)} Hz` }],
+          frequencies: [{ label: 'Baseband W', value: `${W.toFixed(0)} Hz` }],
+          spectrum: inspectMessage.spectrum,
+          spectrumFocusHz: basebandFocusHz,
+          playableAudio: origAudioSsb,
+          playableSampleRate: origAudioSsb ? sharedMessage.fs : undefined,
         },
         isPhaseShift
           ? {
@@ -1678,6 +1969,9 @@ export function runModulationComparison(input: {
               signalUnit: 'V',
               values: idxs.map((i) => sim.hilbertMessage[i]),
               params: formatStatsParams(sim.hilbertMessage, 'V'),
+              frequencies: [{ label: 'Baseband W', value: `${W.toFixed(0)} Hz` }],
+              spectrum: computeSpectrum(sim.hilbertMessage, ssbFs, 'hann', ssbFftSize),
+              spectrumFocusHz: basebandFocusHz,
             }
           : {
               id: 'ssb-dsb-pre',
@@ -1690,6 +1984,9 @@ export function runModulationComparison(input: {
               signalUnit: 'V',
               values: idxs.map((i) => sim.dsbSignal[i]),
               params: formatStatsParams(sim.dsbSignal, 'V'),
+              frequencies: [{ label: 'Carrier fc', value: `${fc} Hz` }],
+              spectrum: computeSpectrum(sim.dsbSignal, ssbFs, 'hann', ssbFftSize),
+              spectrumFocusHz: ssbRfFocus,
             },
         {
           id: 'ssb-mod',
@@ -1708,6 +2005,12 @@ export function runModulationComparison(input: {
             ...formatStatsParams(sim.transmitted, 'V'),
             { label: 'SB Supp.', value: `${sim.metrics.sidebandSuppressionDb.toFixed(1)} dB` },
           ],
+          frequencies: [
+            { label: 'Sideband', value: schemeParams.ssb.sideband },
+            { label: 'RF BW (W)', value: `${W.toFixed(0)} Hz` },
+          ],
+          spectrum: sim.spectrumTransmitted,
+          spectrumFocusHz: ssbRfFocus,
         },
         {
           id: 'awgn-ch',
@@ -1723,6 +2026,9 @@ export function runModulationComparison(input: {
             ...formatStatsParams(sim.received, 'V'),
             { label: 'Ch. SNR', value: channel.noiseEnabled && Number.isFinite(chSnr) ? `${chSnr.toFixed(1)} dB` : 'Clean' },
           ],
+          frequencies: [{ label: 'RF Input fc', value: `${fc} Hz` }],
+          spectrum: sim.spectrumReceived,
+          spectrumFocusHz: ssbRfFocus,
         },
         {
           id: 'rx-lo',
@@ -1738,6 +2044,9 @@ export function runModulationComparison(input: {
             { label: 'LO Δφ', value: `${loPhaseErr.toFixed(0)}°` },
             { label: 'LO Δf', value: `${loFreqOff.toFixed(1)} Hz` },
           ],
+          frequencies: [{ label: 'LO Freq', value: `${(fc + loFreqOff).toFixed(1)} Hz` }],
+          spectrum: computeSpectrum(sim.localOscillator, ssbFs, 'hann', ssbFftSize),
+          spectrumFocusHz: ssbRfFocus,
         },
         {
           id: 'rx-mixer',
@@ -1750,6 +2059,12 @@ export function runModulationComparison(input: {
           signalUnit: 'V',
           values: idxs.map((i) => sim.productOutput[i]),
           params: formatStatsParams(sim.productOutput, 'V'),
+          frequencies: [
+            { label: 'Baseband', value: `0–${W.toFixed(0)} Hz` },
+            { label: '2·fc Sum', value: `${(2 * fc).toFixed(0)} Hz` },
+          ],
+          spectrum: computeSpectrum(sim.productOutput, ssbFs, 'hann', ssbFftSize),
+          spectrumFocusHz: ssbMixFocus,
         },
         {
           id: 'rx-lpf',
@@ -1762,6 +2077,11 @@ export function runModulationComparison(input: {
           signalUnit: 'V',
           values: idxs.map((i) => sim.lpfOutput[i]),
           params: formatStatsParams(sim.lpfOutput, 'V'),
+          frequencies: [{ label: 'LPF Cutoff', value: `${rxLpfCutoffHz.toFixed(0)} Hz` }],
+          spectrum: computeSpectrum(sim.lpfOutput, ssbFs, 'hann', ssbFftSize),
+          spectrumFocusHz: basebandFocusHz,
+          playableAudio: recAudioSsb,
+          playableSampleRate: recAudioSsb ? sharedMessage.fs : undefined,
         },
         {
           id: 'recovered-out',
@@ -1778,6 +2098,11 @@ export function runModulationComparison(input: {
             { label: 'RMSE', value: `${perf.rmse.toFixed(4)} V` },
             { label: 'Corr ρ', value: perf.correlation.toFixed(4) },
           ],
+          frequencies: [{ label: 'Baseband W', value: `${W.toFixed(0)} Hz` }],
+          spectrum: sim.spectrumRecovered,
+          spectrumFocusHz: basebandFocusHz,
+          playableAudio: recAudioSsb,
+          playableSampleRate: recAudioSsb ? sharedMessage.fs : undefined,
         },
       ];
 
@@ -1796,10 +2121,8 @@ export function runModulationComparison(input: {
         received: idxs.map((i) => sim.received[i]),
         recovered: idxs.map((i) => sim.recoveredMessage[i]),
         error: idxs.map((i) => perf.errorSignal[i]),
-        recoveredAudio: includeFullRecovered
-          ? buildRecoveredAudioBuffer(sim.recoveredMessage, sim.metrics.sampleRateHz, sharedMessage.fs, W)
-          : undefined,
-        recoveredAudioRate: includeFullRecovered ? sharedMessage.fs : undefined,
+        recoveredAudio: recAudioSsb,
+        recoveredAudioRate: recAudioSsb ? sharedMessage.fs : undefined,
         stages,
         diagnostics: {
           fftSize: sim.spectrumTransmitted.fftSize,
@@ -1854,8 +2177,8 @@ export function runModulationComparison(input: {
       );
 
       // Apply Pre-emphasis to shared message if enabled (unity DC gain textbook H_pe(f) = 1 + j f/f_pe)
-      const baseSamples = sharedMessage.samples;
-      const preUnnorm = applyEmphasisFilterFFT(baseSamples, sharedMessage.fs, emphCutHz, 'pre', 1.0);
+      const baseSamples = inspectMessage.samples;
+      const preUnnorm = applyEmphasisFilterFFT(baseSamples, inspectMessage.fs, emphCutHz, 'pre', 1.0);
       const normGain = 1.0;
 
       const txBasebandSamples = new Float64Array(baseSamples.length);
@@ -1873,7 +2196,7 @@ export function runModulationComparison(input: {
         comp2PhaseDeg: 0,
         durationSec: T,
         rawMessageSamples: txBasebandSamples,
-        rawMessageSampleRate: sharedMessage.fs,
+        rawMessageSampleRate: inspectMessage.fs,
         messageBandwidthHz: safeCondCutoffHz,
         audioNormalize: false,
         carrierAmplitude: Ac,
@@ -1937,7 +2260,7 @@ export function runModulationComparison(input: {
                 comp2PhaseDeg: 0,
                 durationSec: T,
                 rawMessageSamples: baseSamples,
-                rawMessageSampleRate: sharedMessage.fs,
+                rawMessageSampleRate: inspectMessage.fs,
                 messageBandwidthHz: safeCondCutoffHz,
                 audioNormalize: false,
                 carrierAmplitude: Ac,
@@ -1976,7 +2299,7 @@ export function runModulationComparison(input: {
                   comp2PhaseDeg: 0,
                   durationSec: T,
                   rawMessageSamples: preUnnorm.map((v) => v * normGain),
-                  rawMessageSampleRate: sharedMessage.fs,
+                  rawMessageSampleRate: inspectMessage.fs,
                   messageBandwidthHz: safeCondCutoffHz,
                   audioNormalize: false,
                   carrierAmplitude: Ac,
@@ -2115,18 +2438,36 @@ export function runModulationComparison(input: {
               ? 'Quadrature Multiplier + LPF'
               : 'Slope Tank FM-to-AM Output';
 
+      const fmFftSize = Math.min(4096, Math.max(2048, nextPowerOfTwo(sim.t.length)));
+      const fmRecSpec = computeSpectrum(recoveredFinal, fmFs, 'hann', sim.spectrumFm.fftSize);
+      const fmRfFocus = {
+        minHz: Math.max(0, fc - Math.max(carsonBw * 0.85, W * 2.5, 220)),
+        maxHz: fc + Math.max(carsonBw * 0.85, W * 2.5, 220),
+      };
+      const origAudioFm = includeFullRecovered && !longSrc
+        ? buildRecoveredAudioBuffer(inspectMessage.samples, inspectMessage.fs, sharedMessage.fs, W)
+        : undefined;
+      const recAudioFm = includeFullRecovered && !longSrc
+        ? buildRecoveredAudioBuffer(recoveredFinal, fmFs, sharedMessage.fs, W)
+        : undefined;
+
       const stages: BlockStageData[] = [
         {
           id: 'msg-gen',
           title: 'Message Generator',
           shortLabel: 'Message m(t)',
           category: 'generator',
-          equation: sharedMessage.equationText,
+          equation: inspectMessage.equationText,
           purpose: 'Generates the shared baseband message m(t).',
           signalLabel: 'm(t)',
           signalUnit: 'V',
           values: idxs.map((i) => refOriginalOnFmGrid[i]),
           params: [...formatStatsParams(refOriginalOnFmGrid, 'V'), { label: 'Bandwidth W', value: `${W.toFixed(0)} Hz` }],
+          frequencies: [{ label: 'Baseband W', value: `${W.toFixed(0)} Hz` }],
+          spectrum: inspectMessage.spectrum,
+          spectrumFocusHz: basebandFocusHz,
+          playableAudio: origAudioFm,
+          playableSampleRate: origAudioFm ? sharedMessage.fs : undefined,
         },
         ...(preEmphOn
           ? [
@@ -2144,6 +2485,9 @@ export function runModulationComparison(input: {
                   ...formatStatsParams(sim.message, 'V'),
                   { label: 'Corner f_pe', value: `${emphCutHz.toFixed(0)} Hz` },
                 ],
+                frequencies: [{ label: 'Corner f_pe', value: `${emphCutHz.toFixed(0)} Hz` }],
+                spectrum: computeSpectrum(sim.message, fmFs, 'hann', fmFftSize),
+                spectrumFocusHz: basebandFocusHz,
               },
             ]
           : []),
@@ -2161,6 +2505,9 @@ export function runModulationComparison(input: {
             ...formatStatsParams(sim.phaseDeviationRad, 'rad'),
             { label: 'Peak Δf', value: `${sim.metrics.peakFrequencyDeviationHz.toFixed(1)} Hz` },
           ],
+          frequencies: [{ label: 'Peak Δf', value: `${sim.metrics.peakFrequencyDeviationHz.toFixed(0)} Hz` }],
+          spectrum: computeSpectrum(sim.phaseDeviationRad, fmFs, 'hann', fmFftSize),
+          spectrumFocusHz: basebandFocusHz,
         },
         {
           id: 'fm-vco',
@@ -2177,6 +2524,12 @@ export function runModulationComparison(input: {
             { label: 'Index βf', value: sim.metrics.fmModulationIndex.toFixed(2) },
             { label: 'Carson BW', value: `${carsonBw.toFixed(0)} Hz` },
           ],
+          frequencies: [
+            { label: 'Carrier fc', value: `${fc} Hz` },
+            { label: 'Carson BW', value: `${carsonBw.toFixed(0)} Hz` },
+          ],
+          spectrum: sim.spectrumFm,
+          spectrumFocusHz: fmRfFocus,
         },
         {
           id: 'awgn-ch',
@@ -2192,6 +2545,9 @@ export function runModulationComparison(input: {
             ...formatStatsParams(sim.received, 'V'),
             { label: 'Ch. SNR', value: channel.noiseEnabled && Number.isFinite(chSnr) ? `${chSnr.toFixed(1)} dB` : 'Clean' },
           ],
+          frequencies: [{ label: 'RF Input fc', value: `${fc} Hz` }],
+          spectrum: sim.spectrumReceived,
+          spectrumFocusHz: fmRfFocus,
         },
         {
           id: 'fm-limiter',
@@ -2209,6 +2565,9 @@ export function runModulationComparison(input: {
             ...formatStatsParams(sim.limitedSignal, 'V'),
             { label: 'Env Var', value: `${sim.metrics.envelopeAfterLimiterVarPct.toFixed(1)}%` },
           ],
+          frequencies: [{ label: 'Zonal Center fc', value: `${fc} Hz` }],
+          spectrum: computeSpectrum(sim.limitedSignal, fmFs, 'hann', fmFftSize),
+          spectrumFocusHz: fmRfFocus,
         },
         {
           id: 'fm-det',
@@ -2234,6 +2593,9 @@ export function runModulationComparison(input: {
                   { label: 'Loop BW', value: `${pllBw.toFixed(0)} Hz` },
                 ]
               : formatStatsParams(detStageSignal, 'V'),
+          frequencies: [{ label: 'Baseband W', value: `${W.toFixed(0)} Hz` }],
+          spectrum: computeSpectrum(detStageSignal, fmFs, 'hann', fmFftSize),
+          spectrumFocusHz: basebandFocusHz,
         },
         {
           id: 'recovered-out',
@@ -2254,6 +2616,11 @@ export function runModulationComparison(input: {
             { label: 'RMSE', value: `${perf.rmse.toFixed(4)} V` },
             { label: 'Corr ρ', value: perf.correlation.toFixed(4) },
           ],
+          frequencies: [{ label: 'LPF Cutoff', value: `${rxLpfCutoffHz.toFixed(0)} Hz` }],
+          spectrum: fmRecSpec,
+          spectrumFocusHz: basebandFocusHz,
+          playableAudio: recAudioFm,
+          playableSampleRate: recAudioFm ? sharedMessage.fs : undefined,
         },
       ];
 
@@ -2272,10 +2639,8 @@ export function runModulationComparison(input: {
         received: idxs.map((i) => sim.received[i]),
         recovered: idxs.map((i) => recoveredFinal[i]),
         error: idxs.map((i) => perf.errorSignal[i]),
-        recoveredAudio: includeFullRecovered
-          ? buildRecoveredAudioBuffer(recoveredFinal, fmFs, sharedMessage.fs, W)
-          : undefined,
-        recoveredAudioRate: includeFullRecovered ? sharedMessage.fs : undefined,
+        recoveredAudio: recAudioFm,
+        recoveredAudioRate: recAudioFm ? sharedMessage.fs : undefined,
         stages,
         diagnostics: {
           fftSize: sim.spectrumFm.fftSize,
@@ -2297,7 +2662,7 @@ export function runModulationComparison(input: {
         },
         spectrumMod: sim.spectrumFm,
         spectrumRx: sim.spectrumReceived,
-        spectrumRec: computeSpectrum(recoveredFinal, fmFs, 'hann', sim.spectrumFm.fftSize),
+        spectrumRec: fmRecSpec,
         metrics: {
           channelSnrDb: chSnr,
           outputSnrDb: perf.outputSnrDb,
@@ -2340,8 +2705,8 @@ export function runModulationComparison(input: {
         comp2PhaseDeg: 0,
         durationSec: T,
         smoothSquare: true,
-        rawMessageSamples: sharedMessage.samples,
-        rawMessageSampleRate: sharedMessage.fs,
+        rawMessageSamples: inspectMessage.samples,
+        rawMessageSampleRate: inspectMessage.fs,
         messageBandwidthHz: safeCondCutoffHz,
         audioNormalize: true,
         carrierAmplitude: Ac,
@@ -2394,18 +2759,40 @@ export function runModulationComparison(input: {
         pmStatus = `Phase Est. Error ${phaseEstErrDeg.toFixed(0)}° (${(phaseEstErrRad / kp).toFixed(2)} V bias) · ${pmStatus}`;
       }
 
+      const pmFs = sim.metrics.sampleRateHz;
+      const pmFftSize = Math.min(4096, Math.max(2048, nextPowerOfTwo(sim.t.length)));
+      const pmRfFocus = {
+        minHz: Math.max(0, fc - Math.max(carsonBw * 0.85, W * 2.5, 220)),
+        maxHz: fc + Math.max(carsonBw * 0.85, W * 2.5, 220),
+      };
+      const origAudioPm = includeFullRecovered && !longSrc
+        ? buildRecoveredAudioBuffer(inspectMessage.samples, inspectMessage.fs, sharedMessage.fs, W)
+        : undefined;
+      const recAudioPm = includeFullRecovered && !longSrc
+        ? buildRecoveredAudioBuffer(recArr, pmFs, sharedMessage.fs, W)
+        : undefined;
+      const recSpec =
+        useFreqInt || Math.abs(phaseEstErrRad) > 1e-6
+          ? computeSpectrum(recArr, pmFs, 'hann', sim.spectrumPm.fftSize)
+          : sim.spectrumRecovered;
+
       const stages: BlockStageData[] = [
         {
           id: 'msg-gen',
           title: 'Message Generator',
           shortLabel: 'Message m(t)',
           category: 'generator',
-          equation: sharedMessage.equationText,
+          equation: inspectMessage.equationText,
           purpose: 'Generates the baseband waveform m(t) whose instantaneous amplitude directly modulates carrier phase.',
           signalLabel: 'm(t)',
           signalUnit: 'V',
           values: idxs.map((i) => sim.message[i]),
           params: [...formatStatsParams(sim.message, 'V'), { label: 'Bandwidth W', value: `${W.toFixed(0)} Hz` }],
+          frequencies: [{ label: 'Baseband W', value: `${W.toFixed(0)} Hz` }],
+          spectrum: inspectMessage.spectrum,
+          spectrumFocusHz: basebandFocusHz,
+          playableAudio: origAudioPm,
+          playableSampleRate: origAudioPm ? sharedMessage.fs : undefined,
         },
         {
           id: 'pm-phase',
@@ -2422,6 +2809,9 @@ export function runModulationComparison(input: {
             { label: 'Peak Δφ', value: `${sim.metrics.peakPhaseDeviationRad.toFixed(2)} rad` },
             { label: 'Peak Δf', value: `${sim.metrics.peakFrequencyDeviationHz.toFixed(1)} Hz` },
           ],
+          frequencies: [{ label: 'Baseband W', value: `${W.toFixed(0)} Hz` }],
+          spectrum: computeSpectrum(sim.phaseDeviationRad, pmFs, 'hann', pmFftSize),
+          spectrumFocusHz: basebandFocusHz,
         },
         {
           id: 'pm-tx',
@@ -2437,6 +2827,12 @@ export function runModulationComparison(input: {
             ...formatStatsParams(sim.pmSignal, 'V'),
             { label: 'Index βp', value: `${sim.metrics.pmModulationIndex.toFixed(2)} rad` },
           ],
+          frequencies: [
+            { label: 'Carrier fc', value: `${fc} Hz` },
+            { label: 'Carson BW', value: `${carsonBw.toFixed(0)} Hz` },
+          ],
+          spectrum: sim.spectrumPm,
+          spectrumFocusHz: pmRfFocus,
         },
         {
           id: 'awgn-ch',
@@ -2452,6 +2848,9 @@ export function runModulationComparison(input: {
             ...formatStatsParams(sim.received, 'V'),
             { label: 'Ch. SNR', value: channel.noiseEnabled && Number.isFinite(chSnr) ? `${chSnr.toFixed(1)} dB` : 'Clean' },
           ],
+          frequencies: [{ label: 'RF Input fc', value: `${fc} Hz` }],
+          spectrum: sim.spectrumReceived,
+          spectrumFocusHz: pmRfFocus,
         },
         {
           id: 'pm-limiter',
@@ -2467,6 +2866,9 @@ export function runModulationComparison(input: {
             ...formatStatsParams(sim.limitedSignal, 'V'),
             { label: 'Env Var', value: `${sim.metrics.envelopeAfterLimiterVarPct.toFixed(1)}%` },
           ],
+          frequencies: [{ label: 'Zonal Center fc', value: `${fc} Hz` }],
+          spectrum: computeSpectrum(sim.limitedSignal, pmFs, 'hann', pmFftSize),
+          spectrumFocusHz: pmRfFocus,
         },
         useFreqInt
           ? {
@@ -2480,6 +2882,9 @@ export function runModulationComparison(input: {
               signalUnit: 'Hz',
               values: idxs.map((i) => sim.freqDetectorHz[i]),
               params: formatStatsParams(sim.freqDetectorHz, 'Hz'),
+              frequencies: [{ label: 'Baseband W', value: `${W.toFixed(0)} Hz` }],
+              spectrum: computeSpectrum(sim.freqDetectorHz, pmFs, 'hann', pmFftSize),
+              spectrumFocusHz: basebandFocusHz,
             }
           : {
               id: 'pm-pd',
@@ -2495,6 +2900,9 @@ export function runModulationComparison(input: {
                 { label: 'PLL Lock', value: sim.metrics.pllLocked ? 'Locked' : 'Unlocked' },
                 { label: 'RMS Err', value: `${sim.metrics.phaseEstimationErrorRadRms.toFixed(3)} rad` },
               ],
+              frequencies: [{ label: 'Loop BW', value: `${pllBw.toFixed(0)} Hz` }],
+              spectrum: computeSpectrum(sim.pllPhaseDetectorOut, pmFs, 'hann', pmFftSize),
+              spectrumFocusHz: basebandFocusHz,
             },
         useFreqInt
           ? {
@@ -2508,6 +2916,9 @@ export function runModulationComparison(input: {
               signalUnit: 'V',
               values: idxs.map((i) => sim.recoveredMessageFreqIntRaw[i]),
               params: formatStatsParams(sim.recoveredMessageFreqIntRaw, 'V'),
+              frequencies: [{ label: 'Baseband W', value: `${W.toFixed(0)} Hz` }],
+              spectrum: computeSpectrum(sim.recoveredMessageFreqIntRaw, pmFs, 'hann', pmFftSize),
+              spectrumFocusHz: basebandFocusHz,
             }
           : {
               id: 'pm-vco',
@@ -2523,6 +2934,9 @@ export function runModulationComparison(input: {
                 { label: 'Loop BW', value: `${pllBw.toFixed(0)} Hz` },
                 { label: 'Est Err', value: `${phaseEstErrDeg.toFixed(0)}°` },
               ],
+              frequencies: [{ label: 'Loop BW', value: `${pllBw.toFixed(0)} Hz` }],
+              spectrum: computeSpectrum(sim.pllTrackedPhaseDevRad, pmFs, 'hann', pmFftSize),
+              spectrumFocusHz: basebandFocusHz,
             },
         {
           id: 'recovered-out',
@@ -2539,13 +2953,13 @@ export function runModulationComparison(input: {
             { label: 'RMSE', value: `${perf.rmse.toFixed(4)} V` },
             { label: 'Corr ρ', value: perf.correlation.toFixed(4) },
           ],
+          frequencies: [{ label: 'LPF Cutoff', value: `${rxLpfCutoffHz.toFixed(0)} Hz` }],
+          spectrum: recSpec,
+          spectrumFocusHz: basebandFocusHz,
+          playableAudio: recAudioPm,
+          playableSampleRate: recAudioPm ? sharedMessage.fs : undefined,
         },
       ];
-
-      const recSpec =
-        useFreqInt || Math.abs(phaseEstErrRad) > 1e-6
-          ? computeSpectrum(recArr, sim.metrics.sampleRateHz, 'hann', sim.spectrumPm.fftSize)
-          : sim.spectrumRecovered;
 
       results.push({
         id: 'pm',
@@ -2564,10 +2978,8 @@ export function runModulationComparison(input: {
         received: idxs.map((i) => sim.received[i]),
         recovered: idxs.map((i) => recArr[i]),
         error: idxs.map((i) => perf.errorSignal[i]),
-        recoveredAudio: includeFullRecovered
-          ? buildRecoveredAudioBuffer(recArr, sim.metrics.sampleRateHz, sharedMessage.fs, W)
-          : undefined,
-        recoveredAudioRate: includeFullRecovered ? sharedMessage.fs : undefined,
+        recoveredAudio: recAudioPm,
+        recoveredAudioRate: recAudioPm ? sharedMessage.fs : undefined,
         stages,
         diagnostics: {
           fftSize: sim.spectrumPm.fftSize,
@@ -2609,11 +3021,72 @@ export function runModulationComparison(input: {
     }
   }
 
+  // If a full long-duration audio segment (>0.38s) is active, compute lossless full-clip demodulated audio & full-segment metrics
+  if (longSrc && includeFullRecovered) {
+    const fullOrigAudio = buildRecoveredAudioBuffer(sharedMessage.samples, sharedMessage.fs, sharedMessage.fs, W);
+    const dummySuperhet: CompareSuperhetConfig = {
+      tuningMode: 'high-side',
+      ifTargetFreqHz: fc,
+      loFreqHz: 0,
+      rfBandwidthHz: fc * 1.5,
+      ifBandwidthHz: fc * 1.5,
+      rfGainDb: 0,
+      ifGainDb: 0,
+    };
+    for (const res of results) {
+      const longProcessed = processLongAudioSegmentCompare({
+        fullSamples: sharedMessage.samples,
+        sampleRate: sharedMessage.fs,
+        W,
+        schemeId: res.id,
+        carrier,
+        schemeParams,
+        channel,
+        receiverArchitecture: 'direct',
+        superhet: dummySuperhet,
+      });
+      res.recoveredAudio = longProcessed.recoveredAudio;
+      res.recoveredAudioRate = sharedMessage.fs;
+      res.metrics = {
+        ...res.metrics,
+        outputSnrDb: longProcessed.outputSnrDb,
+        mse: longProcessed.mse,
+        rmse: longProcessed.rmse,
+        correlation: longProcessed.correlation,
+        channelSnrDb: longProcessed.channelSnrDb,
+        snrGainDb:
+          channel.noiseEnabled && Number.isFinite(longProcessed.channelSnrDb)
+            ? longProcessed.outputSnrDb - longProcessed.channelSnrDb
+            : null,
+        transmittedPowerW: longProcessed.txPowerW,
+        receivedPowerW: longProcessed.rxPowerW,
+        noisePowerW: longProcessed.noisePowerW,
+      };
+      const outStage = res.stages[res.stages.length - 1];
+      if (outStage) {
+        outStage.playableAudio = longProcessed.recoveredAudio;
+        outStage.playableSampleRate = sharedMessage.fs;
+        outStage.params = [
+          { label: 'Output SNR', value: `${longProcessed.outputSnrDb.toFixed(1)} dB` },
+          { label: 'RMSE', value: `${longProcessed.rmse.toFixed(4)} V` },
+          { label: 'Corr ρ', value: longProcessed.correlation.toFixed(4) },
+        ];
+      }
+      const msgStage = res.stages[0];
+      if (msgStage) {
+        msgStage.playableAudio = fullOrigAudio;
+        msgStage.playableSampleRate = sharedMessage.fs;
+      }
+    }
+  }
+
   return {
     sharedMessage,
     results,
     fmEmphasisAnalysis,
     nyquistWarning,
+    receiverArchitecture: 'direct',
+    superhetPlanSummary: null,
   };
 }
 

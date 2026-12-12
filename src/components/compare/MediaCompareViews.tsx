@@ -1,5 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Eye, Film, Pause, Play, SkipBack, SkipForward, Volume2 } from 'lucide-react';
+import {
+  Eye,
+  Film,
+  Pause,
+  Play,
+  RotateCcw,
+  SkipBack,
+  SkipForward,
+  Volume2,
+} from 'lucide-react';
 import type { Data, Layout } from 'plotly.js';
 import { PlotlyChart } from '../PlotlyChart';
 import {
@@ -25,21 +34,41 @@ function toScaledWavUrl(samples: ArrayLike<number>, sampleRate: number, gain = 0
   return URL.createObjectURL(blob);
 }
 
+function formatClockSec(sec: number): string {
+  if (!Number.isFinite(sec) || sec < 0) return '0.00s';
+  if (sec < 60) return `${sec.toFixed(2)}s`;
+  const m = Math.floor(sec / 60);
+  const s = (sec % 60).toFixed(1).padStart(4, '0');
+  return `${m}:${s}`;
+}
+
+interface TrackPlaybackState {
+  current: number;
+  duration: number;
+}
+
 interface AudioComparisonPlaybackPanelProps {
   sharedMessage: SharedMessageOutput;
   results: TechniqueComparisonResult[];
   segmentLabel: string;
+  segmentStartSec?: number;
+  segmentEndSec?: number;
+  totalAudioDurationSec?: number;
 }
 
 export function AudioComparisonPlaybackPanel({
   sharedMessage,
   results,
   segmentLabel,
+  segmentStartSec,
+  segmentEndSec,
+  totalAudioDurationSec,
 }: AudioComparisonPlaybackPanelProps) {
   const [playingId, setPlayingId] = useState<string | null>(null);
+  const [progressById, setProgressById] = useState<Record<string, TrackPlaybackState>>({});
   const audioRefs = useRef<Record<string, HTMLAudioElement | null>>({});
 
-  // Build lossless PCM WAV URLs for the selected baseband segment & each recovered scheme output
+  // Build lossless PCM WAV URLs for the full selected baseband segment & each recovered scheme output
   const trackUrls = useMemo(() => {
     const origUrl = toScaledWavUrl(sharedMessage.samples, sharedMessage.fs, 0.75);
     const schemeUrls: Partial<Record<ModulationSchemeId, string>> = {};
@@ -50,6 +79,8 @@ export function AudioComparisonPlaybackPanel({
     }
     return { origUrl, schemeUrls };
   }, [sharedMessage, results]);
+
+  const defaultClipDuration = sharedMessage.samples.length / Math.max(1, sharedMessage.fs);
 
   // Revoke previous WAV URLs on change / unmount
   useEffect(() => {
@@ -63,9 +94,10 @@ export function AudioComparisonPlaybackPanel({
 
   useEffect(() => {
     setPlayingId(null);
+    setProgressById({});
   }, [trackUrls]);
 
-  const handleTogglePlay = (id: string) => {
+  const handlePlayPauseOrResume = (id: string) => {
     const target = audioRefs.current[id];
     if (!target) return;
 
@@ -75,7 +107,27 @@ export function AudioComparisonPlaybackPanel({
       return;
     }
 
-    // Pause any other active A/B clip first
+    // Pause any other active clip cleanly without resetting its position
+    Object.entries(audioRefs.current).forEach(([key, el]) => {
+      if (key !== id && el && !el.paused) {
+        el.pause();
+      }
+    });
+
+    const dur = Number.isFinite(target.duration) && target.duration > 0 ? target.duration : defaultClipDuration;
+    if (target.ended || target.currentTime >= dur - 0.02) {
+      target.currentTime = 0;
+    }
+    void target
+      .play()
+      .then(() => setPlayingId(id))
+      .catch(() => setPlayingId(null));
+  };
+
+  const handleRestartTrack = (id: string) => {
+    const target = audioRefs.current[id];
+    if (!target) return;
+
     Object.entries(audioRefs.current).forEach(([key, el]) => {
       if (key !== id && el && !el.paused) {
         el.pause();
@@ -83,10 +135,128 @@ export function AudioComparisonPlaybackPanel({
     });
 
     target.currentTime = 0;
+    setProgressById((prev) => ({
+      ...prev,
+      [id]: {
+        current: 0,
+        duration: prev[id]?.duration ?? defaultClipDuration,
+      },
+    }));
     void target
       .play()
       .then(() => setPlayingId(id))
       .catch(() => setPlayingId(null));
+  };
+
+  const handleScrubTrack = (id: string, nextSec: number) => {
+    const target = audioRefs.current[id];
+    if (!target) return;
+    target.currentTime = nextSec;
+    setProgressById((prev) => ({
+      ...prev,
+      [id]: {
+        current: nextSec,
+        duration: prev[id]?.duration ?? defaultClipDuration,
+      },
+    }));
+  };
+
+  const renderTrackControls = (id: string, url: string, playLabel: string, darkButton = false) => {
+    const isPlaying = playingId === id;
+    const prog = progressById[id] ?? { current: 0, duration: defaultClipDuration };
+    const maxT = Math.max(0.05, prog.duration || defaultClipDuration);
+    const curT = Math.min(maxT, prog.current);
+    const hasStarted = curT > 0.02 && curT < maxT - 0.02;
+
+    return (
+      <div className="space-y-1.5 w-full">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => handlePlayPauseOrResume(id)}
+            className={`inline-flex items-center gap-1 rounded px-2.5 py-1 text-[11px] font-semibold shrink-0 ${
+              darkButton
+                ? 'bg-slate-900 text-white hover:bg-slate-800'
+                : 'border border-slate-300 bg-slate-50 text-slate-800 hover:bg-slate-100'
+            }`}
+          >
+            {isPlaying ? (
+              <>
+                <Pause className="h-3 w-3" /> Pause
+              </>
+            ) : hasStarted ? (
+              <>
+                <Play className="h-3 w-3" /> Resume
+              </>
+            ) : (
+              <>
+                <Play className="h-3 w-3" /> {playLabel}
+              </>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => handleRestartTrack(id)}
+            title="Restart from beginning of selected segment"
+            className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100 shrink-0"
+          >
+            <RotateCcw className="h-3 w-3" /> Restart
+          </button>
+
+          <input
+            type="range"
+            min={0}
+            max={maxT}
+            step={0.01}
+            value={curT}
+            onChange={(e) => handleScrubTrack(id, Number(e.target.value))}
+            aria-label={`${id} playback progress`}
+            className="flex-1 min-w-[90px] accent-blue-600 h-1.5 cursor-pointer"
+          />
+
+          <span className="font-mono text-[10px] text-slate-600 tabular-nums shrink-0">
+            {formatClockSec(curT)} / {formatClockSec(maxT)}
+          </span>
+        </div>
+
+        <audio
+          ref={(el) => {
+            audioRefs.current[id] = el;
+          }}
+          src={url}
+          onLoadedMetadata={(e) => {
+            const d = e.currentTarget.duration;
+            if (Number.isFinite(d) && d > 0) {
+              setProgressById((prev) => ({
+                ...prev,
+                [id]: { current: prev[id]?.current ?? 0, duration: d },
+              }));
+            }
+          }}
+          onTimeUpdate={(e) => {
+            const el = e.currentTarget;
+            const d = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : defaultClipDuration;
+            setProgressById((prev) => ({
+              ...prev,
+              [id]: { current: el.currentTime, duration: d },
+            }));
+          }}
+          onPlay={() => setPlayingId(id)}
+          onPause={() => setPlayingId((p) => (p === id ? null : p))}
+          onEnded={() => {
+            setPlayingId((p) => (p === id ? null : p));
+            setProgressById((prev) => ({
+              ...prev,
+              [id]: {
+                current: prev[id]?.duration ?? defaultClipDuration,
+                duration: prev[id]?.duration ?? defaultClipDuration,
+              },
+            }));
+          }}
+          className="hidden"
+        />
+      </div>
+    );
   };
 
   return (
@@ -98,18 +268,30 @@ export function AudioComparisonPlaybackPanel({
             Audio A/B Playback &amp; Recovered Signal Quality
           </h2>
           <p className="text-[11px] text-slate-500">
-            Listen side-by-side to the original selected audio segment ({segmentLabel}) and each
-            modulation receiver&apos;s demodulated audio output
+            Complete segment playback ({segmentLabel}) comparing Original Baseband Reference against
+            every demodulated receiver output
           </p>
         </div>
-        <span className="font-mono text-[11px] text-slate-500">
-          {(sharedMessage.fs / 1000).toFixed(1)} kHz PCM · {(sharedMessage.samples.length / sharedMessage.fs).toFixed(2)} s clip
-        </span>
+        <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-slate-600">
+          {totalAudioDurationSec !== undefined && (
+            <span className="rounded bg-slate-100 px-2 py-0.5">
+              File: {totalAudioDurationSec.toFixed(2)} s
+            </span>
+          )}
+          {segmentStartSec !== undefined && segmentEndSec !== undefined && (
+            <span className="rounded bg-blue-50 px-2 py-0.5 text-blue-800">
+              Window: {segmentStartSec.toFixed(2)}–{segmentEndSec.toFixed(2)} s
+            </span>
+          )}
+          <span>
+            {(sharedMessage.fs / 1000).toFixed(1)} kHz PCM · {defaultClipDuration.toFixed(2)} s
+          </span>
+        </div>
       </div>
 
       {/* Original Segment Reference Player */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded border border-slate-300 bg-slate-50 px-3 py-2.5">
-        <div className="min-w-0">
+      <div className="rounded border border-slate-300 bg-slate-50 px-3 py-2.5 space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="text-xs font-semibold text-slate-900">
             Original Baseband Segment (Reference m(t))
           </div>
@@ -117,41 +299,13 @@ export function AudioComparisonPlaybackPanel({
             {segmentLabel} · W = {sharedMessage.bandwidthHz.toFixed(0)} Hz
           </div>
         </div>
-        <div className="flex items-center gap-2 w-full sm:w-auto">
-          <button
-            type="button"
-            onClick={() => handleTogglePlay('orig')}
-            className="inline-flex items-center gap-1 rounded bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 shrink-0"
-          >
-            {playingId === 'orig' ? (
-              <>
-                <Pause className="h-3.5 w-3.5" /> Pause
-              </>
-            ) : (
-              <>
-                <Play className="h-3.5 w-3.5" /> Play Original
-              </>
-            )}
-          </button>
-          <audio
-            ref={(el) => {
-              audioRefs.current.orig = el;
-            }}
-            src={trackUrls.origUrl}
-            controls
-            onPlay={() => setPlayingId('orig')}
-            onPause={() => setPlayingId((p) => (p === 'orig' ? null : p))}
-            onEnded={() => setPlayingId((p) => (p === 'orig' ? null : p))}
-            className="h-8 w-full sm:w-52"
-          />
-        </div>
+        {renderTrackControls('orig', trackUrls.origUrl, 'Play Original', true)}
       </div>
 
       {/* Demodulated Audio Outputs Grid */}
       <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
         {results.map((res) => {
           const url = trackUrls.schemeUrls[res.id];
-          const isPlaying = playingId === res.id;
           return (
             <div
               key={res.id}
@@ -179,34 +333,7 @@ export function AudioComparisonPlaybackPanel({
               </div>
 
               {url ? (
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => handleTogglePlay(res.id)}
-                    className="inline-flex items-center gap-1 rounded border border-slate-300 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-800 hover:bg-slate-100 shrink-0"
-                  >
-                    {isPlaying ? (
-                      <>
-                        <Pause className="h-3 w-3" /> Pause
-                      </>
-                    ) : (
-                      <>
-                        <Play className="h-3 w-3" /> Play
-                      </>
-                    )}
-                  </button>
-                  <audio
-                    ref={(el) => {
-                      audioRefs.current[res.id] = el;
-                    }}
-                    src={url}
-                    controls
-                    onPlay={() => setPlayingId(res.id)}
-                    onPause={() => setPlayingId((p) => (p === res.id ? null : p))}
-                    onEnded={() => setPlayingId((p) => (p === res.id ? null : p))}
-                    className="h-7 w-full"
-                  />
-                </div>
+                renderTrackControls(res.id, url, 'Play Recovered', false)
               ) : (
                 <div className="text-[11px] text-slate-400">Generating audio buffer...</div>
               )}
@@ -256,6 +383,9 @@ interface VideoFrameComparisonPanelProps {
   frames: ExtractedVideoFrameData[];
   selectedFrameIdx: number;
   onFrameIndexChange: (idx: number) => void;
+  segmentStartSec: number;
+  segmentDurationSec: number;
+  totalDurationSec: number;
   scanRow: number;
   videoObjectUrl: string | null;
   bundle: VideoFrameComparisonBundle;
@@ -267,6 +397,9 @@ export function VideoFrameComparisonPanel({
   frames,
   selectedFrameIdx,
   onFrameIndexChange,
+  segmentStartSec,
+  segmentDurationSec,
+  totalDurationSec,
   scanRow,
   videoObjectUrl,
   bundle,
@@ -274,21 +407,102 @@ export function VideoFrameComparisonPanel({
 }: VideoFrameComparisonPanelProps) {
   const [isStepping, setIsStepping] = useState(false);
   const [showErrorMap, setShowErrorMap] = useState(false);
+  const [videoTimeSec, setVideoTimeSec] = useState(segmentStartSec);
   const videoElRef = useRef<HTMLVideoElement | null>(null);
 
+  const safeIdx = Math.max(0, Math.min(frames.length - 1, selectedFrameIdx));
+  const segmentEndSec = Math.min(totalDurationSec, segmentStartSec + segmentDurationSec);
+
+  // Adaptive frame playback interval matching real timestamp delta in the extracted clip
+  const frameStepMs = useMemo(() => {
+    if (frames.length <= 1) return 200;
+    const span = frames[frames.length - 1].timestampSec - frames[0].timestampSec;
+    const avgDtMs = (span / Math.max(1, frames.length - 1)) * 1000;
+    return Math.max(90, Math.min(450, Math.round(avgDtMs || 180)));
+  }, [frames]);
+
+  // Step reconstructed video frames across the complete selected segment
   useEffect(() => {
     if (!isStepping || frames.length <= 1) return;
     const timer = window.setInterval(() => {
-      onFrameIndexChange((selectedFrameIdx + 1) % frames.length);
-    }, 180);
+      const next = safeIdx + 1;
+      if (next >= frames.length) {
+        setIsStepping(false);
+        return;
+      }
+      onFrameIndexChange(next);
+    }, frameStepMs);
     return () => window.clearInterval(timer);
-  }, [isStepping, frames.length, selectedFrameIdx, onFrameIndexChange]);
+  }, [isStepping, frames.length, safeIdx, frameStepMs, onFrameIndexChange]);
+
+  // Sync HTML5 source <video> play/pause and clamp to [segmentStartSec, segmentEndSec]
+  useEffect(() => {
+    const v = videoElRef.current;
+    if (!v || !videoObjectUrl) return;
+    if (isStepping) {
+      const frameTs = frames[safeIdx]?.timestampSec ?? segmentStartSec;
+      if (Math.abs(v.currentTime - frameTs) > 0.35 || v.currentTime < segmentStartSec || v.currentTime >= segmentEndSec) {
+        v.currentTime = Math.max(segmentStartSec, Math.min(segmentEndSec - 0.05, frameTs));
+      }
+      void v.play().catch(() => {
+        // Autoplay or video element play guard
+      });
+    } else if (!v.paused) {
+      v.pause();
+    }
+  }, [isStepping, videoObjectUrl, frames, safeIdx, segmentStartSec, segmentEndSec]);
+
+  // Reset source <video> when segment start/duration changes
+  useEffect(() => {
+    setIsStepping(false);
+    setVideoTimeSec(segmentStartSec);
+    if (videoElRef.current) {
+      videoElRef.current.pause();
+      videoElRef.current.currentTime = segmentStartSec;
+    }
+  }, [segmentStartSec, segmentDurationSec]);
+
+  const handlePlayPauseResume = () => {
+    if (isStepping) {
+      setIsStepping(false);
+      return;
+    }
+    if (safeIdx >= frames.length - 1 && frames.length > 1) {
+      onFrameIndexChange(0);
+      if (videoElRef.current) {
+        videoElRef.current.currentTime = segmentStartSec;
+      }
+    }
+    setIsStepping(true);
+  };
+
+  const handleRestartSegment = () => {
+    onFrameIndexChange(0);
+    setVideoTimeSec(segmentStartSec);
+    if (videoElRef.current) {
+      videoElRef.current.currentTime = segmentStartSec;
+    }
+    setIsStepping(true);
+  };
+
+  const handleScrubFrame = (idx: number) => {
+    const clamped = Math.max(0, Math.min(frames.length - 1, idx));
+    onFrameIndexChange(clamped);
+    const f = frames[clamped];
+    if (f) {
+      setVideoTimeSec(f.timestampSec);
+      if (videoElRef.current) {
+        videoElRef.current.currentTime = f.timestampSec;
+      }
+    }
+  };
 
   const handleSyncVideoToFrame = () => {
     const v = videoElRef.current;
-    const activeFrame = frames[selectedFrameIdx];
+    const activeFrame = frames[safeIdx];
     if (v && activeFrame) {
       v.currentTime = activeFrame.timestampSec;
+      setVideoTimeSec(activeFrame.timestampSec);
     }
   };
 
@@ -332,6 +546,8 @@ export function VideoFrameComparisonPanel({
     legend: { orientation: 'h', y: -0.22 },
   };
 
+  const hasStarted = safeIdx > 0 && safeIdx < frames.length - 1;
+
   return (
     <div className="space-y-4">
       <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-4">
@@ -342,15 +558,17 @@ export function VideoFrameComparisonPanel({
               Video Frame-to-Signal &amp; Reconstructed Video Comparison
             </h2>
             <p className="text-[11px] text-slate-500">
-              Frame #{bundle.frameIndex + 1} / {frames.length} (t = {bundle.timestampSec.toFixed(2)} s ·{' '}
-              {bundle.width}×{bundle.height} px grayscale raster modulated across selected schemes)
+              Segment {segmentStartSec.toFixed(2)}–{segmentEndSec.toFixed(2)} s (ΔT ={' '}
+              {segmentDurationSec.toFixed(2)} s of {totalDurationSec.toFixed(2)} s) · Frame{' '}
+              {safeIdx + 1}/{frames.length} (t = {bundle.timestampSec.toFixed(2)} s · {bundle.width}×
+              {bundle.height} px)
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
-              onClick={() => onFrameIndexChange((selectedFrameIdx - 1 + frames.length) % frames.length)}
+              onClick={() => handleScrubFrame((safeIdx - 1 + frames.length) % Math.max(1, frames.length))}
               className="rounded border border-slate-300 bg-white p-1.5 text-slate-700 hover:bg-slate-50"
               aria-label="Previous frame"
             >
@@ -358,7 +576,7 @@ export function VideoFrameComparisonPanel({
             </button>
             <button
               type="button"
-              onClick={() => setIsStepping((s) => !s)}
+              onClick={handlePlayPauseResume}
               className={`inline-flex items-center gap-1 rounded px-3 py-1.5 text-xs font-semibold ${
                 isStepping
                   ? 'bg-rose-600 text-white hover:bg-rose-700'
@@ -367,17 +585,28 @@ export function VideoFrameComparisonPanel({
             >
               {isStepping ? (
                 <>
-                  <Pause className="h-3.5 w-3.5" /> Pause Video
+                  <Pause className="h-3.5 w-3.5" /> Pause
+                </>
+              ) : hasStarted ? (
+                <>
+                  <Play className="h-3.5 w-3.5" /> Resume
                 </>
               ) : (
                 <>
-                  <Play className="h-3.5 w-3.5" /> Play Reconstructed Video
+                  <Play className="h-3.5 w-3.5" /> Play Segment
                 </>
               )}
             </button>
             <button
               type="button"
-              onClick={() => onFrameIndexChange((selectedFrameIdx + 1) % frames.length)}
+              onClick={handleRestartSegment}
+              className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              <RotateCcw className="h-3.5 w-3.5" /> Restart
+            </button>
+            <button
+              type="button"
+              onClick={() => handleScrubFrame((safeIdx + 1) % Math.max(1, frames.length))}
               className="rounded border border-slate-300 bg-white p-1.5 text-slate-700 hover:bg-slate-50"
               aria-label="Next frame"
             >
@@ -398,26 +627,67 @@ export function VideoFrameComparisonPanel({
           </div>
         </div>
 
+        {/* Segment Playback Progress Scrubber */}
+        <div className="rounded border border-slate-200 bg-slate-50/80 px-3 py-2 flex flex-wrap items-center gap-3">
+          <span className="font-mono text-[11px] font-semibold text-slate-700 tabular-nums">
+            Segment Progress
+          </span>
+          <input
+            type="range"
+            min={0}
+            max={Math.max(0, frames.length - 1)}
+            step={1}
+            value={safeIdx}
+            onChange={(e) => {
+              setIsStepping(false);
+              handleScrubFrame(Number(e.target.value));
+            }}
+            aria-label="Video segment frame progress"
+            className="flex-1 min-w-[140px] accent-blue-600 h-1.5 cursor-pointer"
+          />
+          <span className="font-mono text-[11px] text-slate-600 tabular-nums">
+            {formatClockSec(Math.max(0, bundle.timestampSec - segmentStartSec))} /{' '}
+            {formatClockSec(segmentDurationSec)} · Frame {safeIdx + 1}/{frames.length}
+          </span>
+        </div>
+
         {/* Uploaded video HTML5 player when present */}
         {videoObjectUrl && (
           <div className="rounded border border-slate-200 bg-slate-50 p-3 space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="font-semibold text-slate-800">
-                Source Video Player ({metadata.fileName})
+                Source Video Player ({metadata.fileName}) · Bounded to [{segmentStartSec.toFixed(2)}s –{' '}
+                {segmentEndSec.toFixed(2)}s]
               </span>
-              <button
-                type="button"
-                onClick={handleSyncVideoToFrame}
-                className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
-              >
-                Seek Player to Active Frame ({bundle.timestampSec.toFixed(2)}s)
-              </button>
+              <div className="flex items-center gap-2">
+                <span className="font-mono text-[11px] text-slate-600 tabular-nums">
+                  Player t = {videoTimeSec.toFixed(2)}s
+                </span>
+                <button
+                  type="button"
+                  onClick={handleSyncVideoToFrame}
+                  className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+                >
+                  Seek to Active Frame ({bundle.timestampSec.toFixed(2)}s)
+                </button>
+              </div>
             </div>
             <video
               ref={videoElRef}
               src={videoObjectUrl}
               controls
               playsInline
+              onTimeUpdate={(e) => {
+                const v = e.currentTarget;
+                setVideoTimeSec(v.currentTime);
+                if (v.currentTime >= segmentEndSec - 0.02) {
+                  v.pause();
+                  v.currentTime = segmentStartSec;
+                  setIsStepping(false);
+                } else if (v.currentTime < segmentStartSec - 0.05) {
+                  v.currentTime = segmentStartSec;
+                }
+              }}
               className="max-h-48 w-full rounded bg-black object-contain"
             />
           </div>
