@@ -1,4 +1,5 @@
 import { ControlSlider } from './ControlSlider';
+import { getValidatedCTExpression } from '../dsp/continuousTime';
 import {
   ALL_CT_WAVEFORMS,
   formatCtMessageEquation,
@@ -12,7 +13,15 @@ interface CtSignalControlsProps {
   amplitudeRange?: { min: number; max: number; step: number };
   allowDcOffset?: boolean;
   label?: string;
+  showSamplingControl?: boolean;
 }
+
+const EXPRESSION_PRESETS = [
+  { label: 'Two-Tone', expr: 'A * sin(2 * pi * f * t) + 0.5 * cos(6 * pi * f * t)' },
+  { label: 'Damped Cosine', expr: 'A * exp(-4 * abs(t)) * cos(2 * pi * f * t)' },
+  { label: 'AM Envelope', expr: 'A * (0.6 + 0.4 * cos(2 * pi * 2 * t)) * sin(2 * pi * f * t)' },
+  { label: 'Sinc Pulse', expr: 'A * sinc(2 * f * t)' },
+];
 
 export function CtSignalControls({
   config,
@@ -21,6 +30,7 @@ export function CtSignalControls({
   amplitudeRange = { min: 0.2, max: 3.0, step: 0.1 },
   allowDcOffset = true,
   label = 'Continuous-Time Signal Generator',
+  showSamplingControl = false,
 }: CtSignalControlsProps) {
   const t = config.signalType;
   const showFreq =
@@ -29,20 +39,26 @@ export function CtSignalControls({
     t === 'square' ||
     t === 'triangle' ||
     t === 'sawtooth' ||
-    t === 'composite';
+    t === 'composite' ||
+    t === 'expression';
   const showPhase =
     t === 'cosine' ||
     t === 'sine' ||
     t === 'square' ||
     t === 'triangle' ||
     t === 'sawtooth' ||
-    t === 'composite';
+    t === 'composite' ||
+    t === 'expression';
   const showTimeShift =
     t === 'step' ||
     t === 'impulse' ||
     t === 'rect' ||
     t === 'ramp' ||
-    t === 'exponential';
+    t === 'exponential' ||
+    t === 'expression';
+
+  const exprValidation =
+    t === 'expression' ? getValidatedCTExpression(config.expressionText) : null;
 
   return (
     <div className="space-y-3 border-t border-slate-100 pt-3">
@@ -68,6 +84,43 @@ export function CtSignalControls({
           </button>
         ))}
       </div>
+
+      {t === 'expression' && (
+        <div className="space-y-2 rounded-md border border-slate-200 bg-slate-50 p-2.5">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-semibold text-slate-700">
+              Custom Expression x(t)
+            </span>
+            <span className="font-mono text-[10px] text-slate-500">
+              Vars: t, A, f, phi, pi, e
+            </span>
+          </div>
+          <input
+            type="text"
+            value={config.expressionText ?? 'A * sin(2 * pi * f * t) + 0.4 * cos(6 * pi * f * t)'}
+            onChange={(e) => onChange({ ...config, expressionText: e.target.value })}
+            placeholder="e.g. A * sin(2*pi*f*t) + 0.5*cos(6*pi*f*t)"
+            className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
+          />
+          <div className="flex flex-wrap gap-1">
+            {EXPRESSION_PRESETS.map((p) => (
+              <button
+                key={p.label}
+                type="button"
+                onClick={() => onChange({ ...config, expressionText: p.expr })}
+                className="rounded border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-medium text-slate-700 hover:border-blue-400 hover:text-blue-700"
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+          {exprValidation?.error && (
+            <div className="rounded border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] text-rose-700">
+              {exprValidation.error}
+            </div>
+          )}
+        </div>
+      )}
 
       <div className="rounded border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-mono text-[11px] text-slate-700 overflow-x-auto whitespace-nowrap">
         {formatCtMessageEquation(config)}
@@ -213,6 +266,19 @@ export function CtSignalControls({
           unit="V"
           decimals={2}
           onChange={(v) => onChange({ ...config, dcOffset: v })}
+        />
+      )}
+
+      {showSamplingControl && (
+        <ControlSlider
+          label="Sampling Frequency (fs)"
+          value={config.samplingRateHz ?? 2000}
+          min={200}
+          max={8000}
+          step={100}
+          unit="Hz"
+          decimals={0}
+          onChange={(v) => onChange({ ...config, samplingRateHz: v })}
         />
       )}
     </div>

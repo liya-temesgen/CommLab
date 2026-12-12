@@ -7,9 +7,8 @@ export function TheoryAndHelpView() {
         </h1>
         <p className="mt-1 text-xs leading-relaxed text-slate-600">
           Engineering equations, channel propagation models, receiver architectures, and automated
-          verification procedures across all End-to-End Communication Systems Simulator (E2E-CSS)
-          laboratories (Signals, Fourier &amp; Hilbert Transforms, Superheterodyne Links, AM,
-          DSB-SC, SSB-SC, PM, and FM).
+          verification procedures across all End-to-End Communication Systems Simulator
+          laboratories (Signals &amp; Transforms, AM Superheterodyne, DSB-SC, SSB-SC, PM, and FM).
         </p>
       </div>
 
@@ -100,15 +99,15 @@ export function TheoryAndHelpView() {
 
             <div className="rounded border border-slate-200 bg-slate-50 p-3">
               <div className="font-semibold text-slate-800">
-                Fourier Analysis, Hilbert Transform &amp; Superheterodyne Receiver (Lab 1)
+                Signal &amp; Transform Library (Lab 1) &amp; AM Superheterodyne Receiver (Lab 2)
               </div>
               <p className="mt-1 text-slate-600 leading-relaxed">
-                Lab 1 provides Continuous-Time Fourier Transform (CTFT{' '}
-                <span className="font-mono">|X(f)|, ∠X(f)</span>), Trigonometric &amp; Complex
-                Fourier Series, and Hilbert Transform (analytic signal{' '}
-                <span className="font-mono">z(t) = x(t) + jH&#123;x(t)&#125;</span>) in pure analysis
-                views, plus an end-to-end 9-stage Superheterodyne Receiver inside Channel &amp;
-                Receiver.
+                Lab 1 focuses exclusively on signal generation, Fourier Series, Continuous-Time
+                Fourier Transform (<span className="font-mono">|X(f)|, ∠X(f)</span> + IFFT
+                reconstruction), and Hilbert Transform (<span className="font-mono">z(t) = x(t) + jH&#123;x(t)&#125;</span>)
+                across math, audio, and video inputs. Lab 2 simulates an end-to-end Conventional AM
+                Transmitter, Physical Channel (Thermal kTB, AWGN, Impulse, Interference), and
+                9-stage Superheterodyne Receiver.
               </p>
             </div>
           </div>
@@ -146,18 +145,19 @@ export function TheoryAndHelpView() {
         </h2>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-3 text-xs text-slate-700 leading-relaxed">
           <div className="rounded-md border border-slate-200 bg-slate-50 p-4">
-            <div className="font-semibold text-slate-900">1. Continuous-Time Signals (Lab 1)</div>
+            <div className="font-semibold text-slate-900">1. Signal &amp; Transform Library (Lab 1)</div>
             <p className="mt-1">
-              Generate any of the 11 CT waveforms, inspect Fourier Transform, Fourier Series &amp;
-              Hilbert Transform, open Channel &amp; Receiver for 9-stage Superheterodyne links, and
-              review Performance Analysis and Comparison Mode.
+              Generate built-in signals, user-defined mathematical expressions, or upload audio and
+              video files; analyze Fourier Series harmonics, CTFT/IFFT spectra and audio/video
+              reconstructions, and Hilbert Transform analytic waveforms.
             </p>
           </div>
           <div className="rounded-md border border-slate-200 bg-slate-50 p-4">
-            <div className="font-semibold text-slate-900">2. AM, DSB-SC &amp; SSB-SC (Labs 2–4)</div>
+            <div className="font-semibold text-slate-900">2. AM Superheterodyne &amp; Linear Labs (Labs 2–4)</div>
             <p className="mt-1">
-              Switch between classic tones, 11 CT waveforms, stereo audio, or MP4/WebM video, tune
-              channel bandwidth/fading/AWGN, and check AGC recovery and error waveforms.
+              Configure Conventional AM (under/100%/over modulation), combine Thermal kTB, AWGN, and
+              Impulse channel impairments, inspect all 9 Superheterodyne receiver stages, and test
+              DSB-SC and SSB-SC links.
             </p>
           </div>
           <div className="rounded-md border border-slate-200 bg-slate-50 p-4">

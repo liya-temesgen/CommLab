@@ -28,6 +28,7 @@ export const ALL_CT_WAVEFORMS: { id: CTSignalType; label: string }[] = [
   { id: 'impulse', label: 'Impulse' },
   { id: 'ramp', label: 'Ramp' },
   { id: 'composite', label: 'Composite' },
+  { id: 'expression', label: 'Expression' },
 ];
 
 export interface CtMessageConfig {
@@ -44,6 +45,8 @@ export interface CtMessageConfig {
   comp2Amplitude: number;
   comp2FrequencyHz: number;
   comp2PhaseDeg: number;
+  expressionText?: string;
+  samplingRateHz?: number;
 }
 
 export const DEFAULT_CT_MESSAGE_CONFIG: CtMessageConfig = {
@@ -60,6 +63,7 @@ export const DEFAULT_CT_MESSAGE_CONFIG: CtMessageConfig = {
   comp2Amplitude: 0.5,
   comp2FrequencyHz: 50,
   comp2PhaseDeg: 0,
+  expressionText: 'A * sin(2 * pi * f * t) + 0.4 * cos(6 * pi * f * t)',
 };
 
 export function toCTSignalParams(
@@ -106,6 +110,8 @@ export function toCTSignalParams(
       timeShiftSec: 0,
       expRate: cfg.expRate,
     },
+    expressionText: cfg.expressionText,
+    samplingRateHz: cfg.samplingRateHz,
     maxFreqHz,
   };
 }
@@ -126,7 +132,8 @@ export function evaluateCtMessageOnInterval(
     cfg.signalType === 'square' ||
     cfg.signalType === 'triangle' ||
     cfg.signalType === 'sawtooth' ||
-    cfg.signalType === 'composite';
+    cfg.signalType === 'composite' ||
+    cfg.signalType === 'expression';
 
   const tEval = isPeriodic ? tFromZero : tFromZero - durationSec * 0.5;
   return evaluateCTSignal(ctParams, tEval);
@@ -155,7 +162,8 @@ export function estimateCtMessageBandwidthHz(cfg: CtMessageConfig): number {
       return Math.max(15, Math.abs(cfg.expRate) * 2.5);
     case 'step':
     case 'ramp':
-      return Math.max(20, cfg.frequencyHz * 2);
+    case 'expression':
+      return Math.max(20, cfg.frequencyHz * 2.5);
   }
 }
 

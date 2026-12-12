@@ -30,21 +30,21 @@ interface DashboardViewProps {
 const ROADMAP_STAGES = [
   {
     stage: 'Lab 1',
-    title: 'Continuous-Time Signal Generation & Transformation',
+    title: 'Signal & Transform Library',
     status: 'Active & Verified',
     implemented: true,
     route: 'signals' as ActiveRoute,
     summary:
-      'Sinusoidal, exponential, step, impulse, ramp, square, triangle, sawtooth, composite, audio, and video inputs; Fourier Transform & Fourier Series, Hilbert Transform, and 9-stage Superheterodyne Receiver inside Channel & Receiver.',
+      'Mathematical waveforms (sine, cosine, square, triangle, sawtooth, user-defined math expressions, composites), uploaded audio & video inputs; Fourier Series, Continuous-Time Fourier Transform (CTFT/IFFT), and Hilbert Transform with full-duration audio & video reconstructions.',
   },
   {
     stage: 'Lab 2',
-    title: 'AM Modulation & Demodulation',
+    title: 'AM Modulation & Superheterodyne Receiver',
     status: 'Active & Verified',
     implemented: true,
     route: 'am' as ActiveRoute,
     summary:
-      'Conventional DSB-FC AM with math, audio, and video inputs, envelope tracking, diode-RC envelope detector, coherent product detector, sideband power & BAM = 2W.',
+      'Conventional DSB-FC AM transmitter with modulation depth control, multi-impairment physical channel (Thermal kTB, AWGN, Impulse, Narrowband interference), and interactive 9-stage Superheterodyne Receiver with stage-by-stage waveform & spectrum inspection.',
   },
   {
     stage: 'Lab 3',
@@ -110,16 +110,16 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
         <div className="flex flex-col justify-between rounded-lg border border-slate-200 bg-white p-6 lg:col-span-8">
           <div className="space-y-3">
             <div className="text-xs font-medium text-slate-500">
-              E2E-CSS · Browser DSP Engine
+              Interactive Analog Signal &amp; Communication Systems Laboratory
             </div>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl text-balance">
-              End-to-End Communication Systems Simulator (E2E-CSS)
+              End-to-End Communication Systems Simulator
             </h1>
             <p className="max-w-2xl text-sm leading-relaxed text-slate-600">
               An Interactive Browser-Based Platform for Continuous-Time Signal Analysis and
-              End-to-End Communication System Simulation — featuring Fourier Series &amp; Transform,
-              Hilbert Transform, 9-stage Superheterodyne links, and AM, DSB-SC, SSB-SC, PM, and FM
-              laboratories.
+              End-to-End Communication System Simulation — featuring Signal &amp; Transform Analysis
+              (Fourier Series, CTFT/IFFT, Hilbert Transform), Conventional AM with a 9-Stage
+              Superheterodyne Receiver, and DSB-SC, SSB-SC, PM, and FM laboratories.
             </p>
           </div>
 

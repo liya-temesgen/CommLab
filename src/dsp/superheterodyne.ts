@@ -40,6 +40,20 @@ export interface SuperhetParams {
   channelGain: number;
   noiseEnabled: boolean;
   channelSnrDb: number;
+  awgnMode?: 'snr' | 'power';
+  awgnPowerW?: number;
+  thermalNoiseEnabled?: boolean;
+  temperatureK?: number;
+  noiseBandwidthHz?: number;
+  thermalLoadOhms?: number;
+  thermalPreampGainDb?: number;
+  impulseNoiseEnabled?: boolean;
+  impulseAmplitude?: number;
+  impulseRatePerSec?: number;
+  impulseDurationMs?: number;
+  narrowbandInterfererEnabled?: boolean;
+  narrowbandFreqHz?: number;
+  narrowbandAmplitude?: number;
   channelBandwidthEnabled: boolean;
   channelBandwidthHz: number;
   channelPhaseDistortionDeg: number;
@@ -53,6 +67,7 @@ export interface SuperhetParams {
   rfBandwidthHz: number;
   rfFilterOrder: number;
   rfFilterType: SuperhetFilterType;
+  rfPassGainDb?: number;
 
   // Stage 2: LNA
   lnaGainDb: number;
@@ -88,7 +103,14 @@ export interface SuperhetParams {
 
   // Stage 7 & 8: Detector & Baseband LPF
   amDetectorType: SuperhetAmDetectorType;
+  useDiodeRcEnvelope?: boolean;
+  envelopeTauMs?: number;
   basebandLpfCutoffHz: number;
+  basebandLpfOrder?: number;
+  basebandLpfType?: SuperhetFilterType;
+
+  // Stage 9: Audio Amplifier / Output Stage
+  audioAmpGainDb?: number;
 
   noiseSeed?: number;
 }
@@ -121,7 +143,7 @@ export function createDefaultSuperhetParams(isAudio = false): SuperhetParams {
       channelFreqSelectiveNotchDepthDb: 0,
       rfBypass: false,
       rfCenterFreqHz: 12000,
-      rfBandwidthHz: 4500,
+      rfBandwidthHz: 8000,
       rfFilterOrder: 4,
       rfFilterType: 'butterworth',
       lnaGainDb: 14,
@@ -129,15 +151,15 @@ export function createDefaultSuperhetParams(isAudio = false): SuperhetParams {
       lnaCompressionEnabled: false,
       lnaP1dBV: 4.0,
       injectionMode: 'high-side',
-      ifTargetFreqHz: 3000,
+      ifTargetFreqHz: 4000,
       loAmplitude: 1.0,
       loPhaseDeg: 0,
       loFreqOffsetHz: 0,
       loDriftHz: 0,
       mixerConversionGainDb: 0,
       mixerNoiseFigureDb: 6.0,
-      ifCenterFreqHz: 3000,
-      ifBandwidthHz: 3600,
+      ifCenterFreqHz: 4000,
+      ifBandwidthHz: 6800,
       ifFilterOrder: 5,
       ifFilterType: 'butterworth',
       ifPassbandGainDb: 0,
@@ -147,7 +169,7 @@ export function createDefaultSuperhetParams(isAudio = false): SuperhetParams {
       ifAmpP1dBV: 8.0,
       agcEnabled: true,
       amDetectorType: 'coherent',
-      basebandLpfCutoffHz: 1600,
+      basebandLpfCutoffHz: 3400,
       noiseSeed: 77,
     };
   }
@@ -250,7 +272,7 @@ export interface SuperhetStageMetrics {
   thermalSensitivityDbm: number;
   simulatedSensitivityMv: number;
 
-  // End-to-End Fidelity
+  // End-to-End Fidelity & Extended Channel / Stage 9 Metrics
   outputSnrDb: number;
   mse: number;
   rmse: number;
@@ -258,6 +280,15 @@ export interface SuperhetStageMetrics {
   correlation: number;
   detectorUsed: string;
   fsUsedHz: number;
+  audioAmpGainDb?: number;
+  channelInputSnrDb?: number;
+  channelOutputSnrDb?: number;
+  channelThermalTheoreticalW?: number;
+  channelThermalDbm?: number;
+  channelThermalPowerW?: number;
+  channelAwgnPowerW?: number;
+  channelImpulsePowerW?: number;
+  channelInterferencePowerW?: number;
 }
 
 export interface SuperhetSimulationResult {
@@ -267,6 +298,10 @@ export interface SuperhetSimulationResult {
   channelOutput: number[]; // Received signal at RX antenna (including interferers if enabled)
   channelOnlySignal: number[]; // Channel output before interferers
   channelNoise: number[];
+  channelThermalNoise?: number[];
+  channelAwgnNoise?: number[];
+  channelImpulseNoise?: number[];
+  channelNarrowbandNoise?: number[];
   rfPreselectorOut: number[];
   lnaOut: number[];
   loSignal: number[];
@@ -274,6 +309,7 @@ export interface SuperhetSimulationResult {
   ifFilterOut: number[];
   ifAmpOut: number[];
   detectorOut: number[];
+  lpfOut?: number[];
   recoveredOutput: number[];
   errorWaveform: number[];
 
@@ -285,14 +321,18 @@ export interface SuperhetSimulationResult {
   channelFreqsHz: number[];
   channelResponseMag: number[];
 
-  // Stage Spectra
+  // Stage Spectra (all 9 stages covered)
   spectrumOrig: SpectrumResult;
   spectrumTx: SpectrumResult;
   spectrumChannelRx: SpectrumResult;
   spectrumRfOut: SpectrumResult;
+  spectrumLnaOut?: SpectrumResult;
   spectrumLo: SpectrumResult;
   spectrumMixerOut: SpectrumResult;
   spectrumIfFiltered: SpectrumResult;
+  spectrumIfAmpOut?: SpectrumResult;
+  spectrumDetectorOut?: SpectrumResult;
+  spectrumLpfOut?: SpectrumResult;
   spectrumRecovered: SpectrumResult;
 
   metrics: SuperhetStageMetrics;
@@ -462,6 +502,10 @@ export function simulateSuperheterodyneLink(
       channelOutput: z,
       channelOnlySignal: z,
       channelNoise: z,
+      channelThermalNoise: z,
+      channelAwgnNoise: z,
+      channelImpulseNoise: z,
+      channelNarrowbandNoise: z,
       rfPreselectorOut: z,
       lnaOut: z,
       loSignal: z,
@@ -469,6 +513,7 @@ export function simulateSuperheterodyneLink(
       ifFilterOut: z,
       ifAmpOut: z,
       detectorOut: z,
+      lpfOut: z,
       recoveredOutput: z,
       errorWaveform: z,
       rfResponseFreqsHz: [0, 50],
@@ -481,9 +526,13 @@ export function simulateSuperheterodyneLink(
       spectrumTx: emptySpec,
       spectrumChannelRx: emptySpec,
       spectrumRfOut: emptySpec,
+      spectrumLnaOut: emptySpec,
       spectrumLo: emptySpec,
       spectrumMixerOut: emptySpec,
       spectrumIfFiltered: emptySpec,
+      spectrumIfAmpOut: emptySpec,
+      spectrumDetectorOut: emptySpec,
+      spectrumLpfOut: emptySpec,
       spectrumRecovered: emptySpec,
       metrics: {
         rfFreqHz: params.carrierFreqHz,
@@ -645,6 +694,20 @@ export function simulateSuperheterodyneLink(
     gain: params.channelGain,
     noiseEnabled: params.noiseEnabled,
     snrDb: params.channelSnrDb,
+    awgnMode: params.awgnMode,
+    awgnPowerW: params.awgnPowerW,
+    thermalNoiseEnabled: params.thermalNoiseEnabled,
+    temperatureK: params.temperatureK,
+    noiseBandwidthHz: params.noiseBandwidthHz,
+    thermalLoadOhms: params.thermalLoadOhms,
+    thermalPreampGainDb: params.thermalPreampGainDb,
+    impulseNoiseEnabled: params.impulseNoiseEnabled,
+    impulseAmplitude: params.impulseAmplitude,
+    impulseRatePerSec: params.impulseRatePerSec,
+    impulseDurationMs: params.impulseDurationMs,
+    narrowbandInterfererEnabled: params.narrowbandInterfererEnabled,
+    narrowbandFreqHz: params.narrowbandFreqHz,
+    narrowbandAmplitude: params.narrowbandAmplitude,
     noiseSeed: params.noiseSeed ?? 77,
     fs,
     isBaseband: false,
@@ -685,9 +748,10 @@ export function simulateSuperheterodyneLink(
   // STAGE D: 9-STAGE SUPERHETERODYNE RECEIVER
   // ==========================================================
 
-  // 1. RF Preselector (Bandpass Filter)
-  const rfInsertionLossDb = params.rfBypass ? 0.1 : 0.8;
-  const rfPassGain = Math.pow(10, -rfInsertionLossDb / 20);
+  // 1. RF Preselector (Bandpass Filter + Adjustable Gain)
+  const rfPassGainDb = params.rfPassGainDb ?? (params.rfBypass ? -0.1 : -0.8);
+  const rfInsertionLossDb = Math.max(0.05, -rfPassGainDb);
+  const rfPassGain = Math.pow(10, rfPassGainDb / 20);
   const rfFilterRes = params.rfBypass
     ? {
         output: Float64Array.from(rxAntenna, (v) => v * rfPassGain),
@@ -839,29 +903,63 @@ export function simulateSuperheterodyneLink(
     ? 1 / Math.max(1e-4, chGainEff * txGain * totalNominalRxGain)
     : 1 / Math.max(1e-4, totalNominalRxGain);
 
-  // 7. Detector / Demodulator (Matched to selected modulationType!)
+  // 7 & 8. Detector & Baseband LPF (with configurable LPF order/type + Diode-RC AM Envelope Detector option)
   const safeLpfHz = Math.min(0.42 * fs, Math.max(1, params.basebandLpfCutoffHz));
   const ifDetCutoff = Math.min(ifTargetFreqHz * 0.72, safeLpfHz);
+  const lpfOrder = Math.max(1, Math.min(10, Math.round(params.basebandLpfOrder ?? 4)));
+  const lpfType: SuperhetFilterType = params.basebandLpfType ?? 'butterworth';
+  const runStage8Lpf = (inp: Float64Array, cutoffHz: number): Float64Array => {
+    if (lpfOrder === 4 && lpfType === 'butterworth') {
+      return zeroPhaseLowPass4th(inp, fs, cutoffHz);
+    }
+    return applyBandpassFilterFFT(inp, fs, 0, 2 * cutoffHz, lpfOrder, lpfType, 1.0).output;
+  };
+
   const detectorOut = new Float64Array(targetN);
-  let recoveredRaw: Float64Array = new Float64Array(targetN);
+  let lpfOut: Float64Array = new Float64Array(targetN);
   let detectorUsed = '';
 
-  // Account for residual IF carrier phase from LO phase + RF center offset
   const loPhaseEffectRad =
     params.injectionMode === 'high-side' ? loPhaseRad : -loPhaseRad;
 
   if (params.modulationType === 'am') {
     if (params.amDetectorType === 'envelope') {
-      detectorUsed = 'Envelope Detector (Analytic |z_IF(t)| + Baseband LPF)';
-      const hilbIf = computeHilbertTransform(ifAmpOut);
-      for (let i = 0; i < targetN; i++) {
-        detectorOut[i] = Math.hypot(ifAmpOut[i], hilbIf[i]) * agcFactor;
-      }
-      const lpf = zeroPhaseLowPass4th(detectorOut, fs, ifDetCutoff);
-      const mu = Math.max(0.05, Math.min(1.5, params.amModIndex));
-      for (let i = 0; i < targetN; i++) {
-        const mNormRec = lpf[i] / Ac - 1;
-        recoveredRaw[i] = meanMsg + (mNormRec / mu) * normScale;
+      if (params.useDiodeRcEnvelope) {
+        const tauMs =
+          params.envelopeTauMs ??
+          1000 / Math.sqrt(Math.max(10, ifTargetFreqHz * Math.max(1, params.basebandLpfCutoffHz * 0.4)));
+        const tauSec = Math.max(2e-4, tauMs / 1000);
+        const decay = Math.exp(-(1 / fs) / tauSec);
+        detectorUsed = `Diode-RC Envelope Detector (τ = ${tauMs.toFixed(1)} ms) + Baseband LPF`;
+        const scaledIf = new Float64Array(targetN);
+        for (let i = 0; i < targetN; i++) scaledIf[i] = ifAmpOut[i] * agcFactor;
+        const vCap = new Float64Array(targetN);
+        vCap[0] = Math.max(0, scaledIf[0]);
+        for (let i = 1; i < targetN; i++) {
+          const vRect = Math.max(0, scaledIf[i]);
+          vCap[i] = vRect >= vCap[i - 1] ? vRect : vCap[i - 1] * decay;
+        }
+        for (let i = 0; i < targetN; i++) detectorOut[i] = vCap[i];
+        const lp = runStage8Lpf(detectorOut, ifDetCutoff);
+        let lpMean = 0;
+        for (let i = 0; i < targetN; i++) lpMean += lp[i];
+        lpMean /= targetN;
+        const mu = Math.max(0.05, Math.min(1.5, params.amModIndex));
+        for (let i = 0; i < targetN; i++) {
+          lpfOut[i] = meanMsg + ((lp[i] - lpMean) / Math.max(0.05, Ac * mu)) * normScale;
+        }
+      } else {
+        detectorUsed = 'Envelope Detector (Analytic |z_IF(t)| + Baseband LPF)';
+        const hilbIf = computeHilbertTransform(ifAmpOut);
+        for (let i = 0; i < targetN; i++) {
+          detectorOut[i] = Math.hypot(ifAmpOut[i], hilbIf[i]) * agcFactor;
+        }
+        const lpf = runStage8Lpf(detectorOut, ifDetCutoff);
+        const mu = Math.max(0.05, Math.min(1.5, params.amModIndex));
+        for (let i = 0; i < targetN; i++) {
+          const mNormRec = lpf[i] / Ac - 1;
+          lpfOut[i] = meanMsg + (mNormRec / mu) * normScale;
+        }
       }
     } else {
       detectorUsed = 'Coherent IF Product Detector (f_IF Reference + LPF)';
@@ -869,11 +967,11 @@ export function simulateSuperheterodyneLink(
         const thIf = 2 * Math.PI * ifTargetFreqHz * (tGrid[i] - t0) + loPhaseEffectRad;
         detectorOut[i] = ifAmpOut[i] * 2 * Math.cos(thIf) * agcFactor;
       }
-      const lpf = zeroPhaseLowPass4th(detectorOut, fs, ifDetCutoff);
+      const lpf = runStage8Lpf(detectorOut, ifDetCutoff);
       const mu = Math.max(0.05, Math.min(1.5, params.amModIndex));
       for (let i = 0; i < targetN; i++) {
         const mNormRec = lpf[i] / Ac - 1;
-        recoveredRaw[i] = meanMsg + (mNormRec / mu) * normScale;
+        lpfOut[i] = meanMsg + (mNormRec / mu) * normScale;
       }
     }
   } else if (params.modulationType === 'dsb-sc') {
@@ -882,7 +980,7 @@ export function simulateSuperheterodyneLink(
       const thIf = 2 * Math.PI * ifTargetFreqHz * (tGrid[i] - t0) + loPhaseEffectRad;
       detectorOut[i] = (ifAmpOut[i] * 2 * Math.cos(thIf) * agcFactor) / Ac;
     }
-    recoveredRaw = zeroPhaseLowPass4th(detectorOut, fs, ifDetCutoff);
+    lpfOut = runStage8Lpf(detectorOut, ifDetCutoff);
   } else if (
     params.modulationType === 'ssb-usb' ||
     params.modulationType === 'ssb-lsb'
@@ -892,7 +990,7 @@ export function simulateSuperheterodyneLink(
       const thIf = 2 * Math.PI * ifTargetFreqHz * (tGrid[i] - t0) + loPhaseEffectRad;
       detectorOut[i] = (2 * ifAmpOut[i] * 2 * Math.cos(thIf) * agcFactor) / Ac;
     }
-    recoveredRaw = zeroPhaseLowPass4th(detectorOut, fs, ifDetCutoff);
+    lpfOut = runStage8Lpf(detectorOut, ifDetCutoff);
   } else if (params.modulationType === 'fm') {
     detectorUsed = 'IF Analytic Quadrature Frequency Discriminator + LPF';
     const hilbIf = computeHilbertTransform(ifAmpOut);
@@ -900,7 +998,6 @@ export function simulateSuperheterodyneLink(
     for (let i = 0; i < targetN; i++) {
       phase[i] = Math.atan2(hilbIf[i], ifAmpOut[i]);
     }
-    // Unwrap
     for (let i = 1; i < targetN; i++) {
       let d = phase[i] - phase[i - 1];
       while (d > Math.PI) d -= 2 * Math.PI;
@@ -920,7 +1017,7 @@ export function simulateSuperheterodyneLink(
       const instFreqHz = dPhiDt / (2 * Math.PI);
       detectorOut[i] = (signFlip * (instFreqHz - ifTargetFreqHz)) / kf;
     }
-    recoveredRaw = zeroPhaseLowPass4th(detectorOut, fs, safeLpfHz);
+    lpfOut = runStage8Lpf(detectorOut, safeLpfHz);
   } else {
     // PM
     detectorUsed = 'IF Analytic Phase Detector + LPF';
@@ -937,24 +1034,29 @@ export function simulateSuperheterodyneLink(
     }
     const kp = Math.max(0.1, params.pmSensitivityRad) / normScale;
     const signFlip = params.injectionMode === 'high-side' ? -1 : 1;
-    // Remove linear carrier phase 2*pi*f_IF*t and unwrap constant offset relative to initial phase
     const residual = new Float64Array(targetN);
     for (let i = 0; i < targetN; i++) {
       residual[i] = signFlip * (phase[i] - 2 * Math.PI * ifTargetFreqHz * (tGrid[i] - t0));
     }
-    // Align mean to original message mean so arbitrary 2*pi*k phase wrap does not shift DC
     let meanRes = 0;
     for (let i = 0; i < targetN; i++) meanRes += residual[i];
     meanRes /= targetN;
     for (let i = 0; i < targetN; i++) {
       detectorOut[i] = (residual[i] - meanRes) / kp + meanMsg;
     }
-    recoveredRaw = zeroPhaseLowPass4th(detectorOut, fs, safeLpfHz);
+    lpfOut = runStage8Lpf(detectorOut, safeLpfHz);
   }
 
   // ==========================================================
-  // STAGE 8 & 9: BASEBAND LPF & OUTPUT STAGE METRICS
+  // STAGE 9: AUDIO AMPLIFIER / OUTPUT STAGE & METRICS
   // ==========================================================
+  const audioAmpGainDb = params.audioAmpGainDb ?? 0;
+  const audioAmpGainLin = Math.pow(10, audioAmpGainDb / 20);
+  const recoveredRaw = new Float64Array(targetN);
+  for (let i = 0; i < targetN; i++) {
+    recoveredRaw[i] = lpfOut[i] * audioAmpGainLin;
+  }
+
   const txPowerW = ch.transmittedPowerW;
   const rxInputPowerW = signalPower(rxAntenna);
   const rxOutputPowerW = signalPower(recoveredRaw);
@@ -963,7 +1065,6 @@ export function simulateSuperheterodyneLink(
       ? 10 * Math.log10(txPowerW / ch.attenuatedSignalPowerW)
       : 0;
 
-  // Conversion Gain: RF-to-IF power gain (dB)
   const conversionGainDb =
     rxInputPowerW > 1e-15 && ifAmpOutputPowerW > 1e-15
       ? 10 * Math.log10(ifAmpOutputPowerW / rxInputPowerW)
@@ -973,10 +1074,8 @@ export function simulateSuperheterodyneLink(
         params.ifAmpGainDb -
         rfInsertionLossDb;
 
-  // Friis Cascaded Noise Figure:
-  // F_total = F1 + (F2 - 1)/G1 + (F3 - 1)/(G1*G2) + (F4 - 1)/(G1*G2*G3)
   const g1 = Math.pow(10, -rfInsertionLossDb / 10);
-  const f1 = 1 / g1; // Passive RF preselector noise factor = insertion loss
+  const f1 = 1 / g1;
   const g2 = Math.pow(10, params.lnaGainDb / 10);
   const f2 = Math.pow(10, Math.max(0, params.lnaNoiseFigureDb) / 10);
   const g3 = Math.pow(10, params.mixerConversionGainDb / 10);
@@ -987,26 +1086,26 @@ export function simulateSuperheterodyneLink(
     f1 + (f2 - 1) / g1 + (f3 - 1) / (g1 * g2) + (f4 - 1) / (g1 * g2 * g3);
   const cascadedNoiseFigureDb = 10 * Math.log10(Math.max(1, cascadedNoiseFactor));
 
-  // Receiver sensitivity (standard 50-ohm thermal MDS + 10 dB target output SNR)
   const thermalSensitivityDbm =
     -174 +
     10 * Math.log10(Math.max(1, params.ifBandwidthHz)) +
     cascadedNoiseFigureDb +
     10;
-  // Local simulation voltage sensitivity (min RF RMS for 10 dB SNR given current noise floor)
   const simNoiseScale = Math.sqrt(Math.max(1e-12, cascadedNoiseFactor * refNoiseFloor));
   const simulatedSensitivityMv = simNoiseScale * Math.sqrt(10) * 1000;
 
-  // Performance metrics on oversampled grid
   const skipFrac = params.channelMode === 'ideal' && !params.adjacentInterfererEnabled && !params.imageInterfererEnabled ? 0.02 : 0.04;
   const perf = computePerformanceComparison(message, recoveredRaw, skipFrac);
 
-  // Downsample arrays back to display grid M
   const decOrig = new Array<number>(M);
   const decTx = new Array<number>(M);
   const decChRx = new Array<number>(M);
   const decChOnly = new Array<number>(M);
   const decNoise = new Array<number>(M);
+  const decThermNoise = new Array<number>(M);
+  const decAwgnNoise = new Array<number>(M);
+  const decImpNoise = new Array<number>(M);
+  const decNbNoise = new Array<number>(M);
   const decRfOut = new Array<number>(M);
   const decLnaOut = new Array<number>(M);
   const decLo = new Array<number>(M);
@@ -1014,6 +1113,7 @@ export function simulateSuperheterodyneLink(
   const decIfFilt = new Array<number>(M);
   const decIfAmp = new Array<number>(M);
   const decDetOut = new Array<number>(M);
+  const decLpfOut = new Array<number>(M);
   const decRec = new Array<number>(M);
   const decErr = new Array<number>(M);
 
@@ -1024,6 +1124,10 @@ export function simulateSuperheterodyneLink(
     decChRx[i] = rxAntenna[srcIdx];
     decChOnly[i] = ch.received[srcIdx];
     decNoise[i] = ch.noise[srcIdx];
+    decThermNoise[i] = ch.thermalNoise[srcIdx];
+    decAwgnNoise[i] = ch.awgnNoise[srcIdx];
+    decImpNoise[i] = ch.impulseNoise[srcIdx];
+    decNbNoise[i] = ch.narrowbandInterference[srcIdx];
     decRfOut[i] = rfPreselectorOut[srcIdx];
     decLnaOut[i] = lnaOut[srcIdx];
     decLo[i] = loSignal[srcIdx];
@@ -1031,19 +1135,24 @@ export function simulateSuperheterodyneLink(
     decIfFilt[i] = ifFilterOut[srcIdx];
     decIfAmp[i] = ifAmpOut[srcIdx];
     decDetOut[i] = detectorOut[srcIdx];
+    decLpfOut[i] = lpfOut[srcIdx];
     decRec[i] = recoveredRaw[srcIdx];
     decErr[i] = recoveredRaw[srcIdx] - message[srcIdx];
   }
 
-  // Stage Spectra
+  // Stage Spectra (complete coverage for Stages 1-9)
   const minFft = Math.min(8192, Math.max(1024, nextPowerOfTwo(targetN)));
   const spectrumOrig = computeSpectrum(message, fs, 'hann', minFft);
   const spectrumTx = computeSpectrum(tx, fs, 'hann', minFft);
   const spectrumChannelRx = computeSpectrum(rxAntenna, fs, 'hann', minFft);
   const spectrumRfOut = computeSpectrum(rfPreselectorOut, fs, 'hann', minFft);
+  const spectrumLnaOut = computeSpectrum(lnaOut, fs, 'hann', minFft);
   const spectrumLo = computeSpectrum(loSignal, fs, 'hann', minFft);
   const spectrumMixerOut = computeSpectrum(mixerOut, fs, 'hann', minFft);
   const spectrumIfFiltered = computeSpectrum(ifFilterOut, fs, 'hann', minFft);
+  const spectrumIfAmpOut = computeSpectrum(ifAmpOut, fs, 'hann', minFft);
+  const spectrumDetectorOut = computeSpectrum(detectorOut, fs, 'hann', minFft);
+  const spectrumLpfOut = computeSpectrum(lpfOut, fs, 'hann', minFft);
   const spectrumRecovered = computeSpectrum(recoveredRaw, fs, 'hann', minFft);
 
   return {
@@ -1053,6 +1162,10 @@ export function simulateSuperheterodyneLink(
     channelOutput: decChRx,
     channelOnlySignal: decChOnly,
     channelNoise: decNoise,
+    channelThermalNoise: decThermNoise,
+    channelAwgnNoise: decAwgnNoise,
+    channelImpulseNoise: decImpNoise,
+    channelNarrowbandNoise: decNbNoise,
     rfPreselectorOut: decRfOut,
     lnaOut: decLnaOut,
     loSignal: decLo,
@@ -1060,6 +1173,7 @@ export function simulateSuperheterodyneLink(
     ifFilterOut: decIfFilt,
     ifAmpOut: decIfAmp,
     detectorOut: decDetOut,
+    lpfOut: decLpfOut,
     recoveredOutput: decRec,
     errorWaveform: decErr,
     rfResponseFreqsHz: rfFilterRes.responseFreqsHz,
@@ -1072,9 +1186,13 @@ export function simulateSuperheterodyneLink(
     spectrumTx,
     spectrumChannelRx,
     spectrumRfOut,
+    spectrumLnaOut,
     spectrumLo,
     spectrumMixerOut,
     spectrumIfFiltered,
+    spectrumIfAmpOut,
+    spectrumDetectorOut,
+    spectrumLpfOut,
     spectrumRecovered,
     metrics: {
       rfFreqHz,
@@ -1116,6 +1234,15 @@ export function simulateSuperheterodyneLink(
       correlation: perf.correlation,
       detectorUsed,
       fsUsedHz: fs,
+      audioAmpGainDb,
+      channelInputSnrDb: ch.inputSnrDb,
+      channelOutputSnrDb: ch.outputSnrDb,
+      channelThermalTheoreticalW: ch.thermalTheoreticalPowerW,
+      channelThermalDbm: ch.thermalNoisePowerDbm,
+      channelThermalPowerW: ch.thermalNoisePowerW,
+      channelAwgnPowerW: ch.awgnPowerW,
+      channelImpulsePowerW: ch.impulsePowerW,
+      channelInterferencePowerW: ch.interferencePowerW,
     },
   };
 }

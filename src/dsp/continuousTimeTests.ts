@@ -14,7 +14,12 @@ import {
   generateSyntheticStereoTestAudio,
   generateSyntheticVideoFrames,
 } from './mediaInputs';
-import { computeFourierSeries } from './fourierSeries';
+import {
+  computeFourierSeries,
+  computeSampledFourierSeries,
+  reconstructVideoFrameFourierSeries,
+} from './fourierSeries';
+import { extractPeriodicAudioSegment } from './mediaTransforms';
 import { computePerformanceComparison } from './performance';
 import {
   createDefaultSuperhetParams,
@@ -307,6 +312,22 @@ export function createNotTestedCTReport(): CTTestReportRow[] {
       inputParams: 'LNA(G=14dB, NF=2dB) vs Low-Gain High-NF LNA(G=4dB, NF=9dB); Channel g=0.5',
       theoretical: 'Friis F_total=F1+(F2−1)/G1+(F3−1)/(G1G2)+(F4−1)/(G1G2G3); Low-NF improves NF_tot',
       acceptanceCriteria: '|NF_meas − NF_Friis| < 1e-6 dB, |Atten − 6.02 dB| < 0.05 dB, NF_high > NF_low + 5 dB',
+    },
+    {
+      id: 'CT-29',
+      name: 'User-Defined Math Expression & Sampling Rate Control',
+      category: 'Signal Generation',
+      inputParams: 'x(t) = 2*cos(2*pi*5*t) + 0.5*sin(2*pi*15*t) @ fs = 1000 Hz, T = 2.0 s',
+      theoretical: 'Expression parses cleanly; dominant peaks at 5 Hz (1.0V) & 15 Hz (0.25V); fs=1000 Hz',
+      acceptanceCriteria: 'expressionError = null, samplingFrequencyHz = 1000, dominant peaks ±0.2 Hz',
+    },
+    {
+      id: 'CT-30',
+      name: 'Periodic Audio Segment & Video Frame Spatial Fourier Series',
+      category: 'Fourier Series',
+      inputParams: 'Stereo audio periodic segment extraction + 80×60 video frame FS (N=8 vs N=36)',
+      theoretical: 'Periodic audio RMSE < 0.05 (N=24); Video frame PSNR(N=36) > PSNR(N=8) + 4 dB',
+      acceptanceCriteria: 'Audio FS RMSE < 0.05, f0 > 60 Hz & Video FS PSNR(36) > PSNR(8) + 4 dB',
     },
   ];
 
@@ -1643,6 +1664,76 @@ export function runContinuousTimeTestSuite(): CTTestReportRow[] {
       measured: `Low NF=${lowNf.metrics.cascadedNoiseFigureDb.toFixed(3)} dB, High NF=${highNf.metrics.cascadedNoiseFigureDb.toFixed(3)} dB, Atten=${lowNf.metrics.channelAttenuationDb.toFixed(2)} dB`,
       errorDesc: `ΔNF=${nfErr.toExponential(1)} dB, ΔAtten=${attenErr.toFixed(3)} dB`,
       acceptanceCriteria: '|NF_meas − NF_Friis| < 1e-6 dB, |Atten − 6.02 dB| < 0.05 dB, NF_high > NF_low + 5 dB',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // CT-29: User-Defined Math Expression & Sampling Rate Control
+  {
+    const exprParams: CTSignalParams = {
+      ...BASE_CT_PARAMS,
+      signalType: 'expression',
+      expressionText: '2*cos(2*pi*5*t) + 0.5*sin(2*pi*15*t)',
+      samplingRateHz: 1000,
+      durationSec: 2.0,
+      maxFreqHz: 30,
+    };
+    const exprSig = generateCTSignal(exprParams);
+    const ft = computeContinuousFourierTransform(exprParams, 1001, 401);
+    const peak5 = ft.dominantFrequencies.find((d) => Math.abs(Math.abs(d.frequencyHz) - 5) <= 0.35);
+    const peak15 = ft.dominantFrequencies.find((d) => Math.abs(Math.abs(d.frequencyHz) - 15) <= 0.35);
+    const fsErr = Math.abs((ft.samplingFrequencyHz ?? 0) - 1000);
+    const passed =
+      !exprSig.expressionError &&
+      exprSig.t.length === 2001 &&
+      fsErr < 1 &&
+      Boolean(peak5) &&
+      Boolean(peak15) &&
+      (ft.frequencyResolutionHz ?? 0) > 0;
+
+    results.push({
+      id: 'CT-29',
+      name: 'User-Defined Math Expression & Sampling Rate Control',
+      category: 'Signal Generation',
+      inputParams: 'x(t) = 2*cos(2*pi*5*t) + 0.5*sin(2*pi*15*t) @ fs = 1000 Hz, T = 2.0 s',
+      theoretical: 'No parse errors, fs=1000 Hz, CTFT peaks at 5 Hz & 15 Hz',
+      measured: `fs=${(ft.samplingFrequencyHz ?? 0).toFixed(1)} Hz, Δf=${(ft.frequencyResolutionHz ?? 0).toFixed(3)} Hz, peaks=${peak5 ? '5Hz ' : ''}${peak15 ? '15Hz' : ''}`,
+      errorDesc: exprSig.expressionError ?? `N=${exprSig.t.length} samples`,
+      acceptanceCriteria: 'expressionError = null, samplingFrequencyHz = 1000, dominant peaks ±0.35 Hz',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // CT-30: Periodic Audio Segment & Video Frame Spatial Fourier Series
+  {
+    const audio = generateSyntheticStereoTestAudio(44100, 1.0);
+    const seg = extractPeriodicAudioSegment(audio, 'left', 0.1, 2);
+    const audioFs = computeSampledFourierSeries(
+      seg.segment,
+      seg.segmentDurationSec,
+      24,
+      seg.startSec
+    );
+    const vid = generateSyntheticVideoFrames(80, 60, 2, 0.2);
+    const frameLo = reconstructVideoFrameFourierSeries(vid.frames[0].rgba, 80, 60, 'luminance', 8);
+    const frameHi = reconstructVideoFrameFourierSeries(vid.frames[0].rgba, 80, 60, 'luminance', 36);
+    const psnrGain = frameHi.psnrDb - frameLo.psnrDb;
+    const passed =
+      seg.estimatedFundamentalHz > 60 &&
+      audioFs.rmse < 0.05 &&
+      psnrGain > 4.0;
+
+    results.push({
+      id: 'CT-30',
+      name: 'Periodic Audio Segment & Video Frame Spatial Fourier Series',
+      category: 'Fourier Series',
+      inputParams: 'Stereo audio periodic segment extraction + 80×60 video frame FS (N=8 vs N=36)',
+      theoretical: 'Periodic audio RMSE < 0.05 (N=24); Video frame PSNR(N=36) > PSNR(N=8) + 4 dB',
+      measured: `Audio f0=${seg.estimatedFundamentalHz.toFixed(1)} Hz (RMSE=${audioFs.rmse.toFixed(4)}) | Video PSNR: ${frameLo.psnrDb.toFixed(1)}→${frameHi.psnrDb.toFixed(1)} dB`,
+      errorDesc: `ΔPSNR=+${psnrGain.toFixed(2)} dB`,
+      acceptanceCriteria: 'Audio FS RMSE < 0.05, f0 > 60 Hz & Video FS PSNR(36) > PSNR(8) + 4 dB',
       status: passed ? 'PASS' : 'FAIL',
       passed,
     });

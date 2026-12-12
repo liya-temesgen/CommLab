@@ -12,11 +12,31 @@ export interface ChannelResult {
   measuredSnrDb: number;
 }
 
+export const BOLTZMANN_K = 1.380649e-23;
+
 export interface ChannelConfig {
   mode?: ChannelMode;
   gain?: number; // Linear gain g (attenuation < 1, amplification > 1), default 1.0
   noiseEnabled?: boolean; // Enable AWGN, default true unless mode === 'ideal'
-  snrDb?: number; // Target SNR in dB, default 25
+  snrDb?: number; // Target AWGN SNR in dB, default 25
+  awgnMode?: 'snr' | 'power'; // Configure AWGN by target SNR (dB) or explicit noise power (W)
+  awgnPowerW?: number; // Explicit AWGN variance/power when awgnMode === 'power'
+  // Thermal Noise: N = k * T * B
+  thermalNoiseEnabled?: boolean;
+  temperatureK?: number; // System noise temperature T in Kelvin (default 290 K)
+  noiseBandwidthHz?: number; // Noise equivalent bandwidth B in Hz
+  thermalLoadOhms?: number; // Reference impedance R (default 50 Ohm)
+  thermalPreampGainDb?: number; // Front-end voltage gain (dB) scaling kTB onto waveform (0 dB = true physical nV/uV level, higher dB brings thermal floor onto V scale)
+  // Impulse Noise
+  impulseNoiseEnabled?: boolean;
+  impulseAmplitude?: number; // Peak impulse amplitude (V)
+  impulseProbability?: number; // Per-sample onset probability [0..0.1]
+  impulseRatePerSec?: number; // Impulse occurrence rate (pulses/sec) when probability is omitted
+  impulseDurationMs?: number; // Impulse duration in milliseconds
+  // Narrowband Interference
+  narrowbandInterfererEnabled?: boolean;
+  narrowbandFreqHz?: number;
+  narrowbandAmplitude?: number;
   noiseSeed?: number; // Deterministic PRNG seed
   fs?: number; // Sampling rate (Hz), required when BW limit / phase / freq-selective active
   isBaseband?: boolean; // True for baseband signals (cutoff 0..B), false for passband centered at centerFreqHz
@@ -34,6 +54,19 @@ export interface ChannelConfig {
 export interface ExtendedChannelResult extends ChannelResult {
   mode: ChannelMode;
   cleanChannelSignal: Float64Array;
+  thermalNoise: Float64Array;
+  awgnNoise: Float64Array;
+  impulseNoise: Float64Array;
+  narrowbandInterference: Float64Array;
+  combinedNoise: Float64Array;
+  thermalTheoreticalPowerW: number;
+  thermalNoisePowerDbm: number;
+  thermalNoisePowerW: number;
+  awgnPowerW: number;
+  impulsePowerW: number;
+  interferencePowerW: number;
+  inputSnrDb: number;
+  outputSnrDb: number;
   effectiveGain: number;
   effectiveBandwidthHz: number;
   responseFreqsHz: Float64Array;
@@ -178,11 +211,28 @@ export function applyCommunicationChannel(
       responseMag[i] = 1;
       responseMagDb[i] = 0;
     }
+    const tempK = Math.max(1, config.temperatureK ?? 290);
+    const noiseBw = Math.max(1, config.noiseBandwidthHz ?? fs * 0.5);
+    const thermW = BOLTZMANN_K * tempK * noiseBw;
+    const thermDbm = 10 * Math.log10(Math.max(1e-30, thermW)) + 30;
     return {
       mode: 'ideal',
       received,
       noise,
       cleanChannelSignal,
+      thermalNoise: new Float64Array(N),
+      awgnNoise: new Float64Array(N),
+      impulseNoise: new Float64Array(N),
+      narrowbandInterference: new Float64Array(N),
+      combinedNoise: new Float64Array(N),
+      thermalTheoreticalPowerW: thermW,
+      thermalNoisePowerDbm: thermDbm,
+      thermalNoisePowerW: 0,
+      awgnPowerW: 0,
+      impulsePowerW: 0,
+      interferencePowerW: 0,
+      inputSnrDb: Infinity,
+      outputSnrDb: Infinity,
       transmittedPowerW,
       attenuatedSignalPowerW: transmittedPowerW,
       noisePowerW: 0,
@@ -350,53 +400,177 @@ export function applyCommunicationChannel(
     cleanChannelSignal = shifted;
   }
 
-  // Calibrate & add AWGN n(t)
+  // Compute attenuated / filtered signal power before additive noise
   let sumCleanSq = 0;
   for (let i = 0; i < N; i++) {
     sumCleanSq += cleanChannelSignal[i] * cleanChannelSignal[i];
   }
   const attenuatedSignalPowerW = N > 0 ? sumCleanSq / N : 0;
 
+  // Individual additive noise & interference buffers
+  const thermalNoise = new Float64Array(N);
+  const awgnNoise = new Float64Array(N);
+  const impulseNoise = new Float64Array(N);
+  const narrowbandInterference = new Float64Array(N);
+  const combinedNoise = new Float64Array(N);
+  const received = new Float64Array(N);
+
+  const seedBase = config.noiseSeed;
+  const randThermal = createRng(seedBase !== undefined ? seedBase + 17 : undefined);
+  const randImpulse = createRng(seedBase !== undefined ? seedBase + 53 : undefined);
+
+  // 1) Thermal Noise: N = k * T * B
+  const tempK = Math.max(1, config.temperatureK ?? 290);
+  const noiseBw = Math.max(
+    1,
+    config.noiseBandwidthHz ?? (hasBandwidthLimit ? effectiveBandwidthHz : fs * 0.5)
+  );
+  const thermalTheoreticalPowerW = BOLTZMANN_K * tempK * noiseBw;
+  const thermalNoisePowerDbm =
+    10 * Math.log10(Math.max(1e-30, thermalTheoreticalPowerW)) + 30;
+  const thermalPreampLin = Math.pow(10, (config.thermalPreampGainDb ?? 0) / 20);
+  const thermalLoadOhms = Math.max(1, config.thermalLoadOhms ?? 50);
+  const thermalSigmaV = config.thermalNoiseEnabled
+    ? Math.sqrt(thermalTheoreticalPowerW * thermalLoadOhms) * thermalPreampLin
+    : 0;
+
+  let sumThermSq = 0;
+  if (config.thermalNoiseEnabled && thermalSigmaV > 0) {
+    for (let i = 0; i < N; i += 2) {
+      const u1 = Math.max(1e-12, randThermal());
+      const u2 = randThermal();
+      const mag = thermalSigmaV * Math.sqrt(-2 * Math.log(u1));
+      const n0 = mag * Math.cos(2 * Math.PI * u2);
+      thermalNoise[i] = n0;
+      sumThermSq += n0 * n0;
+      if (i + 1 < N) {
+        const n1 = mag * Math.sin(2 * Math.PI * u2);
+        thermalNoise[i + 1] = n1;
+        sumThermSq += n1 * n1;
+      }
+    }
+  }
+  const thermalNoisePowerW = N > 0 ? sumThermSq / N : 0;
+
+  // 2) AWGN
   const noiseEnabled = config.noiseEnabled ?? true;
-  if (!noiseEnabled) {
-    return {
-      mode: 'impaired',
-      received: new Float64Array(cleanChannelSignal),
-      noise: new Float64Array(N),
-      cleanChannelSignal,
-      transmittedPowerW,
-      attenuatedSignalPowerW,
-      noisePowerW: 0,
-      measuredSnrDb: Infinity,
-      effectiveGain: g,
-      effectiveBandwidthHz,
-      responseFreqsHz,
-      responseMag,
-      responseMagDb,
-      phaseDistortionDeg,
-      hasBandwidthLimit,
-      hasPhaseDistortion,
-      hasFreqSelective,
-    };
+  let awgnPowerW = 0;
+  if (noiseEnabled) {
+    if (config.awgnMode === 'power' && config.awgnPowerW !== undefined) {
+      const targetAwgnPow = Math.max(0, config.awgnPowerW);
+      const randAwgn = createRng(seedBase);
+      const sigma = Math.sqrt(targetAwgnPow);
+      let sSq = 0;
+      for (let i = 0; i < N; i += 2) {
+        const u1 = Math.max(1e-12, randAwgn());
+        const u2 = randAwgn();
+        const mag = sigma * Math.sqrt(-2 * Math.log(u1));
+        const z0 = mag * Math.cos(2 * Math.PI * u2);
+        awgnNoise[i] = z0;
+        sSq += z0 * z0;
+        if (i + 1 < N) {
+          const z1 = mag * Math.sin(2 * Math.PI * u2);
+          awgnNoise[i + 1] = z1;
+          sSq += z1 * z1;
+        }
+      }
+      awgnPowerW = N > 0 ? sSq / N : 0;
+    } else {
+      const targetSnrDb = config.snrDb ?? 25;
+      const awgn = applyAWGNChannel(cleanChannelSignal, 1.0, targetSnrDb, seedBase);
+      awgnNoise.set(awgn.noise);
+      awgnPowerW = awgn.noisePowerW;
+    }
   }
 
-  const targetSnrDb = config.snrDb ?? 25;
-  const awgn = applyAWGNChannel(
-    cleanChannelSignal,
-    1.0,
-    targetSnrDb,
-    config.noiseSeed
-  );
+  // 3) Impulse Noise (random bursts with amplitude, occurrence probability/rate, duration)
+  let impulsePowerW = 0;
+  if (config.impulseNoiseEnabled) {
+    const impAmp = Math.max(0, config.impulseAmplitude ?? 1.5);
+    const impDurSamples = Math.max(
+      1,
+      Math.round(((config.impulseDurationMs ?? 2.0) / 1000) * fs)
+    );
+    const pOnset =
+      config.impulseProbability !== undefined
+        ? Math.max(0, Math.min(0.25, config.impulseProbability))
+        : Math.max(0, Math.min(0.25, (config.impulseRatePerSec ?? 12) / fs));
+
+    let remaining = 0;
+    let activeVal = 0;
+    let sumImpSq = 0;
+    for (let i = 0; i < N; i++) {
+      if (remaining > 0) {
+        impulseNoise[i] = activeVal;
+        remaining--;
+      } else if (randImpulse() < pOnset) {
+        const sign = randImpulse() < 0.5 ? -1 : 1;
+        activeVal = sign * impAmp * (0.65 + 0.35 * randImpulse());
+        impulseNoise[i] = activeVal;
+        remaining = Math.max(0, impDurSamples - 1);
+      }
+      sumImpSq += impulseNoise[i] * impulseNoise[i];
+    }
+    impulsePowerW = N > 0 ? sumImpSq / N : 0;
+  }
+
+  // 4) Narrowband Interference
+  let interferencePowerW = 0;
+  if (config.narrowbandInterfererEnabled) {
+    const fInt = Math.max(0.5, config.narrowbandFreqHz ?? (centerFreqHz > 0 ? centerFreqHz + 15 : 15));
+    const ampInt = Math.max(0, config.narrowbandAmplitude ?? 0.5);
+    let sumIntSq = 0;
+    for (let i = 0; i < N; i++) {
+      const v = ampInt * Math.cos(2 * Math.PI * fInt * (i / fs));
+      narrowbandInterference[i] = v;
+      sumIntSq += v * v;
+    }
+    interferencePowerW = N > 0 ? sumIntSq / N : 0;
+  }
+
+  // Combine all noise/interference components with clean channel output
+  let sumTotalNoiseSq = 0;
+  for (let i = 0; i < N; i++) {
+    const nTot =
+      thermalNoise[i] + awgnNoise[i] + impulseNoise[i] + narrowbandInterference[i];
+    combinedNoise[i] = nTot;
+    received[i] = cleanChannelSignal[i] + nTot;
+    sumTotalNoiseSq += nTot * nTot;
+  }
+
+  const totalNoisePowerW = N > 0 ? sumTotalNoiseSq / N : 0;
+  const outputSnrDb =
+    totalNoisePowerW > 1e-30 && attenuatedSignalPowerW > 0
+      ? 10 * Math.log10(attenuatedSignalPowerW / totalNoisePowerW)
+      : Infinity;
+  // Input SNR before channel loss/filtering relative to active noise floor (or ideal Infinity if clean TX)
+  const inputSnrDb =
+    totalNoisePowerW > 1e-30 && transmittedPowerW > 0
+      ? 10 * Math.log10(transmittedPowerW / totalNoisePowerW)
+      : Infinity;
 
   return {
     mode: 'impaired',
-    received: awgn.received,
-    noise: awgn.noise,
+    received,
+    noise: combinedNoise,
     cleanChannelSignal,
+    thermalNoise,
+    awgnNoise,
+    impulseNoise,
+    narrowbandInterference,
+    combinedNoise,
+    thermalTheoreticalPowerW,
+    thermalNoisePowerDbm,
+    thermalNoisePowerW,
+    awgnPowerW,
+    impulsePowerW,
+    interferencePowerW,
+    inputSnrDb,
+    outputSnrDb,
     transmittedPowerW,
     attenuatedSignalPowerW,
-    noisePowerW: awgn.noisePowerW,
-    measuredSnrDb: awgn.measuredSnrDb,
+    noisePowerW: totalNoisePowerW,
+    measuredSnrDb: outputSnrDb,
     effectiveGain: g,
     effectiveBandwidthHz,
     responseFreqsHz,

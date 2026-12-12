@@ -1,5 +1,5 @@
+import { BOLTZMANN_K, type ChannelMode } from '../dsp/channel';
 import { ControlSlider } from './ControlSlider';
-import type { ChannelMode } from '../dsp/channel';
 
 export interface ChannelControlsCardProps {
   channelMode: ChannelMode;
@@ -29,6 +29,35 @@ export interface ChannelControlsCardProps {
   onFreqSelectiveTiltDbChange: (db: number) => void;
   freqSelectiveNotchDepthDb?: number;
   onFreqSelectiveNotchDepthDbChange?: (db: number) => void;
+  // Extended multi-noise controls (optional for full backward compatibility)
+  showMultiNoise?: boolean;
+  awgnMode?: 'snr' | 'power';
+  onAwgnModeChange?: (mode: 'snr' | 'power') => void;
+  awgnPowerW?: number;
+  onAwgnPowerWChange?: (powerW: number) => void;
+  thermalNoiseEnabled?: boolean;
+  onThermalNoiseEnabledChange?: (enabled: boolean) => void;
+  temperatureK?: number;
+  onTemperatureKChange?: (tempK: number) => void;
+  noiseBandwidthHz?: number;
+  onNoiseBandwidthHzChange?: (bwHz: number) => void;
+  thermalPreampGainDb?: number;
+  onThermalPreampGainDbChange?: (gainDb: number) => void;
+  impulseNoiseEnabled?: boolean;
+  onImpulseNoiseEnabledChange?: (enabled: boolean) => void;
+  impulseAmplitude?: number;
+  onImpulseAmplitudeChange?: (amp: number) => void;
+  impulseRatePerSec?: number;
+  onImpulseRatePerSecChange?: (rate: number) => void;
+  impulseDurationMs?: number;
+  onImpulseDurationMsChange?: (durMs: number) => void;
+  narrowbandInterfererEnabled?: boolean;
+  onNarrowbandInterfererEnabledChange?: (enabled: boolean) => void;
+  narrowbandFreqHz?: number;
+  onNarrowbandFreqHzChange?: (freqHz: number) => void;
+  narrowbandFreqMaxHz?: number;
+  narrowbandAmplitude?: number;
+  onNarrowbandAmplitudeChange?: (amp: number) => void;
 }
 
 export function ChannelControlsCard({
@@ -59,8 +88,38 @@ export function ChannelControlsCard({
   onFreqSelectiveTiltDbChange,
   freqSelectiveNotchDepthDb = 0,
   onFreqSelectiveNotchDepthDbChange,
+  showMultiNoise = false,
+  awgnMode = 'snr',
+  onAwgnModeChange,
+  awgnPowerW = 0.01,
+  onAwgnPowerWChange,
+  thermalNoiseEnabled = false,
+  onThermalNoiseEnabledChange,
+  temperatureK = 290,
+  onTemperatureKChange,
+  noiseBandwidthHz = 500,
+  onNoiseBandwidthHzChange,
+  thermalPreampGainDb = 110,
+  onThermalPreampGainDbChange,
+  impulseNoiseEnabled = false,
+  onImpulseNoiseEnabledChange,
+  impulseAmplitude = 1.2,
+  onImpulseAmplitudeChange,
+  impulseRatePerSec = 15,
+  onImpulseRatePerSecChange,
+  impulseDurationMs = 1.5,
+  onImpulseDurationMsChange,
+  narrowbandInterfererEnabled = false,
+  onNarrowbandInterfererEnabledChange,
+  narrowbandFreqHz = 430,
+  onNarrowbandFreqHzChange,
+  narrowbandFreqMaxHz = 4000,
+  narrowbandAmplitude = 0.35,
+  onNarrowbandAmplitudeChange,
 }: ChannelControlsCardProps) {
   const isIdeal = channelMode === 'ideal';
+  const thermalPowerW = BOLTZMANN_K * Math.max(1, temperatureK) * Math.max(1, noiseBandwidthHz);
+  const thermalDbm = 10 * Math.log10(Math.max(1e-30, thermalPowerW)) + 30;
 
   return (
     <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50/70 p-3">
@@ -96,14 +155,15 @@ export function ChannelControlsCard({
 
       {isIdeal ? (
         <p className="text-xs leading-relaxed text-slate-600">
-          Ideal lossless channel active: unity gain (<span className="font-mono">g = 1.0</span>), zero AWGN, flat phase response, and unlimited passband bandwidth.
+          Ideal lossless channel active: unity gain (<span className="font-mono">g = 1.0</span>), zero
+          additive noise, flat phase response, and unlimited passband bandwidth.
         </p>
       ) : (
         <div className="space-y-3">
           <ControlSlider
             label="Channel Gain / Attenuation (g)"
             value={channelGain}
-            min={0.1}
+            min={0.05}
             max={2.0}
             step={0.05}
             unit="V/V"
@@ -112,9 +172,10 @@ export function ChannelControlsCard({
             onChange={onChannelGainChange}
           />
 
+          {/* AWGN */}
           <div className="space-y-2 border-t border-slate-200 pt-2.5">
             <label className="flex cursor-pointer items-center justify-between gap-2 text-xs font-medium text-slate-700">
-              <span>Add AWGN Noise n(t)</span>
+              <span>AWGN Noise n_awgn(t)</span>
               <input
                 type="checkbox"
                 checked={noiseEnabled}
@@ -123,19 +184,221 @@ export function ChannelControlsCard({
               />
             </label>
             {noiseEnabled && (
-              <ControlSlider
-                label="Channel SNR"
-                value={channelSnrDb}
-                min={-5}
-                max={45}
-                step={0.5}
-                unit="dB"
-                decimals={1}
-                onChange={onChannelSnrDbChange}
-              />
+              <div className="space-y-2">
+                {showMultiNoise && onAwgnModeChange && (
+                  <div className="grid grid-cols-2 gap-1 rounded border border-slate-200 bg-white p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => onAwgnModeChange('snr')}
+                      className={`rounded px-2 py-0.5 text-[11px] font-medium ${
+                        awgnMode === 'snr'
+                          ? 'bg-blue-600 text-white'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Target SNR (dB)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onAwgnModeChange('power')}
+                      className={`rounded px-2 py-0.5 text-[11px] font-medium ${
+                        awgnMode === 'power'
+                          ? 'bg-blue-600 text-white'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Noise Power (W)
+                    </button>
+                  </div>
+                )}
+
+                {(!showMultiNoise || awgnMode === 'snr') && (
+                  <ControlSlider
+                    label="Channel SNR"
+                    value={channelSnrDb}
+                    min={-5}
+                    max={45}
+                    step={0.5}
+                    unit="dB"
+                    decimals={1}
+                    onChange={onChannelSnrDbChange}
+                  />
+                )}
+
+                {showMultiNoise && awgnMode === 'power' && onAwgnPowerWChange && (
+                  <ControlSlider
+                    label="AWGN Variance (σ²)"
+                    value={awgnPowerW}
+                    min={0.0005}
+                    max={0.5}
+                    step={0.0005}
+                    unit="W"
+                    decimals={4}
+                    onChange={onAwgnPowerWChange}
+                  />
+                )}
+              </div>
             )}
           </div>
 
+          {/* Thermal Noise (N = k * T * B) */}
+          {showMultiNoise && onThermalNoiseEnabledChange && (
+            <div className="space-y-2 border-t border-slate-200 pt-2.5">
+              <label className="flex cursor-pointer items-center justify-between gap-2 text-xs font-medium text-slate-700">
+                <span>Thermal Noise (N = k·T·B)</span>
+                <input
+                  type="checkbox"
+                  checked={thermalNoiseEnabled}
+                  onChange={(e) => onThermalNoiseEnabledChange(e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                />
+              </label>
+              <div className="rounded border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-[10px] text-slate-600 tabular-nums">
+                N = kTB = {thermalPowerW.toExponential(3)} W ({thermalDbm.toFixed(1)} dBm)
+              </div>
+              {thermalNoiseEnabled && (
+                <div className="space-y-2">
+                  {onTemperatureKChange && (
+                    <ControlSlider
+                      label="Noise Temperature (T)"
+                      value={temperatureK}
+                      min={10}
+                      max={2000}
+                      step={10}
+                      unit="K"
+                      decimals={0}
+                      onChange={onTemperatureKChange}
+                    />
+                  )}
+                  {onNoiseBandwidthHzChange && (
+                    <ControlSlider
+                      label="Noise Bandwidth (B)"
+                      value={noiseBandwidthHz}
+                      min={10}
+                      max={Math.max(5000, bwMaxHz)}
+                      step={10}
+                      unit="Hz"
+                      decimals={0}
+                      onChange={onNoiseBandwidthHzChange}
+                    />
+                  )}
+                  {onThermalPreampGainDbChange && (
+                    <ControlSlider
+                      label="Thermal Floor Preamp Gain"
+                      value={thermalPreampGainDb}
+                      min={0}
+                      max={170}
+                      step={2}
+                      unit="dB"
+                      decimals={0}
+                      helperText="Scales kTB to V"
+                      onChange={onThermalPreampGainDbChange}
+                    />
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Impulse Noise */}
+          {showMultiNoise && onImpulseNoiseEnabledChange && (
+            <div className="space-y-2 border-t border-slate-200 pt-2.5">
+              <label className="flex cursor-pointer items-center justify-between gap-2 text-xs font-medium text-slate-700">
+                <span>Impulse Noise Bursts</span>
+                <input
+                  type="checkbox"
+                  checked={impulseNoiseEnabled}
+                  onChange={(e) => onImpulseNoiseEnabledChange(e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                />
+              </label>
+              {impulseNoiseEnabled && (
+                <div className="space-y-2">
+                  {onImpulseAmplitudeChange && (
+                    <ControlSlider
+                      label="Impulse Peak Amplitude"
+                      value={impulseAmplitude}
+                      min={0.1}
+                      max={5.0}
+                      step={0.1}
+                      unit="V"
+                      decimals={1}
+                      onChange={onImpulseAmplitudeChange}
+                    />
+                  )}
+                  {onImpulseRatePerSecChange && (
+                    <ControlSlider
+                      label="Impulse Rate"
+                      value={impulseRatePerSec}
+                      min={1}
+                      max={100}
+                      step={1}
+                      unit="pulses/s"
+                      decimals={0}
+                      onChange={onImpulseRatePerSecChange}
+                    />
+                  )}
+                  {onImpulseDurationMsChange && (
+                    <ControlSlider
+                      label="Impulse Duration"
+                      value={impulseDurationMs}
+                      min={0.2}
+                      max={10.0}
+                      step={0.2}
+                      unit="ms"
+                      decimals={1}
+                      onChange={onImpulseDurationMsChange}
+                    />
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Narrowband Interference */}
+          {showMultiNoise && onNarrowbandInterfererEnabledChange && (
+            <div className="space-y-2 border-t border-slate-200 pt-2.5">
+              <label className="flex cursor-pointer items-center justify-between gap-2 text-xs font-medium text-slate-700">
+                <span>Narrowband Interference</span>
+                <input
+                  type="checkbox"
+                  checked={narrowbandInterfererEnabled}
+                  onChange={(e) => onNarrowbandInterfererEnabledChange(e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                />
+              </label>
+              {narrowbandInterfererEnabled && (
+                <div className="space-y-2">
+                  {onNarrowbandFreqHzChange && (
+                    <ControlSlider
+                      label="Interferer Frequency (f_int)"
+                      value={Math.min(narrowbandFreqMaxHz, Math.max(10, narrowbandFreqHz))}
+                      min={10}
+                      max={narrowbandFreqMaxHz}
+                      step={5}
+                      unit="Hz"
+                      decimals={0}
+                      onChange={onNarrowbandFreqHzChange}
+                    />
+                  )}
+                  {onNarrowbandAmplitudeChange && (
+                    <ControlSlider
+                      label="Interferer Amplitude (A_int)"
+                      value={narrowbandAmplitude}
+                      min={0.05}
+                      max={3.0}
+                      step={0.05}
+                      unit="V"
+                      decimals={2}
+                      onChange={onNarrowbandAmplitudeChange}
+                    />
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Bandwidth Limitation */}
           <div className="space-y-2 border-t border-slate-200 pt-2.5">
             <label className="flex cursor-pointer items-center justify-between gap-2 text-xs font-medium text-slate-700">
               <span>Bandwidth Limitation B_ch</span>

@@ -1,46 +1,39 @@
-import { useEffect, useMemo, useState } from 'react';
-import { RotateCcw } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Radio, RotateCcw } from 'lucide-react';
 import type { Data, Layout } from 'plotly.js';
-import { ControlSlider } from '../components/ControlSlider';
+import { AmSuperhetReceiverPanel } from '../components/AmSuperhetReceiverPanel';
 import { ChannelAnalysisPanel } from '../components/ChannelAnalysisPanel';
 import { ChannelControlsCard } from '../components/ChannelControlsCard';
+import { ControlSlider } from '../components/ControlSlider';
 import { CtSignalControls } from '../components/CtSignalControls';
 import { LabEducationalPanel } from '../components/LabEducationalPanel';
 import {
-  AudioPlaybackComparisonCard,
   AudioSourceControls,
   InputSourceSelector,
   VideoSourceControls,
-  VideoTransmissionStageCard,
   type LabInputSource,
 } from '../components/MediaInputPanel';
+import { MultimediaPerformanceSection } from '../components/MultimediaSuperhetPanel';
 import { PerformanceAnalysisPanel } from '../components/PerformanceAnalysisPanel';
 import { PlotlyChart } from '../components/PlotlyChart';
 import { TestReportPanel } from '../components/TestReportPanel';
+import { simulateAM } from '../dsp/am';
+import { createNotTestedAmReport, runAmLabTestSuite } from '../dsp/amTests';
 import {
   DEFAULT_CT_MESSAGE_CONFIG,
   generateCtMessageSamples,
   type CtMessageConfig,
 } from '../dsp/ctMessageAdapter';
-import {
-  simulateAM,
-  simulateAmAudioPlayback,
-  simulateAmVideoFrame,
-} from '../dsp/am';
-import {
-  createNotTestedAmReport,
-  runAmLabTestSuite,
-} from '../dsp/amTests';
 import type { LabTestReportRow } from '../dsp/dsbScTests';
 import {
   decodeMultiChannelAudioFile,
   extractAudioInterval,
+  extractAudioTrackFromVideoFile,
   extractFrameScanline,
   extractTemporalVideoSignal,
   extractVideoFramesFromFile,
   generateSyntheticStereoTestAudio,
   generateSyntheticVideoFrames,
-  getAudioChannelArray,
   type AudioChannelChoice,
   type ExtractedVideoFrameData,
   type ExtractedVideoMetadata,
@@ -48,10 +41,23 @@ import {
   type VideoComponentChoice,
   type VideoExtractionMode,
 } from '../dsp/mediaInputs';
+import {
+  processFullAudioSuperhet,
+  processFullVideoSuperhet,
+  type FullAudioSuperhetResult,
+  type FullVideoSuperhetResult,
+} from '../dsp/superhetMedia';
+import {
+  createDefaultSuperhetParams,
+  simulateSuperheterodyneLink,
+  type SuperhetParams,
+} from '../dsp/superheterodyne';
 import type { AMParams, WindowType } from '../dsp/types';
-import { createWavBlobFromMono } from '../dsp/webAudio';
+import { createWavBlobFromMono, createWavBlobFromStereo } from '../dsp/webAudio';
 
 export type AMInputSource = LabInputSource;
+
+type AmStageTab = 'tx' | 'channel' | 'receiver' | 'performance' | 'tests';
 
 export const DEFAULT_AM_PARAMS: AMParams = {
   messageWaveform: 'sinusoid',
@@ -62,17 +68,17 @@ export const DEFAULT_AM_PARAMS: AMParams = {
   modulationIndex: 0.5,
   linkModulationIndex: true,
   samplingRate: 8000,
-  duration: 0.12,
-  envelopeTauMs: 10, // Optimal near 1000 / sqrt(400 * 25) = 10 ms
+  duration: 0.16,
+  envelopeTauMs: 10,
   loPhaseErrorDeg: 0,
   loFreqOffsetHz: 0,
   windowType: 'hann',
   channelMode: 'impaired',
-  channelGain: 1.0,
+  channelGain: 0.9,
   noiseEnabled: false,
   channelSnrDb: 25,
   channelBandwidthEnabled: false,
-  channelBandwidthHz: 160,
+  channelBandwidthHz: 240,
   channelPhaseDisturbanceDeg: 0,
   channelFreqSelectiveEnabled: false,
   channelFreqSelectiveTiltDb: 0,
@@ -81,6 +87,124 @@ export const DEFAULT_AM_PARAMS: AMParams = {
   lpfCutoffHz: 240,
   messageBandwidthHz: 1500,
 };
+
+function createAmSuperhetDefaults(source: AMInputSource): SuperhetParams {
+  const base = createDefaultSuperhetParams(source === 'audio');
+  if (source === 'audio') {
+    return {
+      ...base,
+      modulationType: 'am',
+      carrierFreqHz: 12000,
+      carrierAmplitude: 2.0,
+      amModIndex: 0.75,
+      channelMode: 'impaired',
+      channelGain: 0.9,
+      noiseEnabled: false,
+      channelSnrDb: 25,
+      awgnMode: 'snr',
+      awgnPowerW: 0.005,
+      thermalNoiseEnabled: false,
+      temperatureK: 290,
+      noiseBandwidthHz: 4000,
+      thermalPreampGainDb: 110,
+      impulseNoiseEnabled: false,
+      impulseAmplitude: 1.2,
+      impulseRatePerSec: 12,
+      impulseDurationMs: 1.5,
+      narrowbandInterfererEnabled: false,
+      narrowbandFreqHz: 12800,
+      narrowbandAmplitude: 0.4,
+      rfCenterFreqHz: 12000,
+      rfBandwidthHz: 5000,
+      ifTargetFreqHz: 3000,
+      ifCenterFreqHz: 3000,
+      ifBandwidthHz: 4200,
+      amDetectorType: 'coherent',
+      useDiodeRcEnvelope: true,
+      envelopeTauMs: 0.5,
+      basebandLpfCutoffHz: 2200,
+      basebandLpfOrder: 4,
+      basebandLpfType: 'butterworth',
+      audioAmpGainDb: 0,
+    };
+  }
+  if (source === 'video') {
+    return {
+      ...base,
+      modulationType: 'am',
+      carrierFreqHz: 800,
+      carrierAmplitude: 2.0,
+      amModIndex: 0.75,
+      channelMode: 'impaired',
+      channelGain: 0.9,
+      noiseEnabled: false,
+      channelSnrDb: 26,
+      awgnMode: 'snr',
+      awgnPowerW: 0.005,
+      thermalNoiseEnabled: false,
+      temperatureK: 290,
+      noiseBandwidthHz: 400,
+      thermalPreampGainDb: 110,
+      impulseNoiseEnabled: false,
+      impulseAmplitude: 1.0,
+      impulseRatePerSec: 12,
+      impulseDurationMs: 1.5,
+      narrowbandInterfererEnabled: false,
+      narrowbandFreqHz: 860,
+      narrowbandAmplitude: 0.35,
+      rfCenterFreqHz: 800,
+      rfBandwidthHz: 360,
+      ifTargetFreqHz: 200,
+      ifCenterFreqHz: 200,
+      ifBandwidthHz: 300,
+      amDetectorType: 'coherent',
+      useDiodeRcEnvelope: true,
+      envelopeTauMs: 5.0,
+      basebandLpfCutoffHz: 140,
+      basebandLpfOrder: 4,
+      basebandLpfType: 'butterworth',
+      audioAmpGainDb: 0,
+    };
+  }
+  return {
+    ...base,
+    modulationType: 'am',
+    carrierFreqHz: 400,
+    carrierAmplitude: 2.0,
+    amModIndex: 0.5,
+    channelMode: 'impaired',
+    channelGain: 0.9,
+    noiseEnabled: false,
+    channelSnrDb: 25,
+    awgnMode: 'snr',
+    awgnPowerW: 0.005,
+    thermalNoiseEnabled: false,
+    temperatureK: 290,
+    noiseBandwidthHz: 240,
+    thermalPreampGainDb: 110,
+    impulseNoiseEnabled: false,
+    impulseAmplitude: 1.0,
+    impulseRatePerSec: 15,
+    impulseDurationMs: 1.5,
+    narrowbandInterfererEnabled: false,
+    narrowbandFreqHz: 440,
+    narrowbandAmplitude: 0.35,
+    rfCenterFreqHz: 400,
+    rfBandwidthHz: 180,
+    rfFilterOrder: 4,
+    ifTargetFreqHz: 100,
+    ifCenterFreqHz: 100,
+    ifBandwidthHz: 120,
+    ifFilterOrder: 5,
+    amDetectorType: 'coherent',
+    useDiodeRcEnvelope: true,
+    envelopeTauMs: 10.0,
+    basebandLpfCutoffHz: 80,
+    basebandLpfOrder: 4,
+    basebandLpfType: 'butterworth',
+    audioAmpGainDb: 0,
+  };
+}
 
 export function AMModulationLab() {
   const [inputSource, setInputSource] = useState<AMInputSource>('math');
@@ -92,44 +216,45 @@ export function AMModulationLab() {
     frequencyHz: 25,
   }));
   const [params, setParams] = useState<AMParams>(DEFAULT_AM_PARAMS);
-  const [activeStageTab, setActiveStageTab] = useState<
-    'mod' | 'spectrum' | 'channel' | 'demod' | 'performance' | 'tests'
-  >('mod');
-  const [perfDetector, setPerfDetector] = useState<'coherent' | 'envelope'>('coherent');
+  const [superhetParams, setSuperhetParams] = useState<SuperhetParams>(() =>
+    createAmSuperhetDefaults('math')
+  );
+  const [activeStageTab, setActiveStageTab] = useState<AmStageTab>('tx');
 
-  // Plot overlays
+  // Transmitter Plot Overlays
   const [showCarrierTrace, setShowCarrierTrace] = useState(false);
-  const [showReceivedTrace, setShowReceivedTrace] = useState(true);
   const [showIdealEnvelope, setShowIdealEnvelope] = useState(true);
-  const [showTargetMessage, setShowTargetMessage] = useState(true);
-  const [showEnvelopeTrace, setShowEnvelopeTrace] = useState(true);
-  const [showCoherentTrace, setShowCoherentTrace] = useState(true);
-  const [showRawDiodeCap, setShowRawDiodeCap] = useState(false);
   const [zoomRfWindow, setZoomRfWindow] = useState(true);
   const [spectrumScale, setSpectrumScale] = useState<'linear' | 'db'>('linear');
 
-  // Audio Input State
+  // Audio Input State (full duration end-to-end processing)
   const [audioData, setAudioData] = useState<MultiChannelAudioData>(() =>
     generateSyntheticStereoTestAudio(44100, 1.5)
   );
   const [audioChannel, setAudioChannel] = useState<AudioChannelChoice>('mono');
+  const [preserveStereo, setPreserveStereo] = useState(true);
   const [audioStartSec, setAudioStartSec] = useState(0.05);
   const [audioIntervalDurSec, setAudioIntervalDurSec] = useState(0.03);
-  const [audioPlaybackDemod, setAudioPlaybackDemod] = useState<
-    'envelope' | 'coherent'
-  >('coherent');
   const [audioError, setAudioError] = useState<string | null>(null);
   const [origAudioUrl, setOrigAudioUrl] = useState<string | null>(null);
   const [recAudioUrl, setRecAudioUrl] = useState<string | null>(null);
+  const [fullAudioResult, setFullAudioResult] =
+    useState<FullAudioSuperhetResult | null>(null);
+  const [fullAudioProgress, setFullAudioProgress] = useState<{
+    pct: number;
+    detail: string;
+  } | null>(null);
+  const audioRunIdRef = useRef(0);
 
-  // Video Input State
+  // Video Input State (full frame sequence processing)
   const [videoFrames, setVideoFrames] = useState<ExtractedVideoFrameData[]>(
-    () => generateSyntheticVideoFrames(160, 120, 12).frames
+    () => generateSyntheticVideoFrames(160, 120, 12, 2.0).frames
   );
   const [videoMeta, setVideoMeta] = useState<ExtractedVideoMetadata>(
-    () => generateSyntheticVideoFrames(160, 120, 12).metadata
+    () => generateSyntheticVideoFrames(160, 120, 12, 2.0).metadata
   );
-  const [videoObjectUrl, setVideoObjectUrl] = useState<string | null>(null);
+  const [videoAudioTrack, setVideoAudioTrack] =
+    useState<MultiChannelAudioData | null>(null);
   const [selectedFrameIdx, setSelectedFrameIdx] = useState(0);
   const [extractionMode, setExtractionMode] =
     useState<VideoExtractionMode>('horizontal');
@@ -139,48 +264,46 @@ export function AMModulationLab() {
   const [roiRadius, setRoiRadius] = useState(3);
   const [videoComponent, setVideoComponent] =
     useState<VideoComponentChoice>('luminance');
-  const [videoFrameDemod, setVideoFrameDemod] = useState<
-    'envelope' | 'coherent'
-  >('coherent');
-  const [isSteppingFrames, setIsSteppingFrames] = useState(false);
-  const [videoProgress, setVideoProgress] = useState<number | null>(null);
+  const [videoExtractProgress, setVideoExtractProgress] = useState<number | null>(
+    null
+  );
   const [videoError, setVideoError] = useState<string | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (videoObjectUrl) URL.revokeObjectURL(videoObjectUrl);
-    };
-  }, [videoObjectUrl]);
+  const [fullVideoResult, setFullVideoResult] =
+    useState<FullVideoSuperhetResult | null>(null);
+  const [fullVideoProgress, setFullVideoProgress] = useState<{
+    pct: number;
+    detail: string;
+  } | null>(null);
+  const [videoRecAudioUrl, setVideoRecAudioUrl] = useState<string | null>(null);
+  const videoRunIdRef = useRef(0);
 
   // Test suite state
   const [testRows, setTestRows] = useState<LabTestReportRow[]>(() =>
     createNotTestedAmReport()
   );
 
-  // Switch source with sensible RF/baseband defaults
+  // Switch source with calibrated AM RF/IF/Sampling defaults
   const handleSelectInputSource = (nextSource: AMInputSource) => {
-    setIsSteppingFrames(false);
     setInputSource(nextSource);
+    const nextSh = createAmSuperhetDefaults(nextSource);
+    setSuperhetParams(nextSh);
     if (nextSource === 'math') {
-      setParams((p) => ({
-        ...DEFAULT_AM_PARAMS,
-        channelGain: p.channelGain,
-        noiseEnabled: p.noiseEnabled,
-        channelSnrDb: p.channelSnrDb,
-        agcEnabled: p.agcEnabled,
-      }));
+      setParams(DEFAULT_AM_PARAMS);
     } else if (nextSource === 'audio') {
       setParams((p) => ({
         ...p,
         messageAmplitude: 1.5,
         carrierAmplitude: 2.0,
         modulationIndex: p.linkModulationIndex ? 0.75 : p.modulationIndex,
-        carrierFrequency: 6000,
-        samplingRate: 36000,
-        messageBandwidthHz: 1800,
+        carrierFrequency: 12000,
+        samplingRate: 48000,
+        messageBandwidthHz: 2000,
         lpfCutoffHz: 2200,
-        envelopeTauMs: 0.4,
+        envelopeTauMs: 0.5,
         duration: audioIntervalDurSec,
+        channelGain: nextSh.channelGain,
+        noiseEnabled: nextSh.noiseEnabled,
+        channelSnrDb: nextSh.channelSnrDb,
       }));
       setShowCarrierTrace(true);
     } else {
@@ -192,15 +315,18 @@ export function AMModulationLab() {
         carrierFrequency: 800,
         samplingRate: 8000,
         messageBandwidthHz: 140,
-        lpfCutoffHz: 160,
+        lpfCutoffHz: 140,
         envelopeTauMs: 5.0,
         duration: 0.25,
+        channelGain: nextSh.channelGain,
+        noiseEnabled: nextSh.noiseEnabled,
+        channelSnrDb: nextSh.channelSnrDb,
       }));
       setShowCarrierTrace(true);
     }
   };
 
-  // Keep audio duration synced cleanly when in audio mode
+  // Preview audio interval for real-time RF/Channel/9-stage oscilloscope inspection
   const audioInterval = useMemo(() => {
     if (inputSource !== 'audio') return null;
     return extractAudioInterval(
@@ -212,10 +338,8 @@ export function AMModulationLab() {
     );
   }, [inputSource, audioData, audioChannel, audioStartSec, audioIntervalDurSec]);
 
-  // Extract active video frame and scanline or temporal ROI
   const activeFrame =
     videoFrames[Math.min(selectedFrameIdx, Math.max(0, videoFrames.length - 1))];
-
   const maxScanPos = activeFrame
     ? extractionMode === 'vertical'
       ? activeFrame.width - 1
@@ -256,11 +380,18 @@ export function AMModulationLab() {
     videoComponent,
   ]);
 
-  // Effective simulation parameters combining user controls with active source samples
+  const effectiveMu = params.linkModulationIndex
+    ? params.messageAmplitude / Math.max(0.1, params.carrierAmplitude)
+    : params.modulationIndex;
+
+  // Effective AM TX parameters combining active source + user TX/channel controls
   const effectiveParams = useMemo<AMParams>(() => {
     if (inputSource === 'audio' && audioInterval) {
-      const fc = Math.max(1500, params.carrierFrequency);
-      const fs = Math.max(params.samplingRate, Math.ceil(4.5 * (fc + (params.messageBandwidthHz ?? 1800))));
+      const fc = Math.max(2000, params.carrierFrequency);
+      const fs = Math.max(
+        params.samplingRate,
+        Math.ceil(4.5 * (fc + (params.messageBandwidthHz ?? 2000)))
+      );
       return {
         ...params,
         carrierFrequency: fc,
@@ -288,20 +419,25 @@ export function AMModulationLab() {
       };
     }
     if (inputSource === 'math' && mathMode === 'ct') {
+      const targetFs = Math.max(
+        params.samplingRate,
+        ctConfig.samplingRateHz ?? params.samplingRate
+      );
       const ctGen = generateCtMessageSamples(
         ctConfig,
-        params.samplingRate,
+        targetFs,
         params.duration
       );
       return {
         ...params,
+        samplingRate: targetFs,
         messageAmplitude: ctConfig.amplitude,
         modulationIndex: params.linkModulationIndex
           ? ctConfig.amplitude / params.carrierAmplitude
           : params.modulationIndex,
         messageBandwidthHz: ctGen.bandwidthHz,
         rawMessageSamples: ctGen.samples,
-        rawMessageSampleRate: params.samplingRate,
+        rawMessageSampleRate: targetFs,
         noiseSeed: 1991,
       };
     }
@@ -321,131 +457,173 @@ export function AMModulationLab() {
     selectedFrameIdx,
   ]);
 
+  // 1) AM Transmitter simulation (Stage 1: Conventional DSB-FC TX)
   const sim = useMemo(() => simulateAM(effectiveParams), [effectiveParams]);
   const { metrics } = sim;
 
-  const effectiveMu = effectiveParams.linkModulationIndex
-    ? effectiveParams.messageAmplitude / effectiveParams.carrierAmplitude
-    : effectiveParams.modulationIndex;
+  // Synced Superheterodyne parameters (Stage 2 Channel + Stage 3 9-Stage Receiver)
+  const syncedSuperhetParams = useMemo<SuperhetParams>(() => {
+    const fc = effectiveParams.carrierFrequency;
+    return {
+      ...superhetParams,
+      modulationType: 'am',
+      carrierFreqHz: fc,
+      carrierAmplitude: effectiveParams.carrierAmplitude,
+      amModIndex: effectiveMu,
+    };
+  }, [superhetParams, effectiveParams.carrierFrequency, effectiveParams.carrierAmplitude, effectiveMu]);
 
-  // Full-clip audio playback reconstruction (up to 2.0 s) when in Audio mode
-  const audioPlaybackResult = useMemo(() => {
-    if (inputSource !== 'audio') return null;
-    const chArr = getAudioChannelArray(audioData, audioChannel);
-    return simulateAmAudioPlayback(chArr, audioData.sampleRate, {
-      carrierAmplitude: params.carrierAmplitude,
-      carrierFrequency: Math.max(2000, params.carrierFrequency),
-      modulationIndex: effectiveMu,
-      messageBandwidthHz: params.messageBandwidthHz ?? 1800,
-      channelGain: params.channelGain ?? 1.0,
-      noiseEnabled: params.noiseEnabled ?? false,
-      channelSnrDb: params.channelSnrDb ?? 25,
-      demodulator: audioPlaybackDemod,
-      envelopeTauMs: params.envelopeTauMs,
-      loPhaseErrorDeg: params.loPhaseErrorDeg,
-      loFreqOffsetHz: params.loFreqOffsetHz,
-      lpfCutoffHz: params.lpfCutoffHz ?? 2200,
-      agcEnabled: params.agcEnabled ?? true,
-      maxDurationSec: 2.0,
-      noiseSeed: 8421,
-    });
-  }, [
-    inputSource,
-    audioData,
-    audioChannel,
-    params.carrierAmplitude,
-    params.carrierFrequency,
-    params.messageBandwidthHz,
-    params.channelGain,
-    params.noiseEnabled,
-    params.channelSnrDb,
-    params.envelopeTauMs,
-    params.loPhaseErrorDeg,
-    params.loFreqOffsetHz,
-    params.lpfCutoffHz,
-    params.agcEnabled,
-    effectiveMu,
-    audioPlaybackDemod,
-  ]);
+  // 2) Full Channel + 9-Stage Superheterodyne Simulation (Real DSP on exact time vector)
+  const superhetResult = useMemo(() => {
+    const tArr = Array.from(sim.t);
+    const mArr = Array.from(sim.message);
+    return simulateSuperheterodyneLink(tArr, mArr, syncedSuperhetParams);
+  }, [sim.t, sim.message, syncedSuperhetParams]);
+
+  // Full-duration Original Audio Blob URL (never capped!)
+  useEffect(() => {
+    if (inputSource !== 'audio') {
+      setOrigAudioUrl(null);
+      return;
+    }
+    const blob =
+      preserveStereo && audioData.channels >= 2
+        ? createWavBlobFromStereo(audioData.left, audioData.right, audioData.sampleRate)
+        : createWavBlobFromMono(
+            audioChannel === 'left'
+              ? audioData.left
+              : audioChannel === 'right'
+                ? audioData.right
+                : audioData.mono,
+            audioData.sampleRate
+          );
+    const url = URL.createObjectURL(blob);
+    setOrigAudioUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [inputSource, audioData, audioChannel, preserveStereo]);
+
+  // Full-duration End-to-End Audio Superheterodyne Pipeline (no 2s cap!)
+  useEffect(() => {
+    if (inputSource !== 'audio') return;
+    const runId = ++audioRunIdRef.current;
+    const controller = new AbortController();
+
+    const timer = window.setTimeout(async () => {
+      try {
+        setFullAudioProgress({ pct: 2, detail: 'Initializing full-duration AM link…' });
+        const res = await processFullAudioSuperhet(
+          audioData,
+          audioChannel,
+          preserveStereo,
+          syncedSuperhetParams,
+          {
+            yieldToUi: true,
+            abortSignal: controller.signal,
+            onProgress: (pct, detail) => {
+              if (audioRunIdRef.current === runId) {
+                setFullAudioProgress({ pct, detail });
+              }
+            },
+          }
+        );
+        if (audioRunIdRef.current !== runId || controller.signal.aborted) return;
+        setFullAudioResult(res);
+        setFullAudioProgress(null);
+        setAudioError(null);
+      } catch (err) {
+        if (controller.signal.aborted || audioRunIdRef.current !== runId) return;
+        setFullAudioProgress(null);
+        setAudioError(
+          err instanceof Error ? err.message : 'Full audio superheterodyne simulation failed.'
+        );
+      }
+    }, 160);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [inputSource, audioData, audioChannel, preserveStereo, syncedSuperhetParams]);
 
   useEffect(() => {
-    if (!audioPlaybackResult) {
-      setOrigAudioUrl(null);
+    if (!fullAudioResult) {
       setRecAudioUrl(null);
       return;
     }
-    const origBlob = createWavBlobFromMono(
-      audioPlaybackResult.originalAudio,
-      audioPlaybackResult.sampleRate
-    );
-    const recBlob = createWavBlobFromMono(
-      audioPlaybackResult.recoveredAudio,
-      audioPlaybackResult.sampleRate
-    );
-    const origUrl = URL.createObjectURL(origBlob);
-    const recUrl = URL.createObjectURL(recBlob);
-    setOrigAudioUrl(origUrl);
-    setRecAudioUrl(recUrl);
-    return () => {
-      URL.revokeObjectURL(origUrl);
-      URL.revokeObjectURL(recUrl);
-    };
-  }, [audioPlaybackResult]);
+    const url = URL.createObjectURL(fullAudioResult.recoveredWavBlob);
+    setRecAudioUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [fullAudioResult]);
 
-  // Full-frame AM video reconstruction when in Video mode
-  const videoFrameResult = useMemo(() => {
-    if (inputSource !== 'video' || !activeFrame) return null;
-    const frameComp = videoComponent === 'rgb' ? 'rgb' : 'luminance';
-    return simulateAmVideoFrame(activeFrame, frameComp, {
-      carrierAmplitude: params.carrierAmplitude,
-      carrierFrequency: Math.max(200, params.carrierFrequency),
-      modulationIndex: effectiveMu,
-      messageBandwidthHz: params.messageBandwidthHz ?? 140,
-      channelGain: params.channelGain ?? 1.0,
-      noiseEnabled: params.noiseEnabled ?? false,
-      channelSnrDb: params.channelSnrDb ?? 25,
-      demodulator: videoFrameDemod,
-      envelopeTauMs: params.envelopeTauMs,
-      loPhaseErrorDeg: params.loPhaseErrorDeg,
-      loFreqOffsetHz: params.loFreqOffsetHz,
-      lpfCutoffHz: params.lpfCutoffHz ?? 160,
-      agcEnabled: params.agcEnabled ?? true,
-      scanDurationSec: 0.25,
-      noiseSeed: 4000 + selectedFrameIdx * 97,
-    });
+  // Full-sequence Video Superheterodyne Pipeline (all frames + optional audio track)
+  useEffect(() => {
+    if (inputSource !== 'video' || videoFrames.length === 0) return;
+    const runId = ++videoRunIdRef.current;
+    const controller = new AbortController();
+
+    const timer = window.setTimeout(async () => {
+      try {
+        setFullVideoProgress({
+          pct: 2,
+          detail: `Processing ${videoFrames.length} frames through AM Superheterodyne…`,
+        });
+        const res = await processFullVideoSuperhet(
+          videoFrames,
+          videoMeta,
+          syncedSuperhetParams,
+          {
+            scanMode: extractionMode,
+            component: videoComponent,
+            scanPosition: clampedScanPos,
+            videoAudio: videoAudioTrack,
+            yieldToUi: true,
+            abortSignal: controller.signal,
+            onProgress: (pct, detail) => {
+              if (videoRunIdRef.current === runId) {
+                setFullVideoProgress({ pct, detail });
+              }
+            },
+          }
+        );
+        if (videoRunIdRef.current !== runId || controller.signal.aborted) return;
+        setFullVideoResult(res);
+        setFullVideoProgress(null);
+        setVideoError(null);
+      } catch (err) {
+        if (controller.signal.aborted || videoRunIdRef.current !== runId) return;
+        setFullVideoProgress(null);
+        setVideoError(
+          err instanceof Error ? err.message : 'Full video superheterodyne reconstruction failed.'
+        );
+      }
+    }, 180);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
   }, [
     inputSource,
-    activeFrame,
+    videoFrames,
+    videoMeta,
+    videoAudioTrack,
+    syncedSuperhetParams,
+    extractionMode,
     videoComponent,
-    params.carrierAmplitude,
-    params.carrierFrequency,
-    params.messageBandwidthHz,
-    params.channelGain,
-    params.noiseEnabled,
-    params.channelSnrDb,
-    params.envelopeTauMs,
-    params.loPhaseErrorDeg,
-    params.loFreqOffsetHz,
-    params.lpfCutoffHz,
-    params.agcEnabled,
-    effectiveMu,
-    videoFrameDemod,
-    selectedFrameIdx,
+    clampedScanPos,
   ]);
 
-
-
-  // Successive frame stepping animation in Video mode
   useEffect(() => {
-    if (!isSteppingFrames || inputSource !== 'video' || videoFrames.length <= 1) {
+    if (!fullVideoResult?.audioResult) {
+      setVideoRecAudioUrl(null);
       return;
     }
-    const timer = window.setInterval(() => {
-      setSelectedFrameIdx((idx) => (idx + 1) % videoFrames.length);
-    }, 550);
-    return () => window.clearInterval(timer);
-  }, [isSteppingFrames, inputSource, videoFrames.length]);
+    const url = URL.createObjectURL(fullVideoResult.audioResult.recoveredWavBlob);
+    setVideoRecAudioUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [fullVideoResult]);
 
+  // Synchronized Modulation Index & Depth Handlers
   const handleAmChange = (newAm: number) => {
     setParams((prev) => ({
       ...prev,
@@ -467,11 +645,12 @@ export function AMModulationLab() {
   };
 
   const handleMuChange = (newMu: number) => {
+    const clampedMu = Math.max(0, Math.min(2.2, newMu));
     setParams((prev) => ({
       ...prev,
-      modulationIndex: newMu,
+      modulationIndex: clampedMu,
       messageAmplitude: prev.linkModulationIndex
-        ? Number((newMu * prev.carrierAmplitude).toFixed(3))
+        ? Number((clampedMu * prev.carrierAmplitude).toFixed(3))
         : prev.messageAmplitude,
     }));
   };
@@ -486,6 +665,15 @@ export function AMModulationLab() {
     }));
   };
 
+  const handleCarrierFreqChange = (fc: number) => {
+    setParams((p) => ({ ...p, carrierFrequency: fc }));
+    setSuperhetParams((sp) => ({
+      ...sp,
+      carrierFreqHz: fc,
+      rfCenterFreqHz: fc,
+    }));
+  };
+
   const handleAudioUpload = async (file: File) => {
     setAudioError(null);
     try {
@@ -496,7 +684,7 @@ export function AMModulationLab() {
       if (decoded.channels < 2 && audioChannel === 'right') {
         setAudioChannel('mono');
       }
-      setInputSource('audio');
+      handleSelectInputSource('audio');
     } catch (err) {
       setAudioError(
         err instanceof Error ? err.message : 'Failed to decode uploaded audio.'
@@ -509,59 +697,58 @@ export function AMModulationLab() {
     setAudioStartSec(0.05);
     setAudioIntervalDurSec(0.03);
     setAudioError(null);
-    setInputSource('audio');
+    handleSelectInputSource('audio');
   };
 
   const handleVideoUpload = async (file: File) => {
     setVideoError(null);
-    setIsSteppingFrames(false);
-    setVideoProgress(0);
+    setVideoExtractProgress(0);
     const url = URL.createObjectURL(file);
     try {
-      const extracted = await extractVideoFramesFromFile(
-        url,
-        file.name,
-        160,
-        24,
-        (pct) => setVideoProgress(pct)
-      );
-      setVideoObjectUrl(url);
-      setVideoMeta(extracted.metadata);
+      const [extracted, embeddedAudio] = await Promise.all([
+        extractVideoFramesFromFile(url, file.name, 160, 72, (pct) =>
+          setVideoExtractProgress(pct)
+        ),
+        extractAudioTrackFromVideoFile(file),
+      ]);
+      setVideoMeta({
+        ...extracted.metadata,
+        hasAudioTrack: Boolean(embeddedAudio),
+      });
       setVideoFrames(extracted.frames);
+      setVideoAudioTrack(embeddedAudio);
       setSelectedFrameIdx(0);
       setScanPosIndex(Math.floor(extracted.metadata.extractHeight / 2));
       setRoiX(Math.floor(extracted.metadata.extractWidth / 2));
       setRoiY(Math.floor(extracted.metadata.extractHeight / 2));
-      setInputSource('video');
+      handleSelectInputSource('video');
     } catch (err) {
-      URL.revokeObjectURL(url);
       setVideoError(
         err instanceof Error ? err.message : 'Failed to extract video frames.'
       );
     } finally {
-      setVideoProgress(null);
+      URL.revokeObjectURL(url);
+      setVideoExtractProgress(null);
     }
   };
 
   const handleLoadSampleVideo = () => {
-    setIsSteppingFrames(false);
-    const syn = generateSyntheticVideoFrames(160, 120, 12);
-    setVideoObjectUrl(null);
+    const syn = generateSyntheticVideoFrames(160, 120, 12, 2.0);
     setVideoMeta(syn.metadata);
     setVideoFrames(syn.frames);
+    setVideoAudioTrack(null);
     setSelectedFrameIdx(0);
     setScanPosIndex(84);
     setRoiX(80);
     setRoiY(86);
     setVideoError(null);
-    setInputSource('video');
+    handleSelectInputSource('video');
   };
 
   const tMs = useMemo(() => Array.from(sim.t, (v) => v * 1000), [sim.t]);
 
-  // Separate Baseband Message Trace (Stage 1 & 2 for Audio/Video)
   const basebandTraces = useMemo<Data[]>(() => {
-    const traces: Data[] = [
+    return [
       {
         x: tMs,
         y: Array.from(sim.rawMessage),
@@ -572,11 +759,10 @@ export function AMModulationLab() {
             ? `Original Audio (${audioChannel})`
             : inputSource === 'video'
               ? extractionMode === 'temporal-roi'
-                ? `Temporal ROI (${roiX},${roiY}) (${videoComponent})`
+                ? `Temporal ROI (${roiX},${roiY})`
                 : `Extracted Scanline (${videoComponent})`
               : 'Raw Message',
         line: { color: '#64748b', width: 1.5 },
-        hovertemplate: 't = %{x:.2f} ms<br>raw = %{y:.3f}<extra></extra>',
       },
       {
         x: tMs,
@@ -585,10 +771,8 @@ export function AMModulationLab() {
         mode: 'lines',
         name: 'Conditioned Message m(t)',
         line: { color: '#059669', width: 2 },
-        hovertemplate: 't = %{x:.2f} ms<br>m(t) = %{y:.3f} V<extra></extra>',
       },
     ];
-    return traces;
   }, [
     tMs,
     sim.rawMessage,
@@ -601,29 +785,11 @@ export function AMModulationLab() {
     videoComponent,
   ]);
 
-  const basebandLayout = useMemo<Partial<Layout>>(
-    () => ({
-      title: {
-        text:
-          inputSource === 'audio'
-            ? `1 & 2. Original Audio (${audioChannel}) & Conditioned Baseband m(t)`
-            : extractionMode === 'temporal-roi'
-              ? `1 & 2. Video Temporal ROI (${roiX}, ${roiY}) & Conditioned Baseband m(t)`
-              : `1 & 2. Extracted Video Scanline & Conditioned Baseband m(t)`,
-      },
-      xaxis: { title: { text: 'Time t (ms)' } },
-      yaxis: { title: { text: 'Amplitude (V / norm)' } },
-    }),
-    [inputSource, audioChannel, extractionMode, roiX, roiY]
-  );
-
-  // 1. Modulation & Channel Stage Time-Domain Traces (Stages 3, 4, 5)
   const modulationTraces = useMemo<Data[]>(() => {
     const maxPts =
       inputSource !== 'math' && zoomRfWindow && effectiveParams.carrierFrequency > 1500
         ? Math.min(sim.t.length, Math.round(effectiveParams.samplingRate * 0.004))
         : sim.t.length;
-
     const xSlice = tMs.slice(0, maxPts);
     const traces: Data[] = [
       {
@@ -631,24 +797,10 @@ export function AMModulationLab() {
         y: Array.from(sim.modulated.subarray(0, maxPts)),
         type: 'scatter',
         mode: 'lines',
-        name: 'AM Modulated s(t)',
+        name: 'AM Modulated s(t) = Ac[1 + μ·m_n(t)]cos(2πfct)',
         line: { color: '#2563eb', width: 1.4 },
-        hovertemplate: 't = %{x:.2f} ms<br>s(t) = %{y:.3f} V<extra></extra>',
       },
     ];
-
-    if (showReceivedTrace && (params.noiseEnabled || Math.abs((params.channelGain ?? 1) - 1) > 1e-4)) {
-      traces.push({
-        x: xSlice,
-        y: Array.from(sim.received.subarray(0, maxPts)),
-        type: 'scatter',
-        mode: 'lines',
-        name: 'Received r(t) = g·s(t) + n(t)',
-        line: { color: '#7c3aed', width: 1.2 },
-        opacity: 0.78,
-        hovertemplate: 't = %{x:.2f} ms<br>r(t) = %{y:.3f} V<extra></extra>',
-      });
-    }
 
     if (inputSource === 'math') {
       traces.push({
@@ -656,9 +808,8 @@ export function AMModulationLab() {
         y: Array.from(sim.message.subarray(0, maxPts)),
         type: 'scatter',
         mode: 'lines',
-        name: 'Original Message m(t)',
+        name: 'Baseband Message m(t)',
         line: { color: '#059669', width: 2 },
-        hovertemplate: 't = %{x:.2f} ms<br>m(t) = %{y:.3f} V<extra></extra>',
       });
     }
 
@@ -704,28 +855,10 @@ export function AMModulationLab() {
     effectiveParams.carrierFrequency,
     effectiveParams.samplingRate,
     showCarrierTrace,
-    showReceivedTrace,
     showIdealEnvelope,
-    params.noiseEnabled,
-    params.channelGain,
   ]);
 
-  const modulationLayout = useMemo<Partial<Layout>>(
-    () => ({
-      title: {
-        text:
-          inputSource === 'math'
-            ? `AM Modulated Waveform & Envelope (μ = ${effectiveMu.toFixed(2)} · ${metrics.modulationRegime})`
-            : `3, 4 & 5. Carrier c(t), AM Modulated s(t) & Received Channel Signal r(t) (μ = ${effectiveMu.toFixed(2)})`,
-      },
-      xaxis: { title: { text: 'Time t (ms)' } },
-      yaxis: { title: { text: 'Voltage (V)' } },
-    }),
-    [inputSource, effectiveMu, metrics.modulationRegime]
-  );
-
-  // 2. RF & Baseband Frequency Spectrum Traces
-  const spectrumTraces = useMemo<Data[]>(() => {
+  const txSpectrumTraces = useMemo<Data[]>(() => {
     const freqs = Array.from(sim.spectrumModulated.freqsSingle);
     const modY =
       spectrumScale === 'linear'
@@ -742,14 +875,10 @@ export function AMModulationLab() {
         y: modY,
         type: 'scatter',
         mode: 'lines',
-        name: 'Received AM Spectrum |R(f)|',
+        name: 'AM Transmitter Spectrum |S(f)|',
         line: { color: '#2563eb', width: 2 },
         fill: spectrumScale === 'linear' ? 'tozeroy' : undefined,
         fillcolor: 'rgba(37, 99, 235, 0.10)',
-        hovertemplate:
-          spectrumScale === 'linear'
-            ? 'f = %{x:.2f} Hz<br>|R(f)| = %{y:.4f} V<extra></extra>'
-            : 'f = %{x:.2f} Hz<br>|R(f)| = %{y:.2f} dBV<extra></extra>',
       },
       {
         x: freqs,
@@ -758,15 +887,11 @@ export function AMModulationLab() {
         mode: 'lines',
         name: 'Baseband Message |M(f)|',
         line: { color: '#059669', width: 1.8, dash: 'dot' },
-        hovertemplate:
-          spectrumScale === 'linear'
-            ? 'f = %{x:.2f} Hz<br>|M(f)| = %{y:.4f} V<extra></extra>'
-            : 'f = %{x:.2f} Hz<br>|M(f)| = %{y:.2f} dBV<extra></extra>',
       },
     ];
   }, [sim.spectrumModulated, sim.spectrumMessage, spectrumScale]);
 
-  const spectrumLayout = useMemo<Partial<Layout>>(() => {
+  const txSpectrumLayout = useMemo<Partial<Layout>>(() => {
     const fc = effectiveParams.carrierFrequency;
     const bw =
       inputSource === 'math'
@@ -776,100 +901,15 @@ export function AMModulationLab() {
       effectiveParams.samplingRate / 2,
       Math.max(fc + bw * 2.5, 150)
     );
-
-    const yVal = (v: number) =>
-      spectrumScale === 'linear' ? v : 20 * Math.log10(Math.max(v, 1e-12));
-
-    const annotations =
-      inputSource === 'math'
-        ? [
-            {
-              x: fc,
-              y: yVal(metrics.measuredCarrierPeakV),
-              text: `Carrier<br>${fc} Hz (${metrics.measuredCarrierPeakV.toFixed(2)} V)`,
-              showarrow: true,
-              arrowhead: 2,
-              ax: 0,
-              ay: -36,
-              font: {
-                family: 'IBM Plex Mono, monospace',
-                size: 10,
-                color: '#0f172a',
-              },
-              bgcolor: '#ffffff',
-              bordercolor: '#cbd5e1',
-              borderpad: 3,
-            },
-            {
-              x: Math.max(0, fc - bw),
-              y: yVal(metrics.measuredLowerSidebandV),
-              text: `LSB (${Math.max(0, fc - bw)} Hz)`,
-              showarrow: true,
-              arrowhead: 2,
-              ax: -42,
-              ay: -24,
-              font: {
-                family: 'IBM Plex Mono, monospace',
-                size: 10,
-                color: '#1d4ed8',
-              },
-              bgcolor: '#ffffff',
-              bordercolor: '#bfdbfe',
-              borderpad: 3,
-            },
-            {
-              x: fc + bw,
-              y: yVal(metrics.measuredUpperSidebandV),
-              text: `USB (${fc + bw} Hz)`,
-              showarrow: true,
-              arrowhead: 2,
-              ax: 42,
-              ay: -24,
-              font: {
-                family: 'IBM Plex Mono, monospace',
-                size: 10,
-                color: '#1d4ed8',
-              },
-              bgcolor: '#ffffff',
-              bordercolor: '#bfdbfe',
-              borderpad: 3,
-            },
-          ]
-        : [
-            {
-              x: fc,
-              y: yVal(metrics.measuredCarrierPeakV),
-              text: `Carrier fc = ${fc} Hz`,
-              showarrow: true,
-              arrowhead: 2,
-              ax: 0,
-              ay: -32,
-              font: {
-                family: 'IBM Plex Mono, monospace',
-                size: 10,
-                color: '#0f172a',
-              },
-              bgcolor: '#ffffff',
-              bordercolor: '#cbd5e1',
-              borderpad: 3,
-            },
-          ];
-
     return {
       title: {
-        text: `AM Frequency Spectrum — Carrier (fc = ${fc} Hz) & Sidebands (BAM = 2W = ${(2 * bw).toFixed(0)} Hz)`,
+        text: `Stage 1 AM RF Spectrum — Carrier fc=${fc} Hz & Sidebands (B_AM = 2W = ${(2 * bw).toFixed(0)} Hz)`,
       },
-      xaxis: {
-        title: { text: 'Frequency f (Hz)' },
-        range: [0, maxSpan],
-      },
+      xaxis: { title: { text: 'Frequency f (Hz)' }, range: [0, maxSpan] },
       yaxis: {
-        title: {
-          text: spectrumScale === 'linear' ? 'Amplitude (V)' : 'Magnitude (dBV)',
-        },
+        title: { text: spectrumScale === 'linear' ? 'Amplitude (V)' : 'Magnitude (dBV)' },
         range: spectrumScale === 'db' ? [-85, 20] : undefined,
       },
-      annotations,
     };
   }, [
     effectiveParams.carrierFrequency,
@@ -878,171 +918,25 @@ export function AMModulationLab() {
     params.messageFrequency,
     params.messageBandwidthHz,
     spectrumScale,
-    metrics,
   ]);
 
-  // 3. Demodulation Comparison Time-Domain Traces (Stage 6)
-  const demodTraces = useMemo<Data[]>(() => {
-    const expectedScale = params.carrierAmplitude * effectiveMu;
-    const expectedMsg = Array.from(
-      sim.normalizedMessage,
-      (mn) => expectedScale * mn
-    );
-
-    const traces: Data[] = [];
-
-    if (showEnvelopeTrace) {
-      traces.push({
-        x: tMs,
-        y: Array.from(sim.demodEnvelope),
-        type: 'scatter',
-        mode: 'lines',
-        name: `Envelope Detector (RC τ=${params.envelopeTauMs.toFixed(1)} ms)`,
-        line: { color: '#d97706', width: 2.2 },
-        hovertemplate: 't = %{x:.2f} ms<br>Envelope = %{y:.3f} V<extra></extra>',
-      });
-    }
-
-    if (showCoherentTrace) {
-      traces.push({
-        x: tMs,
-        y: Array.from(sim.demodCoherent),
-        type: 'scatter',
-        mode: 'lines',
-        name: `Coherent Detector (Δφ=${params.loPhaseErrorDeg}°)`,
-        line: { color: '#059669', width: 2.4 },
-        hovertemplate: 't = %{x:.2f} ms<br>Coherent = %{y:.3f} V<extra></extra>',
-      });
-    }
-
-    if (showRawDiodeCap) {
-      traces.push({
-        x: tMs,
-        y: Array.from(sim.diodeEnvelopeRaw),
-        type: 'scatter',
-        mode: 'lines',
-        name: 'Diode Capacitor Voltage (pre-DC block)',
-        line: { color: '#94a3b8', width: 1.5 },
-        hovertemplate: 't = %{x:.2f} ms<br>V_cap = %{y:.3f} V<extra></extra>',
-      });
-    }
-
-    if (showTargetMessage) {
-      traces.push({
-        x: tMs,
-        y: expectedMsg,
-        type: 'scatter',
-        mode: 'lines',
-        name: 'Target Message (Ac·μ·m_n(t))',
-        line: { color: '#0f172a', width: 2.4, dash: 'dash' },
-        hovertemplate: 't = %{x:.2f} ms<br>Target = %{y:.3f} V<extra></extra>',
-      });
-    }
-
-    return traces;
-  }, [
-    tMs,
-    sim,
-    params.carrierAmplitude,
-    params.envelopeTauMs,
-    params.loPhaseErrorDeg,
-    effectiveMu,
-    showTargetMessage,
-    showEnvelopeTrace,
-    showCoherentTrace,
-    showRawDiodeCap,
-  ]);
-
-  const demodLayout = useMemo<Partial<Layout>>(
-    () => ({
-      title: {
-        text:
-          inputSource === 'math'
-            ? 'Demodulated Message Comparison: Diode + RC Envelope vs. Coherent Detector'
-            : '6. Demodulated Waveform Comparison: Envelope vs. Coherent Detector',
-      },
-      xaxis: { title: { text: 'Time t (ms)' } },
-      yaxis: { title: { text: 'Recovered Amplitude (V)' } },
-    }),
-    [inputSource]
-  );
-
-  // Demodulated Spectra
-  const demodSpectrumTraces = useMemo<Data[]>(() => {
-    const freqs = Array.from(sim.spectrumEnvelope.freqsSingle);
-    const msgScale =
-      params.messageAmplitude > 0
-        ? (params.carrierAmplitude * effectiveMu) / params.messageAmplitude
-        : 1;
-
-    return [
-      {
-        x: freqs,
-        y: Array.from(sim.spectrumEnvelope.ampSingle),
-        type: 'scatter',
-        mode: 'lines',
-        name: 'Envelope Output |M_env(f)|',
-        line: { color: '#d97706', width: 2.2 },
-      },
-      {
-        x: freqs,
-        y: Array.from(sim.spectrumCoherent.ampSingle),
-        type: 'scatter',
-        mode: 'lines',
-        name: 'Coherent Output |M_coh(f)|',
-        line: { color: '#059669', width: 2.2 },
-      },
-      {
-        x: freqs,
-        y: Array.from(sim.spectrumMessage.ampSingle, (v) => v * msgScale),
-        type: 'scatter',
-        mode: 'lines',
-        name: 'Target Message |M(f)|',
-        line: { color: '#0f172a', width: 2, dash: 'dash' },
-      },
-    ];
-  }, [
-    sim.spectrumEnvelope,
-    sim.spectrumCoherent,
-    sim.spectrumMessage,
-    params.messageAmplitude,
-    params.carrierAmplitude,
-    effectiveMu,
-  ]);
-
-  const demodSpectrumLayout = useMemo<Partial<Layout>>(() => {
-    const bw =
-      inputSource === 'math'
-        ? params.messageFrequency
-        : (params.messageBandwidthHz ?? 200);
-    return {
-      title: {
-        text: 'Baseband Output Spectra (Shows Harmonic Distortion & Noise Floor)',
-      },
-      xaxis: {
-        title: { text: 'Frequency f (Hz)' },
-        range: [0, Math.min(effectiveParams.samplingRate / 2, bw * 6)],
-      },
-      yaxis: { title: { text: 'Amplitude (V)' } },
-    };
-  }, [
-    inputSource,
-    params.messageFrequency,
-    params.messageBandwidthHz,
-    effectiveParams.samplingRate,
-  ]);
+  const shMetrics = superhetResult.metrics;
 
   return (
     <div className="space-y-6">
       {/* Header & Regime Telemetry */}
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-slate-200 bg-white px-5 py-4">
         <div>
-          <h1 className="text-xl font-bold text-slate-900">
-            AM Modulation &amp; Demodulation Laboratory
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-blue-700">
+            <Radio className="h-3.5 w-3.5" />
+            <span>End-to-End Communication Systems Simulator · Conventional AM (DSB-FC)</span>
+          </div>
+          <h1 className="mt-0.5 text-xl font-bold text-slate-900">
+            AM Modulation, Multi-Noise Channel &amp; 9-Stage Superheterodyne Lab
           </h1>
           <p className="mt-0.5 text-xs text-slate-600">
-            Explore conventional DSB-FC amplitude modulation with mathematical waveforms,
-            decoded audio signals, or video scanlines through AWGN channels and envelope/coherent receivers.
+            Complete 3-stage conventional amplitude modulation architecture: AM Transmitter (math, full-duration audio,
+            or full-sequence video) → Multi-Noise Communication Channel → Interactive 9-Stage Superheterodyne Receiver.
           </p>
         </div>
 
@@ -1057,10 +951,10 @@ export function AMModulationLab() {
             }`}
           >
             {metrics.modulationRegime === 'Over-modulated'
-              ? `▲ Over-modulated (μ = ${effectiveMu.toFixed(2)} > 1.0)`
+              ? `▲ Over-modulated (μ = ${effectiveMu.toFixed(2)} · ${(effectiveMu * 100).toFixed(0)}%)`
               : metrics.modulationRegime === 'Critical (100%)'
-                ? `● 100% Modulation (μ = ${effectiveMu.toFixed(2)})`
-                : `● Under-modulated (μ = ${effectiveMu.toFixed(2)} < 1.0)`}
+                ? `● Critical 100% (μ = ${effectiveMu.toFixed(2)})`
+                : `● Under-modulated (μ = ${effectiveMu.toFixed(2)} · ${(effectiveMu * 100).toFixed(0)}%)`}
           </div>
 
           <button
@@ -1068,7 +962,7 @@ export function AMModulationLab() {
             onClick={() => {
               setInputSource('math');
               setParams(DEFAULT_AM_PARAMS);
-              setIsSteppingFrames(false);
+              setSuperhetParams(createAmSuperhetDefaults('math'));
             }}
             className="flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
           >
@@ -1078,7 +972,7 @@ export function AMModulationLab() {
         </div>
       </div>
 
-      {/* Input Source Selector + Quick Regimes + Visualization Stage Switch */}
+      {/* Input Source + Modulation Depth Quick Regimes + Explicit 3-Stage Pipeline Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-5 py-3">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs font-semibold text-slate-700 mr-1">
@@ -1092,7 +986,7 @@ export function AMModulationLab() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs font-semibold text-slate-700">Regimes:</span>
+          <span className="text-xs font-semibold text-slate-700">AM Regimes:</span>
           <button
             type="button"
             onClick={() => handleMuChange(0.5)}
@@ -1102,7 +996,7 @@ export function AMModulationLab() {
                 : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
             }`}
           >
-            μ = 0.50
+            Under (μ=0.50 / 50%)
           </button>
           <button
             type="button"
@@ -1113,7 +1007,7 @@ export function AMModulationLab() {
                 : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
             }`}
           >
-            μ = 1.00
+            Critical (μ=1.00 / 100%)
           </button>
           <button
             type="button"
@@ -1124,33 +1018,22 @@ export function AMModulationLab() {
                 : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
             }`}
           >
-            μ = 1.50 (Over)
+            Over (μ=1.50 / 150%)
           </button>
         </div>
 
-        {/* Visualization Stage Switch */}
-        <div className="flex items-center gap-1 rounded-md bg-slate-100 p-1">
+        {/* 3-Stage Architecture Navigation */}
+        <div className="flex flex-wrap items-center gap-1 rounded-md bg-slate-100 p-1">
           <button
             type="button"
-            onClick={() => setActiveStageTab('mod')}
+            onClick={() => setActiveStageTab('tx')}
             className={`rounded px-3 py-1 text-xs font-medium whitespace-nowrap ${
-              activeStageTab === 'mod'
+              activeStageTab === 'tx'
                 ? 'bg-white text-slate-900 shadow-xs'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            {inputSource === 'math' ? 'Modulation & Envelope' : 'AM Signal Chain'}
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveStageTab('spectrum')}
-            className={`rounded px-3 py-1 text-xs font-medium whitespace-nowrap ${
-              activeStageTab === 'spectrum'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Frequency Spectrum
+            1. AM Transmitter
           </button>
           <button
             type="button"
@@ -1161,18 +1044,18 @@ export function AMModulationLab() {
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            Channel
+            2. Communication Channel
           </button>
           <button
             type="button"
-            onClick={() => setActiveStageTab('demod')}
+            onClick={() => setActiveStageTab('receiver')}
             className={`rounded px-3 py-1 text-xs font-medium whitespace-nowrap ${
-              activeStageTab === 'demod'
-                ? 'bg-white text-slate-900 shadow-xs'
+              activeStageTab === 'receiver'
+                ? 'bg-white text-blue-700 shadow-xs'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            Receiver Systems
+            3. 9-Stage Superhet Receiver
           </button>
           <button
             type="button"
@@ -1201,9 +1084,9 @@ export function AMModulationLab() {
 
       {/* Main Split Console */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* Controls Column */}
+        {/* Left Controls Sidebar */}
         <aside className="space-y-5 rounded-lg border border-slate-200 bg-white p-5 lg:col-span-4">
-          {/* Source-specific Input Controls */}
+          {/* Source Controls */}
           {inputSource === 'math' && (
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-2">
@@ -1231,7 +1114,7 @@ export function AMModulationLab() {
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    All 11 CT
+                    All CT &amp; Expr
                   </button>
                 </div>
               </div>
@@ -1256,7 +1139,6 @@ export function AMModulationLab() {
                       </button>
                     ))}
                   </div>
-
                   <ControlSlider
                     label="Message Frequency (fm)"
                     value={params.messageFrequency}
@@ -1279,6 +1161,7 @@ export function AMModulationLab() {
                       ...p,
                       messageAmplitude: next.amplitude,
                       messageFrequency: next.frequencyHz,
+                      samplingRate: next.samplingRateHz ?? p.samplingRate,
                       modulationIndex: p.linkModulationIndex
                         ? next.amplitude / p.carrierAmplitude
                         : p.modulationIndex,
@@ -1286,31 +1169,45 @@ export function AMModulationLab() {
                   }}
                   freqRange={{ min: 5, max: 150, step: 1 }}
                   amplitudeRange={{ min: 0.2, max: 4.0, step: 0.1 }}
-                  label="Continuous-Time Message m(t)"
+                  showSamplingControl
+                  label="Continuous-Time / Expression m(t)"
                 />
               )}
             </div>
           )}
 
           {inputSource === 'audio' && (
-            <AudioSourceControls
-              audioData={audioData}
-              audioChannel={audioChannel}
-              onChannelChange={setAudioChannel}
-              audioStartSec={audioStartSec}
-              onStartSecChange={setAudioStartSec}
-              audioIntervalSec={audioIntervalDurSec}
-              onIntervalSecChange={setAudioIntervalDurSec}
-              maxIntervalSec={0.15}
-              onUploadFile={handleAudioUpload}
-              onLoadSample={handleLoadSampleAudio}
-              audioError={audioError}
-              origPlayUrl={origAudioUrl}
-              messageBandwidthHz={params.messageBandwidthHz ?? 1800}
-              onMessageBandwidthChange={(v) =>
-                setParams((p) => ({ ...p, messageBandwidthHz: v }))
-              }
-            />
+            <div className="space-y-3">
+              <AudioSourceControls
+                audioData={audioData}
+                audioChannel={audioChannel}
+                onChannelChange={setAudioChannel}
+                audioStartSec={audioStartSec}
+                onStartSecChange={setAudioStartSec}
+                audioIntervalSec={audioIntervalDurSec}
+                onIntervalSecChange={setAudioIntervalDurSec}
+                maxIntervalSec={0.15}
+                onUploadFile={handleAudioUpload}
+                onLoadSample={handleLoadSampleAudio}
+                audioError={audioError}
+                origPlayUrl={origAudioUrl}
+                messageBandwidthHz={params.messageBandwidthHz ?? 2000}
+                onMessageBandwidthChange={(v) =>
+                  setParams((p) => ({ ...p, messageBandwidthHz: v }))
+                }
+              />
+              {audioData.channels >= 2 && (
+                <label className="flex items-center justify-between gap-2 rounded border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700 cursor-pointer">
+                  <span>Preserve Full Stereo (L + R) Recovery</span>
+                  <input
+                    type="checkbox"
+                    checked={preserveStereo}
+                    onChange={(e) => setPreserveStereo(e.target.checked)}
+                    className="h-4 w-4 rounded border-slate-300 text-blue-600"
+                  />
+                </label>
+              )}
+            </div>
           )}
 
           {inputSource === 'video' && (
@@ -1333,7 +1230,7 @@ export function AMModulationLab() {
               onVideoComponentChange={setVideoComponent}
               onUploadFile={handleVideoUpload}
               onLoadSample={handleLoadSampleVideo}
-              videoProgress={videoProgress}
+              videoProgress={videoExtractProgress}
               videoError={videoError}
               messageBandwidthHz={params.messageBandwidthHz ?? 140}
               onMessageBandwidthChange={(v) =>
@@ -1342,10 +1239,10 @@ export function AMModulationLab() {
             />
           )}
 
-          {/* Modulator & Carrier Controls */}
+          {/* Stage 1: Conventional AM Modulator & Synchronized Modulation Depth */}
           <div className="space-y-3 border-t border-slate-100 pt-4">
             <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-              AM Modulator &amp; Carrier
+              1. Conventional AM Modulator (DSB-FC)
             </span>
 
             <ControlSlider
@@ -1371,20 +1268,18 @@ export function AMModulationLab() {
             <ControlSlider
               label="Carrier Frequency (fc)"
               value={params.carrierFrequency}
-              min={inputSource === 'audio' ? 2000 : 100}
-              max={inputSource === 'audio' ? 24000 : 2000}
+              min={inputSource === 'audio' ? 2000 : 120}
+              max={inputSource === 'audio' ? 24000 : 1500}
               step={inputSource === 'audio' ? 250 : 10}
               unit="Hz"
               decimals={0}
-              onChange={(v) =>
-                setParams((p) => ({ ...p, carrierFrequency: v }))
-              }
+              onChange={handleCarrierFreqChange}
             />
 
             <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-slate-800">
-                  Modulation Index (μ)
+                  Modulation Index &amp; Depth
                 </span>
                 <label className="flex items-center gap-1.5 text-[11px] text-slate-600 cursor-pointer">
                   <input
@@ -1397,144 +1292,147 @@ export function AMModulationLab() {
                 </label>
               </div>
               <ControlSlider
-                label="Index μ"
+                label="Modulation Index (μ)"
                 value={effectiveMu}
                 min={0.0}
                 max={2.2}
                 step={0.05}
                 unit="—"
                 decimals={2}
-                helperText={`${(effectiveMu * 100).toFixed(0)}% mod`}
                 onChange={handleMuChange}
+              />
+              <ControlSlider
+                label="Modulation Depth (%)"
+                value={effectiveMu * 100}
+                min={0}
+                max={220}
+                step={5}
+                unit="%"
+                decimals={0}
+                onChange={(pct) => handleMuChange(pct / 100)}
               />
             </div>
           </div>
 
-          {/* Communication Channel Controls */}
+          {/* Stage 2: Multi-Noise Communication Channel */}
           <div className="space-y-3 border-t border-slate-100 pt-4">
             <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 block">
-              06. Communication Channel
+              2. Communication Channel
             </span>
             <ChannelControlsCard
-              channelMode={params.channelMode ?? 'impaired'}
-              onChannelModeChange={(m) => setParams((p) => ({ ...p, channelMode: m }))}
-              channelGain={params.channelGain ?? 1.0}
-              onChannelGainChange={(v) => setParams((p) => ({ ...p, channelGain: v }))}
-              noiseEnabled={params.noiseEnabled ?? false}
-              onNoiseEnabledChange={(v) => setParams((p) => ({ ...p, noiseEnabled: v }))}
-              channelSnrDb={params.channelSnrDb ?? 25}
-              onChannelSnrDbChange={(v) => setParams((p) => ({ ...p, channelSnrDb: v }))}
-              bandwidthLimitEnabled={params.channelBandwidthEnabled ?? false}
-              onBandwidthLimitEnabledChange={(v) =>
-                setParams((p) => ({ ...p, channelBandwidthEnabled: v }))
+              showMultiNoise
+              channelMode={superhetParams.channelMode}
+              onChannelModeChange={(m) => {
+                setSuperhetParams((p) => ({ ...p, channelMode: m }));
+                setParams((p) => ({ ...p, channelMode: m }));
+              }}
+              channelGain={superhetParams.channelGain}
+              onChannelGainChange={(v) => {
+                setSuperhetParams((p) => ({ ...p, channelGain: v }));
+                setParams((p) => ({ ...p, channelGain: v }));
+              }}
+              noiseEnabled={superhetParams.noiseEnabled}
+              onNoiseEnabledChange={(v) => {
+                setSuperhetParams((p) => ({ ...p, noiseEnabled: v }));
+                setParams((p) => ({ ...p, noiseEnabled: v }));
+              }}
+              awgnMode={superhetParams.awgnMode ?? 'snr'}
+              onAwgnModeChange={(mode) =>
+                setSuperhetParams((p) => ({ ...p, awgnMode: mode }))
               }
-              channelBandwidthHz={params.channelBandwidthHz ?? 160}
+              channelSnrDb={superhetParams.channelSnrDb}
+              onChannelSnrDbChange={(v) => {
+                setSuperhetParams((p) => ({ ...p, channelSnrDb: v }));
+                setParams((p) => ({ ...p, channelSnrDb: v }));
+              }}
+              awgnPowerW={superhetParams.awgnPowerW ?? 0.005}
+              onAwgnPowerWChange={(v) =>
+                setSuperhetParams((p) => ({ ...p, awgnPowerW: v }))
+              }
+              thermalNoiseEnabled={Boolean(superhetParams.thermalNoiseEnabled)}
+              onThermalNoiseEnabledChange={(v) =>
+                setSuperhetParams((p) => ({ ...p, thermalNoiseEnabled: v }))
+              }
+              temperatureK={superhetParams.temperatureK ?? 290}
+              onTemperatureKChange={(v) =>
+                setSuperhetParams((p) => ({ ...p, temperatureK: v }))
+              }
+              noiseBandwidthHz={superhetParams.noiseBandwidthHz ?? 240}
+              onNoiseBandwidthHzChange={(v) =>
+                setSuperhetParams((p) => ({ ...p, noiseBandwidthHz: v }))
+              }
+              thermalPreampGainDb={superhetParams.thermalPreampGainDb ?? 110}
+              onThermalPreampGainDbChange={(v) =>
+                setSuperhetParams((p) => ({ ...p, thermalPreampGainDb: v }))
+              }
+              impulseNoiseEnabled={Boolean(superhetParams.impulseNoiseEnabled)}
+              onImpulseNoiseEnabledChange={(v) =>
+                setSuperhetParams((p) => ({ ...p, impulseNoiseEnabled: v }))
+              }
+              impulseAmplitude={superhetParams.impulseAmplitude ?? 1.0}
+              onImpulseAmplitudeChange={(v) =>
+                setSuperhetParams((p) => ({ ...p, impulseAmplitude: v }))
+              }
+              impulseRatePerSec={superhetParams.impulseRatePerSec ?? 15}
+              onImpulseRatePerSecChange={(v) =>
+                setSuperhetParams((p) => ({ ...p, impulseRatePerSec: v }))
+              }
+              impulseDurationMs={superhetParams.impulseDurationMs ?? 1.5}
+              onImpulseDurationMsChange={(v) =>
+                setSuperhetParams((p) => ({ ...p, impulseDurationMs: v }))
+              }
+              narrowbandInterfererEnabled={Boolean(
+                superhetParams.narrowbandInterfererEnabled
+              )}
+              onNarrowbandInterfererEnabledChange={(v) =>
+                setSuperhetParams((p) => ({ ...p, narrowbandInterfererEnabled: v }))
+              }
+              narrowbandFreqHz={superhetParams.narrowbandFreqHz ?? 440}
+              onNarrowbandFreqHzChange={(v) =>
+                setSuperhetParams((p) => ({ ...p, narrowbandFreqHz: v }))
+              }
+              narrowbandFreqMaxHz={Math.round(effectiveParams.samplingRate * 0.45)}
+              narrowbandAmplitude={superhetParams.narrowbandAmplitude ?? 0.35}
+              onNarrowbandAmplitudeChange={(v) =>
+                setSuperhetParams((p) => ({ ...p, narrowbandAmplitude: v }))
+              }
+              bandwidthLimitEnabled={superhetParams.channelBandwidthEnabled}
+              onBandwidthLimitEnabledChange={(v) =>
+                setSuperhetParams((p) => ({ ...p, channelBandwidthEnabled: v }))
+              }
+              channelBandwidthHz={superhetParams.channelBandwidthHz}
               onChannelBandwidthHzChange={(v) =>
-                setParams((p) => ({ ...p, channelBandwidthHz: v }))
+                setSuperhetParams((p) => ({ ...p, channelBandwidthHz: v }))
               }
               bwMinHz={inputSource === 'audio' ? 500 : 20}
               bwMaxHz={inputSource === 'audio' ? 12000 : 1200}
               bwStepHz={inputSource === 'audio' ? 100 : 10}
-              phaseDistortionDeg={params.channelPhaseDisturbanceDeg ?? 0}
+              phaseDistortionDeg={superhetParams.channelPhaseDistortionDeg}
               onPhaseDistortionDegChange={(v) =>
-                setParams((p) => ({ ...p, channelPhaseDisturbanceDeg: v }))
+                setSuperhetParams((p) => ({ ...p, channelPhaseDistortionDeg: v }))
               }
-              freqSelectiveEnabled={params.channelFreqSelectiveEnabled ?? false}
+              freqSelectiveEnabled={superhetParams.channelFreqSelectiveEnabled}
               onFreqSelectiveEnabledChange={(v) =>
-                setParams((p) => ({ ...p, channelFreqSelectiveEnabled: v }))
+                setSuperhetParams((p) => ({ ...p, channelFreqSelectiveEnabled: v }))
               }
-              freqSelectiveTiltDb={params.channelFreqSelectiveTiltDb ?? 0}
+              freqSelectiveTiltDb={superhetParams.channelFreqSelectiveTiltDb}
               onFreqSelectiveTiltDbChange={(v) =>
-                setParams((p) => ({ ...p, channelFreqSelectiveTiltDb: v }))
+                setSuperhetParams((p) => ({ ...p, channelFreqSelectiveTiltDb: v }))
               }
-              freqSelectiveNotchDepthDb={params.channelFreqSelectiveNotchDepthDb ?? 0}
+              freqSelectiveNotchDepthDb={
+                superhetParams.channelFreqSelectiveNotchDepthDb
+              }
               onFreqSelectiveNotchDepthDbChange={(v) =>
-                setParams((p) => ({ ...p, channelFreqSelectiveNotchDepthDb: v }))
+                setSuperhetParams((p) => ({
+                  ...p,
+                  channelFreqSelectiveNotchDepthDb: v,
+                }))
               }
-            />
-
-            <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={params.agcEnabled ?? true}
-                onChange={(e) =>
-                  setParams((p) => ({ ...p, agcEnabled: e.target.checked }))
-                }
-                className="rounded border-slate-300 text-blue-600"
-              />
-              <span>Receiver AGC (compensate channel gain 1/g)</span>
-            </label>
-          </div>
-
-          {/* Demodulator Controls */}
-          <div className="space-y-4 border-t border-slate-100 pt-4">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                Demodulator Parameters
-              </span>
-              <button
-                type="button"
-                onClick={() =>
-                  setParams((p) => ({
-                    ...p,
-                    envelopeTauMs: Number(metrics.recommendedTauMs.toFixed(2)),
-                  }))
-                }
-                className="text-[11px] font-medium text-blue-700 hover:underline"
-              >
-                Auto RC τ ({metrics.recommendedTauMs.toFixed(2)} ms)
-              </button>
-            </div>
-
-            <ControlSlider
-              label="Envelope RC Constant (τ)"
-              value={params.envelopeTauMs}
-              min={inputSource === 'audio' ? 0.1 : 0.5}
-              max={inputSource === 'audio' ? 10 : 60}
-              step={inputSource === 'audio' ? 0.1 : 0.5}
-              unit="ms"
-              decimals={1}
-              helperText={`Opt: ${metrics.recommendedTauMs.toFixed(2)} ms`}
-              onChange={(v) => setParams((p) => ({ ...p, envelopeTauMs: v }))}
-            />
-
-            <ControlSlider
-              label="Coherent LO Phase Error (Δφ)"
-              value={params.loPhaseErrorDeg}
-              min={-180}
-              max={180}
-              step={5}
-              unit="deg"
-              decimals={0}
-              helperText={`Gain: cos(Δφ)=${Math.cos((params.loPhaseErrorDeg * Math.PI) / 180).toFixed(2)}`}
-              onChange={(v) => setParams((p) => ({ ...p, loPhaseErrorDeg: v }))}
-            />
-
-            <ControlSlider
-              label="Coherent LO Freq Offset (Δf)"
-              value={params.loFreqOffsetHz}
-              min={-25}
-              max={25}
-              step={1}
-              unit="Hz"
-              decimals={0}
-              onChange={(v) => setParams((p) => ({ ...p, loFreqOffsetHz: v }))}
-            />
-
-            <ControlSlider
-              label="Coherent LPF Cutoff (f_LPF)"
-              value={params.lpfCutoffHz ?? Math.round(metrics.lpfCutoffUsedHz)}
-              min={inputSource === 'audio' ? 300 : 20}
-              max={inputSource === 'audio' ? 6000 : 800}
-              step={inputSource === 'audio' ? 100 : 10}
-              unit="Hz"
-              decimals={0}
-              onChange={(v) => setParams((p) => ({ ...p, lpfCutoffHz: v }))}
             />
           </div>
 
           {/* Sampling & Window */}
-          <div className="space-y-4 border-t border-slate-100 pt-4">
+          <div className="space-y-3 border-t border-slate-100 pt-4">
             <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
               Simulation Grid
             </span>
@@ -1542,7 +1440,7 @@ export function AMModulationLab() {
               label="Sampling Rate (fs)"
               value={effectiveParams.samplingRate}
               min={inputSource === 'audio' ? 16000 : 2000}
-              max={inputSource === 'audio' ? 120000 : 20000}
+              max={inputSource === 'audio' ? 96000 : 20000}
               step={inputSource === 'audio' ? 2000 : 500}
               unit="Hz"
               decimals={0}
@@ -1567,124 +1465,40 @@ export function AMModulationLab() {
           </div>
         </aside>
 
-        {/* Plots, Media Views & Metrics Column */}
+        {/* Right Visualization Workspace */}
         <div className="space-y-5 lg:col-span-8">
           {!metrics.nyquistCarrierValid && (
             <div className="rounded-md border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-900">
-              ▲ Sampling warning: f<sub>s</sub> ({effectiveParams.samplingRate} Hz)
-              should exceed 2(f<sub>c</sub> + W) to prevent RF carrier aliasing.
+              ▲ Sampling warning: f<sub>s</sub> ({effectiveParams.samplingRate} Hz) should exceed
+              2(f<sub>c</sub> + W) to prevent RF carrier aliasing.
             </div>
           )}
 
-          {/* Stage 7 in Audio Mode: Original vs Reconstructed Audio Playback */}
-          {inputSource === 'audio' &&
-            activeStageTab !== 'tests' &&
-            audioPlaybackResult && (
-              <div className="space-y-2">
-                <div className="flex items-center justify-between rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs">
-                  <span className="font-semibold text-slate-800">
-                    Playback Receiver Demodulator:
-                  </span>
-                  <div className="flex items-center gap-1 rounded-md bg-slate-100 p-1">
-                    {(['coherent', 'envelope'] as const).map((mode) => (
-                      <button
-                        key={mode}
-                        type="button"
-                        onClick={() => setAudioPlaybackDemod(mode)}
-                        className={`rounded px-2.5 py-1 text-xs font-medium capitalize ${
-                          audioPlaybackDemod === mode
-                            ? 'bg-white text-slate-900 shadow-xs'
-                            : 'text-slate-600 hover:text-slate-900'
-                        }`}
-                      >
-                        {mode} Output
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <AudioPlaybackComparisonCard
-                  title="7. Reconstructed Audio Playback & Listening Comparison"
-                  subtitle={`End-to-end 2.0 s audio segment modulated onto ${Math.max(2000, params.carrierFrequency)} Hz AM carrier, transmitted over the configured channel, and demodulated for listening.`}
-                  channelLabel={audioChannel}
-                  recoveredLabel={`Reconstructed AM Audio (${audioPlaybackDemod})`}
-                  origUrl={origAudioUrl}
-                  recUrl={recAudioUrl}
-                  correlation={audioPlaybackResult.correlation}
-                  outputSnrDb={audioPlaybackResult.outputSnrDb}
-                  rmse={audioPlaybackResult.rmse}
-                />
-              </div>
-            )}
-
-          {/* Stage 1 & 7 in Video Mode: HTML5 Playback, Original & Reconstructed Frame */}
-          {inputSource === 'video' &&
-            activeStageTab !== 'tests' &&
-            activeFrame && (
-              <div className="space-y-2">
-                <div className="flex items-center justify-between rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs">
-                  <span className="font-semibold text-slate-800">
-                    Video Frame Receiver Demodulator:
-                  </span>
-                  <div className="flex items-center gap-1 rounded-md bg-slate-100 p-1">
-                    {(['coherent', 'envelope'] as const).map((mode) => (
-                      <button
-                        key={mode}
-                        type="button"
-                        onClick={() => setVideoFrameDemod(mode)}
-                        className={`rounded px-2.5 py-1 text-xs font-medium capitalize ${
-                          videoFrameDemod === mode
-                            ? 'bg-white text-slate-900 shadow-xs'
-                            : 'text-slate-600 hover:text-slate-900'
-                        }`}
-                      >
-                        {mode}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <VideoTransmissionStageCard
-                  title="1 & 7. Video Frame Transmission, HTML5 Playback & AM Reconstruction"
-                  subtitle={
-                    extractionMode === 'temporal-roi'
-                      ? `Temporal ROI (${roiX}, ${roiY}) r=${roiRadius} px across ${videoFrames.length} frames modulates the active AM waveform, while full-frame scanline reconstruction verifies spatial recovery.`
-                      : `Extracts ${extractionMode === 'horizontal' ? `row y=${clampedScanPos}` : `column x=${clampedScanPos}`} (${videoComponent}) and reconstructs the entire frame via ${videoFrameDemod} AM demodulation.`
-                  }
-                  videoObjectUrl={videoObjectUrl}
-                  activeFrame={activeFrame}
-                  framesLength={videoFrames.length}
-                  selectedFrameIdx={selectedFrameIdx}
-                  onFrameIdxChange={setSelectedFrameIdx}
-                  isSteppingFrames={isSteppingFrames}
-                  onToggleStepping={() => setIsSteppingFrames((s) => !s)}
-                  extractionMode={extractionMode}
-                  scanPosition={clampedScanPos}
-                  roiX={roiX}
-                  roiY={roiY}
-                  roiRadius={roiRadius}
-                  videoComponent={videoComponent}
-                  reconstructedRgba={videoFrameResult?.reconstructedRgba}
-                  reconstructedLabel={`Reconstructed Frame (${videoFrameDemod}, ${videoComponent === 'rgb' ? 'RGB' : 'Luminance'})`}
-                  frameMse={videoFrameResult?.mse}
-                  framePsnrDb={videoFrameResult?.psnrDb}
-                  frameCorrelation={videoFrameResult?.correlation}
-                />
-              </div>
-            )}
-
-          {activeStageTab === 'mod' && (
+          {/* STAGE 1: AM TRANSMITTER */}
+          {activeStageTab === 'tx' && (
             <div className="space-y-4">
-              {/* Plot A: Original & Conditioned Message for Audio/Video modes */}
               {inputSource !== 'math' && (
-                <PlotlyChart
-                  data={basebandTraces}
-                  layout={basebandLayout}
-                  height={250}
-                />
+                <div className="rounded-lg border border-slate-200 bg-white p-3">
+                  <PlotlyChart
+                    data={basebandTraces}
+                    layout={{
+                      title: {
+                        text:
+                          inputSource === 'audio'
+                            ? `Baseband Audio Preview (${audioChannel}) & Conditioned m(t)`
+                            : `Video ${extractionMode === 'temporal-roi' ? 'Temporal ROI' : 'Scanline'} & Conditioned m(t)`,
+                      },
+                      xaxis: { title: { text: 'Time t (ms)' } },
+                      yaxis: { title: { text: 'Amplitude (V / norm)' } },
+                    }}
+                    height={240}
+                  />
+                </div>
               )}
 
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-xs text-slate-700">
                 <span className="font-semibold text-slate-900">
-                  Time-Domain Overlays
+                  Stage 1 — AM Transmitter Waveform &amp; Envelope
                 </span>
                 <div className="flex flex-wrap items-center gap-4">
                   <label className="flex items-center gap-1.5 cursor-pointer">
@@ -1694,7 +1508,7 @@ export function AMModulationLab() {
                       onChange={(e) => setShowIdealEnvelope(e.target.checked)}
                       className="rounded border-slate-300 text-blue-600"
                     />
-                    <span>Ideal Envelope ±Ac|1 + μ·m_n(t)|</span>
+                    <span>Envelope ±Ac|1 + μ·m_n(t)|</span>
                   </label>
                   <label className="flex items-center gap-1.5 cursor-pointer">
                     <input
@@ -1705,100 +1519,42 @@ export function AMModulationLab() {
                     />
                     <span>Carrier c(t)</span>
                   </label>
-                  {(params.noiseEnabled ||
-                    Math.abs((params.channelGain ?? 1) - 1) > 1e-4) && (
+                  {inputSource !== 'math' && effectiveParams.carrierFrequency > 1500 && (
                     <label className="flex items-center gap-1.5 cursor-pointer">
                       <input
                         type="checkbox"
-                        checked={showReceivedTrace}
-                        onChange={(e) => setShowReceivedTrace(e.target.checked)}
-                        className="rounded border-slate-300 text-purple-600"
+                        checked={zoomRfWindow}
+                        onChange={(e) => setZoomRfWindow(e.target.checked)}
+                        className="rounded border-slate-300 text-blue-600"
                       />
-                      <span>Received r(t)</span>
+                      <span>Zoom 4 ms RF Window</span>
                     </label>
                   )}
-                  {inputSource !== 'math' &&
-                    effectiveParams.carrierFrequency > 1500 && (
-                      <label className="flex items-center gap-1.5 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={zoomRfWindow}
-                          onChange={(e) => setZoomRfWindow(e.target.checked)}
-                          className="rounded border-slate-300 text-blue-600"
-                        />
-                        <span>Zoom 4 ms RF Window</span>
-                      </label>
-                    )}
                 </div>
               </div>
 
-              <PlotlyChart
-                data={modulationTraces}
-                layout={modulationLayout}
-                height={360}
-              />
-
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs text-slate-700">
-                <span className="font-semibold text-slate-900">
-                  Demodulated Trace Visibility
-                </span>
-                <div className="flex flex-wrap items-center gap-4">
-                  <label className="flex items-center gap-1.5 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={showTargetMessage}
-                      onChange={(e) => setShowTargetMessage(e.target.checked)}
-                      className="rounded border-slate-300 text-slate-900"
-                    />
-                    <span>Target Message (Dashed)</span>
-                  </label>
-                  <label className="flex items-center gap-1.5 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={showEnvelopeTrace}
-                      onChange={(e) => setShowEnvelopeTrace(e.target.checked)}
-                      className="rounded border-slate-300 text-amber-600"
-                    />
-                    <span>Envelope Detector</span>
-                  </label>
-                  <label className="flex items-center gap-1.5 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={showCoherentTrace}
-                      onChange={(e) => setShowCoherentTrace(e.target.checked)}
-                      className="rounded border-slate-300 text-emerald-600"
-                    />
-                    <span>Coherent Detector</span>
-                  </label>
-                </div>
+              <div className="rounded-lg border border-slate-200 bg-white p-3">
+                <PlotlyChart
+                  data={modulationTraces}
+                  layout={{
+                    title: {
+                      text: `AM Transmitter s(t) = Ac[1 + μ·m_n(t)]cos(2πfct)  [μ=${effectiveMu.toFixed(2)} · ${(effectiveMu * 100).toFixed(0)}%]`,
+                    },
+                    xaxis: { title: { text: 'Time t (ms)' } },
+                    yaxis: { title: { text: 'Voltage (V)' } },
+                  }}
+                  height={350}
+                />
               </div>
 
-              <PlotlyChart
-                data={demodTraces}
-                layout={demodLayout}
-                height={300}
-              />
-            </div>
-          )}
-
-          {activeStageTab === 'spectrum' && (
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-xs">
-                <div className="flex items-center gap-2 text-slate-600">
-                  <span className="font-semibold text-slate-900">
-                    AM Bandwidth Check
-                  </span>
-                  <span aria-hidden="true">·</span>
-                  <span className="font-mono tabular-nums">
-                    Theory B<sub>AM</sub> = 2W ={' '}
-                    {metrics.theoreticalBandwidthHz.toFixed(0)} Hz
-                  </span>
-                  <span aria-hidden="true">·</span>
-                  <span className="font-mono tabular-nums">
-                    Measured Span = {metrics.measuredBandwidthHz.toFixed(1)} Hz
-                  </span>
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs">
+                <div className="font-mono text-slate-700 tabular-nums">
+                  Theory B<sub>AM</sub> = 2W = {metrics.theoreticalBandwidthHz.toFixed(0)} Hz ·
+                  Measured Span = {metrics.measuredBandwidthHz.toFixed(1)} Hz ·
+                  P<sub>c</sub> = {metrics.carrierPowerW.toFixed(2)} W ·
+                  P<sub>sb</sub> = {metrics.sidebandPowerW.toFixed(2)} W ·
+                  η = {metrics.powerEfficiencyPct.toFixed(2)}%
                 </div>
-
                 <div className="flex items-center gap-1 rounded-md bg-slate-100 p-0.5">
                   <button
                     type="button"
@@ -1825,235 +1581,195 @@ export function AMModulationLab() {
                 </div>
               </div>
 
-              <PlotlyChart
-                data={spectrumTraces}
-                layout={spectrumLayout}
-                height={420}
-              />
+              <div className="rounded-lg border border-slate-200 bg-white p-3">
+                <PlotlyChart
+                  data={txSpectrumTraces}
+                  layout={txSpectrumLayout}
+                  height={340}
+                />
+              </div>
             </div>
           )}
 
+          {/* STAGE 2: COMMUNICATION CHANNEL */}
           {activeStageTab === 'channel' && (
             <ChannelAnalysisPanel
-              title="06. Communication Channel — AM Passband Link"
-              channelMode={params.channelMode ?? 'impaired'}
-              t={sim.t}
-              transmitted={sim.modulated}
-              received={sim.received}
-              noise={sim.noise}
-              channelFreqsHz={sim.channelFreqsHz}
-              channelResponseMag={sim.channelResponseMag}
-              spectrumTx={sim.spectrumModulated}
-              spectrumRx={sim.spectrumReceived}
-              minSpectrumFreqHz={Math.max(0, effectiveParams.carrierFrequency - (inputSource === 'audio' ? 5000 : 250))}
-              maxSpectrumFreqHz={Math.min(
-                effectiveParams.samplingRate * 0.5,
-                effectiveParams.carrierFrequency + (inputSource === 'audio' ? 5000 : 250)
+              title="Stage 2 — Communication Channel (Multi-Noise, Fading, Phase & Passband)"
+              channelMode={superhetParams.channelMode}
+              t={superhetResult.t}
+              transmitted={superhetResult.transmittedSignal}
+              received={superhetResult.channelOnlySignal}
+              noise={superhetResult.channelNoise}
+              thermalNoise={superhetResult.channelThermalNoise}
+              awgnNoise={superhetResult.channelAwgnNoise}
+              impulseNoise={superhetResult.channelImpulseNoise}
+              narrowbandNoise={superhetResult.channelNarrowbandNoise}
+              channelFreqsHz={superhetResult.channelFreqsHz}
+              channelResponseMag={superhetResult.channelResponseMag}
+              spectrumTx={superhetResult.spectrumTx}
+              spectrumRx={superhetResult.spectrumChannelRx}
+              minSpectrumFreqHz={Math.max(
+                0,
+                effectiveParams.carrierFrequency - (inputSource === 'audio' ? 5000 : 300)
               )}
-              txPowerW={metrics.measuredTotalPowerW}
-              rxPowerW={metrics.channelReceivedPowerW}
-              noisePowerW={metrics.channelNoisePowerW}
-              measuredSnrDb={metrics.channelMeasuredSnrDb}
-              effectiveBandwidthHz={metrics.channelEffectiveBandwidthHz}
-              effectiveGain={(params.channelMode ?? 'impaired') === 'ideal' ? 1 : params.channelGain ?? 1}
+              maxSpectrumFreqHz={Math.min(
+                shMetrics.fsUsedHz * 0.5,
+                effectiveParams.carrierFrequency + (inputSource === 'audio' ? 5000 : 300)
+              )}
+              txPowerW={shMetrics.txPowerW}
+              rxPowerW={shMetrics.channelRxPowerW}
+              noisePowerW={shMetrics.channelNoisePowerW}
+              measuredSnrDb={shMetrics.channelSnrDb}
+              inputSnrDb={shMetrics.channelInputSnrDb}
+              outputSnrDb={shMetrics.channelOutputSnrDb}
+              thermalTheoreticalPowerW={shMetrics.channelThermalTheoreticalW}
+              thermalNoisePowerDbm={shMetrics.channelThermalDbm}
+              thermalNoisePowerW={shMetrics.channelThermalPowerW}
+              awgnPowerW={shMetrics.channelAwgnPowerW}
+              impulsePowerW={shMetrics.channelImpulsePowerW}
+              interferencePowerW={shMetrics.channelInterferencePowerW}
+              effectiveBandwidthHz={
+                superhetParams.channelMode === 'impaired' &&
+                superhetParams.channelBandwidthEnabled
+                  ? superhetParams.channelBandwidthHz
+                  : Infinity
+              }
+              effectiveGain={
+                superhetParams.channelMode === 'ideal' ? 1 : superhetParams.channelGain
+              }
               phaseDistortionDeg={
-                (params.channelMode ?? 'impaired') === 'ideal'
+                superhetParams.channelMode === 'ideal'
                   ? 0
-                  : params.channelPhaseDisturbanceDeg ?? 0
+                  : superhetParams.channelPhaseDistortionDeg
               }
               hasFreqSelective={
-                (params.channelMode ?? 'impaired') === 'impaired' &&
-                Boolean(params.channelFreqSelectiveEnabled)
+                superhetParams.channelMode === 'impaired' &&
+                superhetParams.channelFreqSelectiveEnabled
               }
             />
           )}
 
-          {activeStageTab === 'demod' && (
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-xs text-slate-700">
-                <span className="font-semibold text-slate-900">
-                  07. Receiver Systems — Envelope vs. Coherent Detector
-                </span>
-                <div className="flex flex-wrap items-center gap-4">
-                  <label className="flex items-center gap-1.5 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={showTargetMessage}
-                      onChange={(e) => setShowTargetMessage(e.target.checked)}
-                      className="rounded border-slate-300 text-slate-900"
-                    />
-                    <span>Target Message (Dashed)</span>
-                  </label>
-                  <label className="flex items-center gap-1.5 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={showEnvelopeTrace}
-                      onChange={(e) => setShowEnvelopeTrace(e.target.checked)}
-                      className="rounded border-slate-300 text-amber-600"
-                    />
-                    <span>Envelope</span>
-                  </label>
-                  <label className="flex items-center gap-1.5 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={showCoherentTrace}
-                      onChange={(e) => setShowCoherentTrace(e.target.checked)}
-                      className="rounded border-slate-300 text-emerald-600"
-                    />
-                    <span>Coherent</span>
-                  </label>
-                  <label className="flex items-center gap-1.5 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={showRawDiodeCap}
-                      onChange={(e) => setShowRawDiodeCap(e.target.checked)}
-                      className="rounded border-slate-300 text-blue-600"
-                    />
-                    <span>Diode Capacitor (pre-DC)</span>
-                  </label>
-                </div>
-              </div>
-
-              <PlotlyChart
-                data={demodTraces}
-                layout={demodLayout}
-                height={340}
-              />
-              <PlotlyChart
-                data={demodSpectrumTraces}
-                layout={demodSpectrumLayout}
-                height={310}
-              />
-            </div>
+          {/* STAGE 3: 9-STAGE SUPERHETERODYNE RECEIVER + FULL AUDIO/VIDEO OUTPUT */}
+          {activeStageTab === 'receiver' && (
+            <AmSuperhetReceiverPanel
+              params={syncedSuperhetParams}
+              onChange={(next) => {
+                setSuperhetParams(next);
+                setParams((p) => ({
+                  ...p,
+                  carrierFrequency: next.carrierFreqHz,
+                  carrierAmplitude: next.carrierAmplitude,
+                  modulationIndex: next.amModIndex,
+                  loPhaseErrorDeg: next.loPhaseDeg,
+                  loFreqOffsetHz: next.loFreqOffsetHz,
+                  agcEnabled: next.agcEnabled,
+                  lpfCutoffHz: next.basebandLpfCutoffHz,
+                  envelopeTauMs: next.envelopeTauMs ?? p.envelopeTauMs,
+                }));
+              }}
+              result={superhetResult}
+              inputSource={inputSource}
+              audioData={audioData}
+              origAudioUrl={origAudioUrl}
+              recAudioUrl={recAudioUrl}
+              fullAudioResult={fullAudioResult}
+              fullAudioProgress={fullAudioProgress}
+              fullAudioError={audioError}
+              videoFrames={videoFrames}
+              selectedFrameIdx={selectedFrameIdx}
+              onFrameIdxChange={setSelectedFrameIdx}
+              extractionMode={extractionMode}
+              scanPosition={clampedScanPos}
+              roiX={roiX}
+              roiY={roiY}
+              roiRadius={roiRadius}
+              videoComponent={videoComponent}
+              fullVideoResult={fullVideoResult}
+              fullVideoProgress={fullVideoProgress}
+              fullVideoError={videoError}
+              videoRecAudioUrl={videoRecAudioUrl}
+            />
           )}
 
+          {/* PERFORMANCE ANALYSIS */}
           {activeStageTab === 'performance' && (
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-xs">
-                <span className="font-semibold text-slate-900">
-                  Evaluate AM Receiver Output:
-                </span>
-                <div className="flex items-center gap-1 rounded-md bg-slate-100 p-0.5">
-                  <button
-                    type="button"
-                    onClick={() => setPerfDetector('coherent')}
-                    className={`rounded px-2.5 py-1 text-xs font-medium ${
-                      perfDetector === 'coherent'
-                        ? 'bg-white text-slate-900 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    Coherent Synchronous
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPerfDetector('envelope')}
-                    className={`rounded px-2.5 py-1 text-xs font-medium ${
-                      perfDetector === 'envelope'
-                        ? 'bg-white text-slate-900 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    Diode Envelope Detector
-                  </button>
-                </div>
-              </div>
-
+            <div className="space-y-5">
               <PerformanceAnalysisPanel
-                title="08. Performance Analysis — AM Modulation & Recovery Fidelity"
-                t={sim.t}
-                originalSignal={sim.normalizedMessage.map(
-                  (mn) => effectiveParams.carrierAmplitude * effectiveMu * mn
-                )}
-                recoveredSignal={
-                  perfDetector === 'coherent' ? sim.demodCoherent : sim.demodEnvelope
-                }
-                originalLabel="Expected Demodulated Ac·μ·m_n(t)"
-                recoveredLabel={
-                  perfDetector === 'coherent'
-                    ? 'Coherent Detector Output'
-                    : 'Envelope Detector Output'
-                }
-                transmittedPowerW={metrics.measuredTotalPowerW}
-                receivedPowerW={metrics.channelReceivedPowerW}
-                noisePowerW={metrics.channelNoisePowerW}
-                channelSnrDb={metrics.channelMeasuredSnrDb}
+                title="End-to-End AM Superheterodyne Performance Analysis"
+                t={superhetResult.t}
+                originalSignal={superhetResult.originalMessage}
+                recoveredSignal={superhetResult.recoveredOutput}
+                originalLabel="Transmitted Message m(t)"
+                recoveredLabel={`Superhet Stage 9 Output (${shMetrics.detectorUsed})`}
+                transmittedPowerW={shMetrics.txPowerW}
+                receivedPowerW={shMetrics.channelRxPowerW}
+                noisePowerW={shMetrics.channelNoisePowerW}
+                channelSnrDb={shMetrics.channelSnrDb}
                 theoreticalBandwidthHz={metrics.theoreticalBandwidthHz}
                 measuredBandwidthHz={metrics.measuredBandwidthHz}
                 extraMetrics={[
                   {
                     label: 'Modulation Index (μ)',
-                    value: effectiveMu.toFixed(3),
+                    value: `${effectiveMu.toFixed(2)} (${(effectiveMu * 100).toFixed(0)}%)`,
                     sublabel: metrics.modulationRegime,
-                  },
-                  {
-                    label: 'Carrier Power (Pc)',
-                    value: `${metrics.carrierPowerW.toFixed(3)} W`,
-                    sublabel: `Peak = ${metrics.measuredCarrierPeakV.toFixed(3)} V`,
-                  },
-                  {
-                    label: 'Sideband Power (Psb)',
-                    value: `${metrics.sidebandPowerW.toFixed(3)} W`,
-                    sublabel: `USB = ${metrics.measuredUpperSidebandV.toFixed(3)} V`,
                   },
                   {
                     label: 'Power Efficiency (η)',
                     value: `${metrics.powerEfficiencyPct.toFixed(2)}%`,
-                    sublabel: 'Max 33.33% for single-tone',
+                    sublabel: `Pc=${metrics.carrierPowerW.toFixed(2)}W, Psb=${metrics.sidebandPowerW.toFixed(2)}W`,
                   },
                   {
-                    label: 'Env vs Coh RMSE',
-                    value: `${metrics.envelopeRmseV.toFixed(3)} / ${metrics.coherentRmseV.toFixed(3)} V`,
-                    sublabel: `ρ = ${metrics.envelopeCorrelation.toFixed(3)} / ${metrics.coherentCorrelation.toFixed(3)}`,
+                    label: 'Friis Noise Figure',
+                    value: `${shMetrics.cascadedNoiseFigureDb.toFixed(2)} dB`,
+                    sublabel: `Sensitivity ${shMetrics.thermalSensitivityDbm.toFixed(1)} dBm`,
+                  },
+                  {
+                    label: 'Conv. Gain / Image Rej',
+                    value: `${shMetrics.conversionGainDb.toFixed(1)} / ${shMetrics.rfImageRejectionDb.toFixed(1)} dB`,
+                    sublabel: `IF Adj Rej = ${shMetrics.ifAdjacentRejectionDb.toFixed(1)} dB`,
                   },
                 ]}
                 tableRows={[
                   {
-                    parameter: 'Modulation Index (μ)',
-                    measured: effectiveMu.toFixed(3),
-                    expected: '≤ 1.000 for envelope',
+                    parameter: 'Modulation Index & Depth',
+                    measured: `μ = ${effectiveMu.toFixed(3)} (${(effectiveMu * 100).toFixed(1)}%)`,
+                    expected: '≤ 1.000 (100%) for envelope',
                     unit: '—',
                     notes: metrics.modulationRegime,
                   },
                   {
-                    parameter: 'Carrier / Sideband / Total Power',
-                    measured: `${metrics.carrierPowerW.toFixed(3)} / ${metrics.sidebandPowerW.toFixed(3)} / ${metrics.measuredTotalPowerW.toFixed(3)}`,
-                    expected: `${metrics.theoreticalTotalPowerW.toFixed(3)} W total`,
-                    unit: 'W',
-                    notes: `AM efficiency η = ${metrics.powerEfficiencyPct.toFixed(2)}%`,
+                    parameter: 'RF / LO / IF Plan',
+                    measured: `${shMetrics.rfFreqHz.toFixed(0)} / ${shMetrics.loActualFreqHz.toFixed(0)} / ${shMetrics.ifActualFreqHz.toFixed(0)}`,
+                    expected: `f_image = ${shMetrics.imageFreqHz.toFixed(0)} Hz`,
+                    unit: 'Hz',
+                    notes: superhetParams.injectionMode === 'high-side' ? 'High-side LO' : 'Low-side LO',
                   },
-                  ...(audioPlaybackResult
-                    ? [
-                        {
-                          parameter: 'Audio Reconstruction Quality',
-                          measured: `SNR ${audioPlaybackResult.outputSnrDb.toFixed(2)} dB · ρ=${audioPlaybackResult.correlation.toFixed(3)}`,
-                          expected: 'High fidelity',
-                          unit: 'dB',
-                          notes: `RMSE = ${audioPlaybackResult.rmse.toFixed(4)}`,
-                        },
-                      ]
-                    : []),
-                  ...(videoFrameResult
-                    ? [
-                        {
-                          parameter: 'Video Frame Reconstruction PSNR',
-                          measured: `${videoFrameResult.psnrDb.toFixed(2)} dB · ρ=${videoFrameResult.correlation.toFixed(3)}`,
-                          expected: '> 25 dB',
-                          unit: 'dB',
-                          notes: `MSE = ${videoFrameResult.mse.toExponential(2)}`,
-                        },
-                      ]
-                    : []),
+                  {
+                    parameter: 'Friis Cascaded Noise Figure',
+                    measured: shMetrics.cascadedNoiseFigureDb.toFixed(3),
+                    expected: 'Dominated by RF + LNA',
+                    unit: 'dB',
+                    notes: `F_total = ${shMetrics.cascadedNoiseFactor.toFixed(3)}`,
+                  },
                 ]}
               />
+
+              {(inputSource === 'audio' || inputSource === 'video') && (
+                <MultimediaPerformanceSection
+                  fullAudioResult={inputSource === 'audio' ? fullAudioResult : null}
+                  fullVideoResult={inputSource === 'video' ? fullVideoResult : null}
+                  selectedFrameIdx={selectedFrameIdx}
+                />
+              )}
             </div>
           )}
 
+          {/* TEST SUITE */}
           {activeStageTab === 'tests' && (
             <div className="rounded-lg border border-slate-200 bg-white p-5">
               <TestReportPanel
-                title="AM Modulation & Demodulation Lab Verification Suite"
-                subtitle="Validates mathematical AM, continuous-time waveforms, over-modulation, quadrature null, audio/video extraction, audio/video AM transmission, and channel noise effects."
+                title="Conventional AM &amp; Superheterodyne Verification Suite"
+                subtitle="Validates conventional AM sidebands, power efficiency, over-modulation, quadrature null, audio/video extraction, multi-noise channel effects, and 9-stage superheterodyne recovery."
                 rows={testRows}
                 onExecute={() => setTestRows(runAmLabTestSuite())}
                 onReset={() => setTestRows(createNotTestedAmReport())}
@@ -2061,24 +1777,23 @@ export function AMModulationLab() {
             </div>
           )}
 
-          {/* Quantitative Telemetry Card */}
+          {/* Compact Telemetry Strip */}
           <div className="rounded-lg border border-slate-200 bg-white p-5">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
               <h2 className="text-sm font-semibold text-slate-900">
-                AM Power, Channel &amp; Demodulation Telemetry
+                End-to-End AM Link Telemetry
               </h2>
               <span className="font-mono text-xs text-slate-500 tabular-nums">
-                η = {metrics.powerEfficiencyPct.toFixed(2)}%
-                {params.noiseEnabled &&
-                  Number.isFinite(metrics.channelMeasuredSnrDb) &&
-                  ` · Channel SNR = ${metrics.channelMeasuredSnrDb.toFixed(1)} dB`}
+                η = {metrics.powerEfficiencyPct.toFixed(2)}% · Friis NF ={' '}
+                {shMetrics.cascadedNoiseFigureDb.toFixed(2)} dB · Output SNR ={' '}
+                {shMetrics.outputSnrDb.toFixed(1)} dB
               </span>
             </div>
 
             <div className="mt-3 grid grid-cols-2 gap-4 sm:grid-cols-4">
               <div className="rounded-md bg-slate-50 p-3">
                 <div className="text-[11px] uppercase tracking-wider text-slate-500">
-                  Bandwidth (2W)
+                  TX Bandwidth (2W)
                 </div>
                 <div className="mt-1 font-mono text-lg font-semibold text-slate-900 tabular-nums">
                   {metrics.theoreticalBandwidthHz.toFixed(0)}{' '}
@@ -2098,32 +1813,32 @@ export function AMModulationLab() {
                   <span className="text-xs font-normal text-slate-500">W</span>
                 </div>
                 <div className="mt-0.5 font-mono text-[11px] text-slate-500 tabular-nums">
-                  Theory: {metrics.theoreticalTotalPowerW.toFixed(3)} W
+                  P<sub>c</sub>={metrics.carrierPowerW.toFixed(2)}W · P<sub>sb</sub>=
+                  {metrics.sidebandPowerW.toFixed(2)}W
                 </div>
               </div>
 
               <div className="rounded-md bg-slate-50 p-3">
                 <div className="text-[11px] uppercase tracking-wider text-slate-500">
-                  Sideband Amp (USB/LSB)
+                  Superhet IF / Image
                 </div>
-                <div className="mt-1 font-mono text-lg font-semibold text-slate-900 tabular-nums">
-                  {metrics.measuredUpperSidebandV.toFixed(3)}{' '}
-                  <span className="text-xs font-normal text-slate-500">V</span>
+                <div className="mt-1 font-mono text-base font-semibold text-slate-900 tabular-nums">
+                  {shMetrics.ifActualFreqHz.toFixed(0)} / {shMetrics.imageFreqHz.toFixed(0)} Hz
                 </div>
                 <div className="mt-0.5 font-mono text-[11px] text-slate-500 tabular-nums">
-                  Theory (Ac·μ/2): {metrics.theoreticalSidebandV.toFixed(3)} V
+                  Img Rej: {shMetrics.rfImageRejectionDb.toFixed(1)} dB
                 </div>
               </div>
 
               <div className="rounded-md bg-slate-50 p-3">
                 <div className="text-[11px] uppercase tracking-wider text-slate-500">
-                  Detector Correlation (ρ)
+                  Link Fidelity (ρ / RMSE)
                 </div>
-                <div className="mt-1 font-mono text-sm font-semibold text-slate-900 tabular-nums">
-                  Env: {metrics.envelopeCorrelation.toFixed(3)}
+                <div className="mt-1 font-mono text-base font-semibold text-emerald-700 tabular-nums">
+                  ρ = {shMetrics.correlation.toFixed(4)}
                 </div>
-                <div className="mt-0.5 font-mono text-sm font-semibold text-emerald-700 tabular-nums">
-                  Coh: {metrics.coherentCorrelation.toFixed(3)}
+                <div className="mt-0.5 font-mono text-[11px] text-slate-500 tabular-nums">
+                  RMSE = {shMetrics.rmse.toFixed(4)} V
                 </div>
               </div>
             </div>
@@ -2131,69 +1846,59 @@ export function AMModulationLab() {
         </div>
       </div>
 
-      {/* Educational Theory & Experiments */}
+      {/* Educational Theory & Guided Experiments */}
       <LabEducationalPanel
-        title="Conventional AM Theory, Audio/Video Inputs & Detection"
-        summary="In conventional Amplitude Modulation (DSB-FC), the instantaneous carrier envelope varies linearly with the normalized message signal m_n(t) — whether generated mathematically, decoded from an audio file, or extracted from a video scanline. When μ ≤ 1, a diode-RC peak detector accurately recovers m(t); when μ > 1, envelope fold-over distortion requires coherent synchronous detection."
+        title="Conventional AM (DSB-FC) & Superheterodyne Receiver Theory"
+        summary="In Conventional Amplitude Modulation, the transmitter generates s(t) = Ac[1 + μ·m_n(t)]cos(2πfct). After propagating through an impaired multi-noise channel (Thermal kTB, AWGN, Impulse bursts, Narrowband interference, bandwidth limiting, and fading), the 9-stage Superheterodyne receiver selects the RF channel, amplifies via a low-noise LNA, downconverts with an LO/Mixer to a fixed Intermediate Frequency (IF), filters adjacent stations, and recovers m(t) via Envelope or Coherent detection."
         equations={[
           {
-            label: 'Conventional AM Time-Domain Signal',
+            label: 'Conventional AM Transmitter & Sidebands',
             formula:
-              's(t) = Ac [1 + μ·m_n(t)] cos(2πfc t)   |   r(t) = g·s(t) + n(t)',
+              's(t) = Ac [1 + μ·m_n(t)] cos(2πfc t)   |   BAM = 2W   |   Pt = Pc (1 + μ²·P_mn)',
             description:
-              'Carrier amplitude Ac, modulation index μ = Am/Ac (when linked), channel gain g, and AWGN n(t).',
+              'Modulation index μ = Am/Ac (or depth 100·μ%). Envelope distortion occurs above μ = 1.0 (100%).',
           },
           {
-            label: 'AM Bandwidth & Power Distribution',
+            label: 'Multi-Source Channel & Thermal Floor',
             formula:
-              'BAM = 2W   |   Pt = Pc (1 + μ²·P_mn),   Pc = Ac²/2,   η = Psb / Pt',
+              'N_thermal = k·T·B   |   r(t) = H_ch{s(t)} + n_thermal(t) + n_awgn(t) + n_imp(t) + i_nb(t)',
             description:
-              'Two symmetric sidebands occupy [fc − W, fc + W]; single-tone sine efficiency peaks at 33.33% when μ = 1.',
+              'Combines Boltzmann thermal noise, calibrated AWGN, random impulse bursts, and narrowband interference.',
           },
           {
-            label: 'Envelope RC Constraint & Coherent Product',
+            label: 'Superheterodyne Mixing & Friis NF',
             formula:
-              '1/fc ≪ τ = RC ≪ 1/W   |   v_coh(t) = LPF{ r(t) · 2 cos(2πfc t + Δφ) } − DC',
+              'f_LO = f_RF ± f_IF   |   f_image = f_RF ± 2f_IF   |   F_tot = F1 + (F2−1)/G1 + (F3−1)/(G1 G2) + …',
             description:
-              'Coherent output scales by cos(Δφ); Δφ = 90° produces the quadrature null.',
+              'RF preselector suppresses f_image before mixing; narrow IF filter rejects adjacent-channel interferers.',
           },
         ]}
         parameterNotes={[
           {
-            name: 'Message Amplitude (Am)',
-            unit: 'V',
-            role: 'Peak amplitude of conditioned baseband message m(t).',
+            name: 'Modulation Index (μ) / Depth (%)',
+            unit: '— / %',
+            role: 'Controls AM envelope depth; μ > 1 causes envelope phase reversal distortion.',
           },
           {
-            name: 'Carrier Amplitude (Ac)',
-            unit: 'V',
-            role: 'Unmodulated carrier peak voltage; sets Pc = Ac²/2.',
+            name: 'Thermal Noise (k·T·B) & AWGN',
+            unit: 'K / Hz / dB',
+            role: 'Models physical front-end thermal floor alongside broadband Gaussian channel noise.',
           },
           {
-            name: 'Modulation Index (μ)',
-            unit: '—',
-            role: 'Depth of modulation. μ < 1 under, μ = 1 critical, μ > 1 over-modulated.',
-          },
-          {
-            name: 'Channel Gain (g) & SNR',
-            unit: '× / dB',
-            role: 'Simulates path attenuation and additive white Gaussian noise.',
-          },
-          {
-            name: 'Envelope τ & LO Δφ',
-            unit: 'ms / deg',
-            role: 'Controls RC diagonal clipping vs. coherent synchronous phase alignment.',
+            name: '9-Stage Superheterodyne Plan',
+            unit: 'Hz / dB',
+            role: 'Click Stages 1–9 in the Receiver tab to adjust RF/IF filters, LO injection, LNA NF, Diode-RC/Coherent detector, and Stage 9 Audio Gain.',
           },
         ]}
         experiments={[
           {
-            title: '1. Over-modulation Distortion (μ = 1.5)',
-            goal: 'Set μ = 1.5 and compare the Diode Envelope Detector against the Coherent Detector.',
+            title: '1. Over-modulation (μ = 1.50): Diode Envelope vs. Coherent',
+            goal: 'Set μ = 1.50 (150%), open Stage 7 in the 9-Stage Superheterodyne Receiver, and switch between Diode-RC Envelope and Coherent Product detection.',
             expectedObservation:
-              'The AM envelope folds over at 180° carrier phase reversals. The envelope detector suffers strong harmonic distortion (ρ drops, RMSE spikes), while the coherent detector still recovers a clean waveform (ρ ≈ 1.000).',
+              'The Diode-RC envelope detector distorts during carrier phase reversals, while Coherent Product detection faithfully recovers m(t).',
             onApply: () => {
-              setIsSteppingFrames(false);
               setInputSource('math');
+              const sh = createAmSuperhetDefaults('math');
               setParams({
                 ...DEFAULT_AM_PARAMS,
                 messageAmplitude: 3.0,
@@ -2201,62 +1906,55 @@ export function AMModulationLab() {
                 modulationIndex: 1.5,
                 linkModulationIndex: true,
               });
-              setActiveStageTab('demod');
+              setSuperhetParams({
+                ...sh,
+                amModIndex: 1.5,
+                amDetectorType: 'envelope',
+                useDiodeRcEnvelope: true,
+              });
+              setActiveStageTab('receiver');
             },
           },
           {
-            title: '2. Audio AM Transmission Under AWGN',
-            goal: 'Switch to Audio Input, enable AWGN at 12 dB SNR, and compare Envelope vs. Coherent audio playback.',
+            title: '2. Full-Duration Audio AM Through Multi-Noise Channel',
+            goal: 'Switch to Audio Input with AWGN + Impulse noise enabled and listen to Original vs. Superheterodyne Recovered WAV players.',
             expectedObservation:
-              'Both time-domain traces and audio playback reveal audible background noise floor and clearer coherent recovery at lower SNR.',
+              'The entire audio clip plays end-to-end with zero 2-second cap, exhibiting realistic channel noise and IF/LPF noise suppression.',
             onApply: () => {
               handleSelectInputSource('audio');
-              setParams((p) => ({
+              setSuperhetParams((p) => ({
                 ...p,
+                channelMode: 'impaired',
                 noiseEnabled: true,
-                channelSnrDb: 12,
-                channelGain: 0.75,
-                modulationIndex: 0.85,
-                messageAmplitude: 1.7,
-                carrierAmplitude: 2.0,
-                carrierFrequency: 6000,
-                samplingRate: 36000,
-                messageBandwidthHz: 1800,
-                lpfCutoffHz: 2200,
-                envelopeTauMs: 0.4,
+                channelSnrDb: 14,
+                impulseNoiseEnabled: true,
+                impulseAmplitude: 0.9,
+                impulseRatePerSec: 12,
               }));
-              setActiveStageTab('mod');
+              setActiveStageTab('receiver');
             },
           },
           {
-            title: '3. Video Scanline & Frame Reconstruction',
-            goal: 'Switch to Video Input and process a video frame in Luminance or RGB with μ = 0.8.',
+            title: '3. Full-Sequence Video AM Frame Reconstruction',
+            goal: 'Switch to Video Input and step or play the synchronized Original vs. Superheterodyne Recovered video canvases.',
             expectedObservation:
-              'Scanline features (color-bar steps, spatial grating, moving disc) modulate the AM carrier and reconstruct into the recovered frame canvas.',
+              'Every frame is modulated, propagated, demodulated, and played back in order at matching FPS with PSNR and SSIM telemetry.',
             onApply: () => {
               handleSelectInputSource('video');
-              setParams((p) => ({
+              setSuperhetParams((p) => ({
                 ...p,
+                channelMode: 'impaired',
                 noiseEnabled: true,
-                channelSnrDb: 28,
-                channelGain: 0.9,
-                modulationIndex: 0.8,
-                messageAmplitude: 1.6,
-                carrierAmplitude: 2.0,
-                carrierFrequency: 800,
-                samplingRate: 8000,
-                messageBandwidthHz: 140,
-                lpfCutoffHz: 160,
-                envelopeTauMs: 5.0,
+                channelSnrDb: 26,
               }));
-              setActiveStageTab('mod');
+              setActiveStageTab('receiver');
             },
           },
         ]}
         helpSteps={[
-          'Select Math Signal, Audio Input, or Video Input at the top to choose your message source m(t).',
-          'In Audio or Video mode, upload your own file or use the built-in sample, adjust carrier, μ, channel SNR, and detector parameters, and inspect all 7 stages.',
-          'Open the Test Suite tab to run automated verification checks across mathematical, audio, and video AM transmission.',
+          'Select Mathematical Signal (including Continuous-Time & Custom Expressions), Full-Duration Audio, or Full-Sequence Video.',
+          'Configure Stage 1 (AM Transmitter μ / Ac / fc), Stage 2 (Thermal / AWGN / Impulse / Narrowband Channel), and click Stages 1–9 in Stage 3 (Superheterodyne Receiver).',
+          'Open Performance Analysis for SNR/MSE/Friis NF/audio-video fidelity metrics, or run the automated Test Suite.',
         ]}
       />
     </div>

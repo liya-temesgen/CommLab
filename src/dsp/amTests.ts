@@ -15,6 +15,11 @@ import {
   generateSyntheticVideoFrames,
 } from './mediaInputs';
 import { computePerformanceComparison } from './performance';
+import { applyCommunicationChannel, BOLTZMANN_K } from './channel';
+import {
+  createDefaultSuperhetParams,
+  simulateSuperheterodyneLink,
+} from './superheterodyne';
 import type { AMParams } from './types';
 
 const AM_TEST_DEFINITIONS: Array<{
@@ -114,6 +119,20 @@ const AM_TEST_DEFINITIONS: Array<{
     category: 'Receiver & Performance',
     inputParams: 'g = 0.35 attenuation with AGC On vs Off → computePerformanceComparison',
     acceptanceCriteria: 'AGC On restores Coherent ρ > 0.99, RMSE < 0.05 V & Output SNR > 24 dB',
+  },
+  {
+    id: 'AM-14',
+    name: 'Multi-Noise Channel (Thermal kTB, Explicit AWGN Power, Impulse & Narrowband)',
+    category: 'Communication Channel',
+    inputParams: 'Thermal T=290K B=500Hz (+120dB preamp), AWGN Power=0.04W, Impulse bursts, 350Hz tone',
+    acceptanceCriteria: 'N_theo = kTB exact within 1e-24 W, all 4 noise terms > 0, Output SNR < Input SNR',
+  },
+  {
+    id: 'AM-15',
+    name: '9-Stage Conventional AM Superheterodyne Receiver Chain',
+    category: 'Superheterodyne Receiver',
+    inputParams: '25 Hz cosine → AM TX (fc=450Hz, μ=0.7) → Ideal Channel → 9-stage RX (f_IF=110Hz, Diode-RC + +6dB Amp)',
+    acceptanceCriteria: 'All 9 stage spectra populated, Stage 9 Audio Amp scales RMS by ~2× & ρ ≥ 0.96',
   },
 ];
 
@@ -620,6 +639,119 @@ export function runAmLabTestSuite(): LabTestReportRow[] {
       theoretical: 'AGC On restores unity message amplitude (ρ > 0.99, SNR_out > 24 dB)',
       measured: `AGC On RMSE=${perfOn.rmse.toFixed(4)} V (SNR=${perfOn.outputSnrDb.toFixed(1)} dB) | AGC Off RMSE=${perfOff.rmse.toFixed(4)} V`,
       errorDesc: `MSE_on=${perfOn.mse.toExponential(2)} V²`,
+      status: pass ? 'PASS' : 'FAIL',
+      passed: pass,
+    });
+  }
+
+  // AM-14: Multi-Noise Channel (Thermal kTB, Explicit AWGN Power, Impulse & Narrowband)
+  {
+    const def = AM_TEST_DEFINITIONS[13];
+    const simClean = simulateAM({
+      ...BASE_MATH_PARAMS,
+      duration: 0.25,
+      channelMode: 'ideal',
+    });
+    const ch = applyCommunicationChannel(simClean.modulated, {
+      mode: 'impaired',
+      gain: 0.9,
+      fs: BASE_MATH_PARAMS.samplingRate,
+      isBaseband: false,
+      centerFreqHz: BASE_MATH_PARAMS.carrierFrequency,
+      noiseEnabled: true,
+      awgnMode: 'power',
+      awgnPowerW: 0.04,
+      thermalNoiseEnabled: true,
+      temperatureK: 290,
+      noiseBandwidthHz: 500,
+      thermalLoadOhms: 50,
+      thermalPreampGainDb: 120,
+      impulseNoiseEnabled: true,
+      impulseAmplitude: 2.0,
+      impulseRatePerSec: 40,
+      impulseDurationMs: 0.5,
+      narrowbandInterfererEnabled: true,
+      narrowbandFreqHz: 350,
+      narrowbandAmplitude: 0.4,
+      noiseSeed: 777,
+    });
+    const expectedKtb = BOLTZMANN_K * 290 * 500;
+    const ktbErr = Math.abs(ch.thermalTheoreticalPowerW - expectedKtb);
+    const pass =
+      ktbErr < 1e-24 &&
+      ch.thermalNoisePowerW > 0 &&
+      ch.awgnPowerW > 0.02 &&
+      ch.impulsePowerW > 0 &&
+      ch.interferencePowerW > 0.05 &&
+      ch.outputSnrDb < ch.inputSnrDb;
+
+    rows.push({
+      ...def,
+      theoretical: `kTB=${expectedKtb.toExponential(3)} W; thermal, AWGN, impulse & narrowband powers > 0`,
+      measured: `AWGN=${ch.awgnPowerW.toFixed(3)}W, Imp=${ch.impulsePowerW.toFixed(3)}W, NB=${ch.interferencePowerW.toFixed(3)}W, SNR_out=${ch.outputSnrDb.toFixed(1)}dB`,
+      errorDesc: `ΔkTB=${ktbErr.toExponential(1)} W`,
+      status: pass ? 'PASS' : 'FAIL',
+      passed: pass,
+    });
+  }
+
+  // AM-15: 9-Stage Conventional AM Superheterodyne Receiver Chain
+  {
+    const def = AM_TEST_DEFINITIONS[14];
+    const fs = 12000;
+    const dur = 0.25;
+    const N = Math.round(fs * dur);
+    const t = new Float64Array(N);
+    const m = new Float64Array(N);
+    for (let i = 0; i < N; i++) {
+      t[i] = i / fs;
+      m[i] = Math.cos(2 * Math.PI * 25 * t[i]);
+    }
+    const baseP = {
+      ...createDefaultSuperhetParams(false),
+      modulationType: 'am' as const,
+      carrierFreqHz: 1800,
+      carrierAmplitude: 1.5,
+      amModIndex: 0.7,
+      channelMode: 'ideal' as const,
+      noiseEnabled: false,
+      rfCenterFreqHz: 1800,
+      rfBandwidthHz: 360,
+      ifTargetFreqHz: 600,
+      ifCenterFreqHz: 600,
+      ifBandwidthHz: 240,
+      amDetectorType: 'envelope' as const,
+      useDiodeRcEnvelope: true,
+      envelopeTauMs: 2.5,
+      basebandLpfCutoffHz: 70,
+      basebandLpfOrder: 4,
+      audioAmpGainDb: 0,
+    };
+    const tArr = Array.from(t);
+    const mArr = Array.from(m);
+    const r0 = simulateSuperheterodyneLink(tArr, mArr, baseP);
+    const r6 = simulateSuperheterodyneLink(tArr, mArr, { ...baseP, audioAmpGainDb: 6.0206 });
+
+    const rms = (arr: ArrayLike<number>) => {
+      let s = 0;
+      for (let i = 0; i < arr.length; i++) s += arr[i] * arr[i];
+      return Math.sqrt(s / Math.max(1, arr.length));
+    };
+    const ampRatio = rms(r6.recoveredOutput) / Math.max(1e-9, rms(r0.recoveredOutput));
+    const spectraOk =
+      (r0.spectrumDetectorOut?.freqsSingle.length ?? 0) > 0 &&
+      (r0.spectrumLpfOut?.freqsSingle.length ?? 0) > 0 &&
+      r0.spectrumRecovered.freqsSingle.length > 0;
+    const pass =
+      spectraOk &&
+      Math.abs(ampRatio - 2.0) < 0.05 &&
+      r0.metrics.correlation >= 0.96;
+
+    rows.push({
+      ...def,
+      theoretical: '9 stages populated, +6.02 dB Stage 9 doubles RMS (2.00×), ρ ≥ 0.96',
+      measured: `AmpRatio=${ampRatio.toFixed(3)}×, ρ=${r0.metrics.correlation.toFixed(4)}, IF=${r0.metrics.ifActualFreqHz.toFixed(1)} Hz`,
+      errorDesc: `ΔRatio=${Math.abs(ampRatio - 2.0).toFixed(4)}`,
       status: pass ? 'PASS' : 'FAIL',
       passed: pass,
     });

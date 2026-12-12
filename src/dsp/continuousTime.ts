@@ -1,4 +1,9 @@
 import { fftInPlace, nextPowerOfTwo } from './fft';
+import {
+  evalMathAst,
+  validateMathExpression,
+  type MathExprNode,
+} from './mathExpression';
 
 export type CTSignalType =
   | 'sine'
@@ -11,7 +16,8 @@ export type CTSignalType =
   | 'square'
   | 'triangle'
   | 'sawtooth'
-  | 'composite';
+  | 'composite'
+  | 'expression';
 
 export type CTComponentType =
   | 'sine'
@@ -48,6 +54,9 @@ export interface CTSignalParams {
   comp1: CTCompositeComponent;
   comp2: CTCompositeComponent;
   comp3: CTCompositeComponent;
+  // User-defined mathematical expression & sampling control
+  expressionText?: string;
+  samplingRateHz?: number;
   // Transform view controls
   maxFreqHz: number; // Frequency display span [-fmax, +fmax]
 }
@@ -60,6 +69,8 @@ export interface CTSignalData {
   meanValue: number;
   peakMax: number;
   peakMin: number;
+  samplingRateHz?: number;
+  expressionError?: string | null;
 }
 
 export interface CTFourierResult {
@@ -70,6 +81,10 @@ export interface CTFourierResult {
   imag: number[];
   dominantFrequencies: { frequencyHz: number; magnitude: number }[];
   theoreticalSummary: string;
+  samplingFrequencyHz?: number;
+  frequencyResolutionHz?: number;
+  bandwidthHz?: number;
+  fftCtftRelationNote?: string;
 }
 
 export interface CTHilbertResult {
@@ -119,6 +134,21 @@ export function evaluateCompositeComponent(
     case 'step':
       return comp.amplitude * unitStep(tau);
   }
+}
+
+const exprAstCache = new Map<string, { ast: MathExprNode | null; error: string | null }>();
+
+export function getValidatedCTExpression(expressionText?: string): {
+  ast: MathExprNode | null;
+  error: string | null;
+} {
+  const key = (expressionText ?? 'A * cos(2 * pi * f * t)').trim();
+  const cached = exprAstCache.get(key);
+  if (cached) return cached;
+  const res = validateMathExpression(key);
+  if (exprAstCache.size > 64) exprAstCache.clear();
+  exprAstCache.set(key, res);
+  return res;
 }
 
 export function evaluateCTSignal(params: CTSignalParams, t: number): number {
@@ -173,6 +203,19 @@ export function evaluateCTSignal(params: CTSignalParams, t: number): number {
         evaluateCompositeComponent(params.comp3, t) +
         C
       );
+    case 'expression': {
+      const parsed = getValidatedCTExpression(params.expressionText);
+      if (!parsed.ast) {
+        return A * Math.cos(theta) + C;
+      }
+      const val = evalMathAst(parsed.ast, {
+        t: tau,
+        Am: A,
+        fm: params.frequencyHz,
+        phi: phiRad,
+      });
+      return Number.isFinite(val) ? Math.max(-100, Math.min(100, val)) + C : C;
+    }
   }
 }
 
@@ -254,42 +297,58 @@ export function formatCTEquation(params: CTSignalParams): string {
       formatComp(params.comp3);
       return `x(t) = ${parts.length > 0 ? parts.join(' + ') : '0.00'}${dcTerm}`;
     }
+    case 'expression': {
+      const expr = (params.expressionText ?? 'A * cos(2 * pi * f * t)').trim();
+      return `x(t) = ${expr}${dcTerm}`;
+    }
   }
 }
 
 export function generateCTSignal(params: CTSignalParams, numPoints = 1001): CTSignalData {
   const T = Math.max(0.2, params.durationSec);
+  const resolvedCount =
+    params.samplingRateHz && params.samplingRateHz > 0
+      ? Math.min(8001, Math.max(33, Math.round(T * params.samplingRateHz) + 1))
+      : numPoints;
   const tStart = -T / 2;
-  const dt = T / (numPoints - 1);
+  const dt = T / (resolvedCount - 1);
+  const samplingRateHz = (resolvedCount - 1) / T;
 
-  const t: number[] = new Array(numPoints);
-  const x: number[] = new Array(numPoints);
+  const t: number[] = new Array(resolvedCount);
+  const x: number[] = new Array(resolvedCount);
 
   let energySum = 0;
   let meanSum = 0;
   let peakMax = -Infinity;
   let peakMin = Infinity;
 
-  for (let i = 0; i < numPoints; i++) {
+  for (let i = 0; i < resolvedCount; i++) {
     const ti = tStart + i * dt;
     const xi = evaluateCTSignal(params, ti);
     t[i] = ti;
     x[i] = xi;
-    const weight = i === 0 || i === numPoints - 1 ? 0.5 : 1;
+    const weight = i === 0 || i === resolvedCount - 1 ? 0.5 : 1;
     energySum += weight * xi * xi * dt;
     meanSum += xi;
     if (xi > peakMax) peakMax = xi;
     if (xi < peakMin) peakMin = xi;
   }
 
+  const exprCheck =
+    params.signalType === 'expression'
+      ? getValidatedCTExpression(params.expressionText).error
+      : null;
+
   return {
     t,
     x,
     equationText: formatCTEquation(params),
     energyEstimate: energySum,
-    meanValue: meanSum / numPoints,
+    meanValue: meanSum / resolvedCount,
     peakMax,
     peakMin,
+    samplingRateHz,
+    expressionError: exprCheck,
   };
 }
 
@@ -304,15 +363,20 @@ export function computeContinuousFourierTransform(
   numFreqPoints = 401
 ): CTFourierResult {
   const T = Math.max(0.2, params.durationSec);
+  const resolvedTimePoints =
+    params.samplingRateHz && params.samplingRateHz > 0
+      ? Math.min(8001, Math.max(33, Math.round(T * params.samplingRateHz) + 1))
+      : numTimePoints;
   const tStart = -T / 2;
-  const dt = T / (numTimePoints - 1);
+  const dt = T / (resolvedTimePoints - 1);
+  const samplingFrequencyHz = 1 / dt;
 
-  const tVals = new Float64Array(numTimePoints);
-  const xWeighted = new Float64Array(numTimePoints);
-  for (let i = 0; i < numTimePoints; i++) {
+  const tVals = new Float64Array(resolvedTimePoints);
+  const xWeighted = new Float64Array(resolvedTimePoints);
+  for (let i = 0; i < resolvedTimePoints; i++) {
     const ti = tStart + i * dt;
     tVals[i] = ti;
-    const w = i === 0 || i === numTimePoints - 1 ? 0.5 * dt : dt;
+    const w = i === 0 || i === resolvedTimePoints - 1 ? 0.5 * dt : dt;
     xWeighted[i] = evaluateCTSignal(params, ti) * w;
   }
 
@@ -331,7 +395,7 @@ export function computeContinuousFourierTransform(
 
     let reAcc = 0;
     let imAcc = 0;
-    for (let i = 0; i < numTimePoints; i++) {
+    for (let i = 0; i < resolvedTimePoints; i++) {
       const xw = xWeighted[i];
       if (xw === 0) continue;
       const angle = twoPiF * tVals[i];
@@ -372,6 +436,25 @@ export function computeContinuousFourierTransform(
   // Check DC boundary or edges if needed
   peaks.sort((a, b) => b.magnitude - a.magnitude);
   const dominantFrequencies = peaks.slice(0, 6);
+
+  // Estimate 99% energy / significant spectral bandwidth for f >= 0
+  let posEnergyTotal = 0;
+  for (let k = 0; k < numFreqPoints; k++) {
+    if (f[k] >= 0) posEnergyTotal += magnitude[k] * magnitude[k];
+  }
+  let accEnergy = 0;
+  let bandwidthHz = 0;
+  if (posEnergyTotal > 1e-18) {
+    for (let k = 0; k < numFreqPoints; k++) {
+      if (f[k] < 0) continue;
+      accEnergy += magnitude[k] * magnitude[k];
+      if (accEnergy >= 0.99 * posEnergyTotal) {
+        bandwidthHz = f[k];
+        break;
+      }
+    }
+  }
+  const frequencyResolutionHz = 1 / T;
 
   let theoreticalSummary = '';
   switch (params.signalType) {
@@ -428,6 +511,11 @@ export function computeContinuousFourierTransform(
     case 'composite':
       theoreticalSummary = `By linearity of the Fourier Transform, X(f) = X₁(f) + X₂(f) + … — the spectrum is the complex sum of the individual signal spectra.`;
       break;
+    case 'expression':
+      theoreticalSummary = `Numerical CTFT of custom expression x(t) = ${(params.expressionText ?? '').trim()} over [−T/2, T/2] with sampling interval Δt = ${(
+        dt * 1000
+      ).toFixed(3)} ms (fs = ${samplingFrequencyHz.toFixed(1)} Hz).`;
+      break;
     default:
       theoreticalSummary = `Computed via direct numerical quadrature X(f) = ∫ x(t)e^(−j2πft) dt over the observation interval [−T/2, T/2].`;
   }
@@ -440,6 +528,14 @@ export function computeContinuousFourierTransform(
     imag,
     dominantFrequencies,
     theoreticalSummary,
+    samplingFrequencyHz,
+    frequencyResolutionHz,
+    bandwidthHz,
+    fftCtftRelationNote: `Numerical quadrature X(f) ≈ Δt · Σ x[n]e^(−j2πfnΔt) with Δt = ${(
+      dt * 1000
+    ).toFixed(3)} ms (fs = ${samplingFrequencyHz.toFixed(
+      1
+    )} Hz) and Rayleigh resolution Δf = 1/T = ${frequencyResolutionHz.toFixed(3)} Hz.`,
   };
 }
 
@@ -472,13 +568,17 @@ export function computeContinuousHilbert(
   numPoints = 801
 ): CTHilbertResult {
   const T = Math.max(0.2, params.durationSec);
-  const dt = T / (numPoints - 1);
+  const count =
+    params.samplingRateHz && params.samplingRateHz > 0
+      ? Math.min(4001, Math.max(33, Math.round(T * params.samplingRateHz) + 1))
+      : numPoints;
+  const dt = T / (count - 1);
   const tStart = -T / 2;
 
   // Extend evaluation over a 5x wider symmetric domain [-2.5T, +2.5T]
   // to eliminate boundary effects inside the displayed [-T/2, +T/2] interval.
-  const padEachSide = Math.round(numPoints * 2);
-  const totalDomainLen = numPoints + 2 * padEachSide;
+  const padEachSide = Math.round(count * 2);
+  const totalDomainLen = count + 2 * padEachSide;
   const fftLen = nextPowerOfTwo(totalDomainLen);
 
   const periodic = isPeriodicType(params);
@@ -523,17 +623,17 @@ export function computeContinuousHilbert(
   }
   fftInPlace(re, im, true);
 
-  const t: number[] = new Array(numPoints);
-  const x: number[] = new Array(numPoints);
-  const hilbert: number[] = new Array(numPoints);
-  const analyticReal: number[] = new Array(numPoints);
-  const analyticImag: number[] = new Array(numPoints);
-  const instAmp: number[] = new Array(numPoints);
-  const instPhaseRad: number[] = new Array(numPoints);
-  const instPhaseDeg: number[] = new Array(numPoints);
-  const instFreqHz: number[] = new Array(numPoints);
+  const t: number[] = new Array(count);
+  const x: number[] = new Array(count);
+  const hilbert: number[] = new Array(count);
+  const analyticReal: number[] = new Array(count);
+  const analyticImag: number[] = new Array(count);
+  const instAmp: number[] = new Array(count);
+  const instPhaseRad: number[] = new Array(count);
+  const instPhaseDeg: number[] = new Array(count);
+  const instFreqHz: number[] = new Array(count);
 
-  for (let i = 0; i < numPoints; i++) {
+  for (let i = 0; i < count; i++) {
     const ti = tStart + i * dt;
     const xi = evaluateCTSignal(params, ti);
     const hi = im[padEachSide + i];
@@ -545,33 +645,31 @@ export function computeContinuousHilbert(
     analyticReal[i] = xi;
     analyticImag[i] = hi;
 
-    // For instantaneous amplitude/phase/frequency, use AC analytic pair (xi - C, hi) if DC offset exists,
-    // or full (xi, hi). Using full z(t) matches z(t) = x(t) + j H{x(t)} directly.
     instAmp[i] = Math.hypot(xi, hi);
     instPhaseRad[i] = Math.atan2(hi, xi);
   }
 
   // Unwrap instantaneous phase for smooth continuous-time phase & derivative
-  const unwrapped = new Float64Array(numPoints);
+  const unwrapped = new Float64Array(count);
   unwrapped[0] = instPhaseRad[0];
-  for (let i = 1; i < numPoints; i++) {
+  for (let i = 1; i < count; i++) {
     let diff = instPhaseRad[i] - instPhaseRad[i - 1];
     while (diff > Math.PI) diff -= 2 * Math.PI;
     while (diff < -Math.PI) diff += 2 * Math.PI;
     unwrapped[i] = unwrapped[i - 1] + diff;
   }
 
-  for (let i = 0; i < numPoints; i++) {
+  for (let i = 0; i < count; i++) {
     instPhaseDeg[i] = (unwrapped[i] * 180) / Math.PI;
   }
 
   // Central difference for instantaneous frequency f_i(t) = (1 / 2pi) * d(theta)/dt
-  for (let i = 0; i < numPoints; i++) {
+  for (let i = 0; i < count; i++) {
     if (instAmp[i] < 1e-4) {
       instFreqHz[i] = 0;
     } else if (i === 0) {
       instFreqHz[i] = (unwrapped[1] - unwrapped[0]) / (2 * Math.PI * dt);
-    } else if (i === numPoints - 1) {
+    } else if (i === count - 1) {
       instFreqHz[i] = (unwrapped[i] - unwrapped[i - 1]) / (2 * Math.PI * dt);
     } else {
       instFreqHz[i] = (unwrapped[i + 1] - unwrapped[i - 1]) / (4 * Math.PI * dt);
@@ -584,11 +682,10 @@ export function computeContinuousHilbert(
     (params.signalType === 'sine' || params.signalType === 'cosine') &&
     Math.abs(params.dcOffset) < 1e-3
   ) {
-    // Expected quadrature orthogonality: x_hat(t) lags x(t) by 90 deg
     let dot = 0;
     let normX = 0;
     let normH = 0;
-    for (let i = 0; i < numPoints; i++) {
+    for (let i = 0; i < count; i++) {
       dot += x[i] * hilbert[i];
       normX += x[i] * x[i];
       normH += hilbert[i] * hilbert[i];

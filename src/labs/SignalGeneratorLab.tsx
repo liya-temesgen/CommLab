@@ -1,16 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
-  BarChart3,
   BookOpen,
   CheckCircle2,
   ClipboardCheck,
   Clock,
-  Columns2,
   FlaskConical,
   HelpCircle,
   Play,
-  Radio,
   RotateCcw,
   Sparkles,
   Waves,
@@ -19,7 +16,6 @@ import {
 import type { Data, Layout } from 'plotly.js';
 import { ControlSlider } from '../components/ControlSlider';
 import { FourierSeriesPanel } from '../components/FourierSeriesPanel';
-import { LabComparisonPanel } from '../components/LabComparisonPanel';
 import {
   AudioSourceControls,
   InputSourceSelector,
@@ -27,14 +23,13 @@ import {
   VideoTransmissionStageCard,
   type LabInputSource,
 } from '../components/MediaInputPanel';
-import { MultimediaPerformanceSection } from '../components/MultimediaSuperhetPanel';
-import { PerformanceAnalysisPanel } from '../components/PerformanceAnalysisPanel';
+import { MediaTransformStudio } from '../components/MediaTransformStudio';
 import { PlotlyChart } from '../components/PlotlyChart';
-import { SuperheterodynePanel } from '../components/SuperheterodynePanel';
 import {
   computeContinuousFourierTransform,
   computeContinuousHilbert,
   generateCTSignal,
+  getValidatedCTExpression,
   type CTComponentType,
   type CTCompositeComponent,
   type CTFourierResult,
@@ -48,10 +43,6 @@ import {
   runContinuousTimeTestSuite,
   type CTTestReportRow,
 } from '../dsp/continuousTimeTests';
-import {
-  createNotTestedMultimediaReport,
-  runMultimediaTestSuite,
-} from '../dsp/multimediaTests';
 import {
   computeSampledArrayCTFT,
   computeSampledArrayHilbert,
@@ -72,28 +63,34 @@ import {
   type VideoExtractionMode,
 } from '../dsp/mediaInputs';
 import { SIGNAL_COLORS, SIGNAL_FILLS } from '../dsp/signalColors';
-import {
-  processFullAudioSuperhet,
-  processFullVideoSuperhet,
-  type FullAudioSuperhetResult,
-  type FullVideoSuperhetResult,
-} from '../dsp/superhetMedia';
-import {
-  createDefaultSuperhetParams,
-  simulateSuperheterodyneLink,
-  type SuperhetParams,
-} from '../dsp/superheterodyne';
 import { createWavBlobFromMono, createWavBlobFromStereo } from '../dsp/webAudio';
 
 type CTInputSource = LabInputSource;
 
-type Lab1Section =
-  | 'signal-spectrum'
-  | 'fourier'
-  | 'hilbert'
-  | 'channel'
-  | 'performance'
-  | 'comparison';
+type Lab1Section = 'signal-spectrum' | 'fourier' | 'hilbert';
+
+const SIGNAL_TRANSFORM_TEST_IDS = new Set([
+  'CT-01',
+  'CT-02',
+  'CT-03',
+  'CT-04',
+  'CT-05',
+  'CT-06',
+  'CT-07',
+  'CT-08',
+  'CT-09',
+  'CT-10',
+  'CT-11',
+  'CT-12',
+  'CT-13',
+  'CT-14',
+  'CT-15',
+  'CT-16',
+  'CT-22',
+  'CT-23',
+  'CT-29',
+  'CT-30',
+]);
 
 export const DEFAULT_CT_PARAMS: CTSignalParams = {
   signalType: 'cosine',
@@ -134,21 +131,24 @@ export const DEFAULT_CT_PARAMS: CTSignalParams = {
     timeShiftSec: 0,
     expRate: -2.0,
   },
+  expressionText: '2 * cos(2 * pi * 4 * t) + sin(2 * pi * 7 * t)',
+  samplingRateHz: 500,
   maxFreqHz: 15,
 };
 
 const SIGNAL_OPTIONS: { id: CTSignalType; label: string }[] = [
   { id: 'sine', label: 'Sinusoidal' },
   { id: 'cosine', label: 'Cosine' },
+  { id: 'square', label: 'Square Wave' },
+  { id: 'triangle', label: 'Triangular Wave' },
+  { id: 'sawtooth', label: 'Sawtooth Wave' },
+  { id: 'composite', label: 'Composite Signal (Multi-Signal)' },
+  { id: 'expression', label: 'User-Defined Expression' },
   { id: 'exponential', label: 'Exponential' },
   { id: 'step', label: 'Unit Step' },
   { id: 'impulse', label: 'Unit Impulse' },
   { id: 'rect', label: 'Rectangular Pulse' },
   { id: 'ramp', label: 'Ramp' },
-  { id: 'square', label: 'Square Wave' },
-  { id: 'triangle', label: 'Triangular Wave' },
-  { id: 'sawtooth', label: 'Sawtooth Wave' },
-  { id: 'composite', label: 'Composite Signal' },
 ];
 
 const COMPONENT_TYPE_OPTIONS: { id: CTComponentType; label: string }[] = [
@@ -184,17 +184,11 @@ export function SignalGeneratorLab() {
     'experiments'
   );
   const [generationNonce, setGenerationNonce] = useState(0);
-  const [testReport, setTestReport] = useState<CTTestReportRow[]>(() => [
-    ...createNotTestedCTReport(),
-    ...createNotTestedMultimediaReport(),
-  ]);
-
-  // End-to-End Transmitter -> Channel -> Superheterodyne Receiver state (Parts 5 & 6)
-  const [superhetParams, setSuperhetParams] = useState<SuperhetParams>(() =>
-    createDefaultSuperhetParams(false)
+  const [testReport, setTestReport] = useState<CTTestReportRow[]>(() =>
+    createNotTestedCTReport().filter((r) => SIGNAL_TRANSFORM_TEST_IDS.has(r.id))
   );
 
-  // Audio Input State (default 3.0 s stereo clip > 2 s for full end-to-end verification)
+  // Audio Input State (default 3.0 s stereo clip)
   const [audioData, setAudioData] = useState<MultiChannelAudioData>(() =>
     generateSyntheticStereoTestAudio(44100, 3.0)
   );
@@ -204,19 +198,12 @@ export function SignalGeneratorLab() {
   const [audioIntervalSec, setAudioIntervalSec] = useState(0.06);
   const [audioMaxFreqHz, setAudioMaxFreqHz] = useState(1500);
   const [audioError, setAudioError] = useState<string | null>(null);
-  const [fullAudioResult, setFullAudioResult] = useState<FullAudioSuperhetResult | null>(null);
-  const [fullAudioProgress, setFullAudioProgress] = useState<{
-    pct: number;
-    detail: string;
-  } | null>(null);
-  const [fullAudioError, setFullAudioError] = useState<string | null>(null);
 
-  // Video Input State (default 3.0 s @ 10 fps = 30 frames > 2 s)
+  // Video Input State (default 3.0 s @ 10 fps = 30 frames)
   const [targetVideoFps, setTargetVideoFps] = useState(10);
   const initialVideo = useMemo(() => generateSyntheticVideoFrames(160, 120, 30, 3.0), []);
   const [videoMeta, setVideoMeta] = useState<ExtractedVideoMetadata>(initialVideo.metadata);
   const [videoFrames, setVideoFrames] = useState<ExtractedVideoFrameData[]>(initialVideo.frames);
-  const [videoAudioData, setVideoAudioData] = useState<MultiChannelAudioData | null>(null);
   const [videoObjectUrl, setVideoObjectUrl] = useState<string | null>(null);
   const [selectedFrameIdx, setSelectedFrameIdx] = useState(0);
   const [extractionMode, setExtractionMode] = useState<VideoExtractionMode>('horizontal');
@@ -231,36 +218,19 @@ export function SignalGeneratorLab() {
   const [isSteppingFrames, setIsSteppingFrames] = useState(false);
   const [videoProgress, setVideoProgress] = useState<number | null>(null);
   const [videoError, setVideoError] = useState<string | null>(null);
-  const [fullVideoResult, setFullVideoResult] = useState<FullVideoSuperhetResult | null>(null);
-  const [fullVideoProgress, setFullVideoProgress] = useState<{
-    pct: number;
-    detail: string;
-  } | null>(null);
-  const [fullVideoError, setFullVideoError] = useState<string | null>(null);
 
   const executeTestSuite = () => {
-    const ctRows = runContinuousTimeTestSuite();
-    setTestReport([...ctRows, ...createNotTestedMultimediaReport()]);
-    void runMultimediaTestSuite().then((mmRows) => {
-      setTestReport([...ctRows, ...mmRows]);
-    });
+    const ctRows = runContinuousTimeTestSuite().filter((r) =>
+      SIGNAL_TRANSFORM_TEST_IDS.has(r.id)
+    );
+    setTestReport(ctRows);
   };
 
   useEffect(() => {
-    let cancelled = false;
-    const ctRows = runContinuousTimeTestSuite();
-    setTestReport([...ctRows, ...createNotTestedMultimediaReport()]);
-    const timer = window.setTimeout(() => {
-      void runMultimediaTestSuite().then((mmRows) => {
-        if (!cancelled) {
-          setTestReport([...ctRows, ...mmRows]);
-        }
-      });
-    }, 200);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
+    const ctRows = runContinuousTimeTestSuite().filter((r) =>
+      SIGNAL_TRANSFORM_TEST_IDS.has(r.id)
+    );
+    setTestReport(ctRows);
   }, []);
 
   useEffect(() => {
@@ -294,13 +264,10 @@ export function SignalGeneratorLab() {
   const switchInputSource = (src: CTInputSource) => {
     setIsSteppingFrames(false);
     setInputSource(src);
-    setSuperhetParams(createDefaultSuperhetParams(src === 'audio'));
   };
 
   const handleAudioUpload = async (file: File) => {
     setAudioError(null);
-    setFullAudioResult(null);
-    setFullAudioError(null);
     try {
       const decoded = await decodeMultiChannelAudioFile(file);
       setAudioData(decoded);
@@ -317,8 +284,6 @@ export function SignalGeneratorLab() {
 
   const handleLoadSampleAudio = () => {
     setAudioError(null);
-    setFullAudioResult(null);
-    setFullAudioError(null);
     setAudioData(generateSyntheticStereoTestAudio(44100, 3.0));
     setAudioStartSec(0.2);
     setAudioIntervalSec(0.06);
@@ -327,8 +292,6 @@ export function SignalGeneratorLab() {
 
   const handleVideoUpload = async (file: File) => {
     setVideoError(null);
-    setFullVideoResult(null);
-    setFullVideoError(null);
     setIsSteppingFrames(false);
     setVideoProgress(0);
     const url = URL.createObjectURL(file);
@@ -344,7 +307,6 @@ export function SignalGeneratorLab() {
         extractAudioTrackFromVideoFile(file),
       ]);
       setVideoObjectUrl(url);
-      setVideoAudioData(embeddedAudio);
       setVideoMeta({
         ...extracted.metadata,
         hasAudioTrack: Boolean(embeddedAudio),
@@ -367,10 +329,7 @@ export function SignalGeneratorLab() {
     const sample = generateSyntheticVideoFrames(160, 120, 30, 3.0);
     setIsSteppingFrames(false);
     setVideoError(null);
-    setFullVideoResult(null);
-    setFullVideoError(null);
     setVideoObjectUrl(null);
-    setVideoAudioData(null);
     setVideoMeta(sample.metadata);
     setVideoFrames(sample.frames);
     setSelectedFrameIdx(0);
@@ -574,121 +533,6 @@ export function SignalGeneratorLab() {
     };
   }, [hilbertData, activeMaxFreq]);
 
-  // End-to-End Superheterodyne Simulation (only computed when in End-to-End views)
-  const isEndToEndView =
-    activeView === 'channel' ||
-    activeView === 'performance' ||
-    activeView === 'comparison';
-
-  const superhetResult = useMemo(() => {
-    if (!isEndToEndView) {
-      return null;
-    }
-    return simulateSuperheterodyneLink(signalData.t, signalData.x, superhetParams);
-  }, [isEndToEndView, signalData.t, signalData.x, superhetParams]);
-
-  // Full-Duration Audio End-to-End Superheterodyne Processing (no 2-second cap)
-  const [recAudioPlayUrl, setRecAudioPlayUrl] = useState<string | null>(null);
-  useEffect(() => {
-    if (inputSource !== 'audio' || !isEndToEndView) {
-      setFullAudioProgress(null);
-      return;
-    }
-    const controller = new AbortController();
-    let createdUrl: string | null = null;
-    const timer = window.setTimeout(() => {
-      setFullAudioError(null);
-      setFullAudioProgress({ pct: 0, detail: 'Initializing full audio link…' });
-      void processFullAudioSuperhet(audioData, audioChannel, preserveStereo, superhetParams, {
-        yieldToUi: true,
-        abortSignal: controller.signal,
-        onProgress: (pct, detail) => {
-          if (!controller.signal.aborted) {
-            setFullAudioProgress({ pct, detail });
-          }
-        },
-      })
-        .then((res) => {
-          if (controller.signal.aborted) return;
-          createdUrl = URL.createObjectURL(res.recoveredWavBlob);
-          setFullAudioResult(res);
-          setRecAudioPlayUrl(createdUrl);
-          setFullAudioProgress(null);
-        })
-        .catch((err) => {
-          if (controller.signal.aborted) return;
-          setFullAudioError(err instanceof Error ? err.message : 'Audio transmission failed.');
-          setFullAudioProgress(null);
-        });
-    }, 90);
-
-    return () => {
-      window.clearTimeout(timer);
-      controller.abort();
-      if (createdUrl) URL.revokeObjectURL(createdUrl);
-    };
-  }, [inputSource, isEndToEndView, audioData, audioChannel, preserveStereo, superhetParams]);
-
-  // Full-Sequence Frame-by-Frame Video (+ Embedded Audio) Superheterodyne Processing
-  const [videoRecAudioUrl, setVideoRecAudioUrl] = useState<string | null>(null);
-  useEffect(() => {
-    if (inputSource !== 'video' || !isEndToEndView || videoFrames.length === 0) {
-      setFullVideoProgress(null);
-      return;
-    }
-    const controller = new AbortController();
-    let createdAudioUrl: string | null = null;
-    const timer = window.setTimeout(() => {
-      setFullVideoError(null);
-      setFullVideoProgress({ pct: 0, detail: 'Initializing full video link…' });
-      void processFullVideoSuperhet(videoFrames, videoMeta, superhetParams, {
-        scanMode: extractionMode,
-        component: videoComponent,
-        scanPosition,
-        videoAudio: videoAudioData,
-        yieldToUi: true,
-        abortSignal: controller.signal,
-        onProgress: (pct, detail) => {
-          if (!controller.signal.aborted) {
-            setFullVideoProgress({ pct, detail });
-          }
-        },
-      })
-        .then((res) => {
-          if (controller.signal.aborted) return;
-          setFullVideoResult(res);
-          if (res.audioResult) {
-            createdAudioUrl = URL.createObjectURL(res.audioResult.recoveredWavBlob);
-            setVideoRecAudioUrl(createdAudioUrl);
-          } else {
-            setVideoRecAudioUrl(null);
-          }
-          setFullVideoProgress(null);
-        })
-        .catch((err) => {
-          if (controller.signal.aborted) return;
-          setFullVideoError(err instanceof Error ? err.message : 'Video transmission failed.');
-          setFullVideoProgress(null);
-        });
-    }, 110);
-
-    return () => {
-      window.clearTimeout(timer);
-      controller.abort();
-      if (createdAudioUrl) URL.revokeObjectURL(createdAudioUrl);
-    };
-  }, [
-    inputSource,
-    isEndToEndView,
-    videoFrames,
-    videoMeta,
-    superhetParams,
-    extractionMode,
-    videoComponent,
-    scanPosition,
-    videoAudioData,
-  ]);
-
   const updateParam = <K extends keyof CTSignalParams>(key: K, value: CTSignalParams[K]) => {
     setParams((prev) => ({ ...prev, [key]: value }));
   };
@@ -708,7 +552,27 @@ export function SignalGeneratorLab() {
     params.signalType === 'cosine' ||
     params.signalType === 'square' ||
     params.signalType === 'triangle' ||
-    params.signalType === 'sawtooth';
+    params.signalType === 'sawtooth' ||
+    params.signalType === 'expression';
+
+  const exprValidation = useMemo(
+    () =>
+      params.signalType === 'expression'
+        ? getValidatedCTExpression(params.expressionText)
+        : { ast: null, error: null },
+    [params.signalType, params.expressionText]
+  );
+
+  const activeSamplingRateHz =
+    inputSource === 'math'
+      ? signalData.samplingRateHz ?? params.samplingRateHz ?? 500
+      : inputSource === 'audio'
+        ? audioData.sampleRate
+        : videoMeta.targetFps ?? videoFrames.length / Math.max(0.2, videoMeta.durationSec);
+
+  const freqResDisplayHz =
+    fourierData.frequencyResolutionHz ??
+    1 / Math.max(0.001, signalData.t.length > 1 ? signalData.t[signalData.t.length - 1] - signalData.t[0] : 1);
 
   const signalDurationDisplay =
     signalData.t.length > 1
@@ -1216,22 +1080,30 @@ export function SignalGeneratorLab() {
       },
     },
     {
-      id: 'exp-superhet-link',
-      title: '6. End-to-End Superheterodyne Receiver Link',
+      id: 'exp-custom-expr',
+      title: '6. User-Defined Expression & Sampling Resolution',
       objective:
-        'Transmit the active signal through a physical RF channel and recover it with the 9-stage Superheterodyne Receiver.',
+        'Evaluate custom algebraic combinations of signals and inspect CTFT frequency resolution Δf = 1/T alongside sampling rate fs.',
       instructions:
-        'Load this experiment to jump to Channel & Receiver, inspect Mixer sum/difference frequencies, RF preselector image rejection, and recovered output.',
+        'Load this experiment, modify the custom expression or adjust Sampling Frequency (fs) and Signal Duration (T), and inspect |X(f)|.',
       expectedObservation:
-        'RF carrier at 180 Hz mixes with LO at 225 Hz (high-side) down to IF = 45 Hz, passes through the IF filter, and recovers the original message.',
+        'Spectral peaks appear at the exact constituent frequencies of your expression while increasing T narrows mainlobes (smaller Δf = 1/T).',
       explanation:
-        'The superheterodyne architecture converts any tuned RF carrier to a fixed IF so high-selectivity IF filtering and stable demodulation work uniformly across stations.',
+        'Continuous-time numerical integration X(f) ≈ Δt Σ x[n]e^(−j2πfnΔt) agrees with analytical transforms whenever fs satisfies Nyquist (> 2 fmax).',
       apply: () => {
         setIsSteppingFrames(false);
         setInputSource('math');
-        setParams(DEFAULT_CT_PARAMS);
-        setSuperhetParams(createDefaultSuperhetParams(false));
-        setActiveView('channel');
+        setParams({
+          ...DEFAULT_CT_PARAMS,
+          signalType: 'expression',
+          expressionText: '2 * cos(2 * pi * 4 * t) + sin(2 * pi * 9 * t)',
+          samplingRateHz: 500,
+          durationSec: 2.0,
+          maxFreqHz: 15,
+        });
+        setActiveView('fourier');
+        setFourierMode('transform');
+        setFourierSubTab('mag-phase');
       },
     },
   ];
@@ -1360,6 +1232,48 @@ export function SignalGeneratorLab() {
             </select>
           </div>
 
+          {params.signalType === 'expression' && (
+            <div className="space-y-2 rounded-md border border-blue-200 bg-blue-50/40 p-3">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-[11px] font-semibold text-blue-950">
+                  Mathematical Expression x(t)
+                </label>
+                <span className="font-mono text-[10px] text-slate-500">
+                  t, A, f, phi, pi, sin, cos, sinc, exp
+                </span>
+              </div>
+              <input
+                type="text"
+                value={params.expressionText ?? ''}
+                onChange={(e) => updateParam('expressionText', e.target.value)}
+                placeholder="e.g. A * cos(2 * pi * f * t + phi) + 0.5 * sin(2 * pi * 9 * t)"
+                className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
+              />
+              {exprValidation.error && (
+                <div className="rounded border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] text-rose-700">
+                  Syntax error: {exprValidation.error}
+                </div>
+              )}
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  { label: 'Two-Tone', expr: '2 * cos(2 * pi * 4 * t) + sin(2 * pi * 7 * t)' },
+                  { label: 'AM Envelope', expr: 'A * (1 + 0.6 * cos(2 * pi * 1.5 * t)) * cos(2 * pi * f * t)' },
+                  { label: 'Damped Sine', expr: 'A * exp(-2.5 * abs(t)) * sin(2 * pi * f * t)' },
+                  { label: 'Sinc Pulse', expr: 'A * sinc(4 * t)' },
+                ].map((preset) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() => updateParam('expressionText', preset.expr)}
+                    className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[10px] font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div className="rounded-md border border-slate-200 bg-slate-50 p-3.5">
             <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
               Active Mathematical Equation
@@ -1399,14 +1313,6 @@ export function SignalGeneratorLab() {
             decimals={0}
             onChange={setAudioMaxFreqHz}
           />
-
-          {(inputSource === 'audio' || inputSource === 'video') && (
-            <MultimediaPerformanceSection
-              fullAudioResult={inputSource === 'audio' ? fullAudioResult : null}
-              fullVideoResult={inputSource === 'video' ? fullVideoResult : null}
-              selectedFrameIdx={selectedFrameIdx}
-            />
-          )}
         </div>
       )}
 
@@ -1614,8 +1520,19 @@ export function SignalGeneratorLab() {
       {inputSource === 'math' && (
         <div className="space-y-4 border-t border-slate-100 pt-4">
           <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-            Time &amp; Frequency Span
+            Time, Sampling &amp; Frequency Span
           </span>
+          <ControlSlider
+            label="Sampling Frequency (fs)"
+            value={params.samplingRateHz ?? 500}
+            min={50}
+            max={4000}
+            step={50}
+            unit="Hz"
+            decimals={0}
+            helperText={`Δt = ${(1000 / Math.max(50, params.samplingRateHz ?? 500)).toFixed(2)} ms · Nyquist = ${((params.samplingRateHz ?? 500) / 2).toFixed(0)} Hz`}
+            onChange={(v) => updateParam('samplingRateHz', v)}
+          />
           <ControlSlider
             label="Signal Duration (T)"
             value={params.durationSec}
@@ -1626,7 +1543,7 @@ export function SignalGeneratorLab() {
             decimals={1}
             helperText={`[−${(params.durationSec / 2).toFixed(1)}, +${(
               params.durationSec / 2
-            ).toFixed(1)}] s`}
+            ).toFixed(1)}] s · Δf = ${(1 / Math.max(0.2, params.durationSec)).toFixed(2)} Hz`}
             onChange={(v) => updateParam('durationSec', v)}
           />
           <ControlSlider
@@ -1738,21 +1655,19 @@ export function SignalGeneratorLab() {
     </>
   );
 
-  const sm = superhetResult?.metrics;
-
   return (
     <div className="space-y-6">
-      {/* Lab Header & Two-Group 6-Section Navigation */}
+      {/* Header & Pure Signal Analysis Navigation */}
       <div className="rounded-lg border border-slate-200 bg-white px-5 py-4 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="text-xl font-bold text-slate-900">
-              Lab 1: Continuous-Time Signal Analysis &amp; End-to-End Simulation
+              Signal &amp; Transform Library
             </h1>
             <p className="mt-0.5 text-xs text-slate-600">
-              Part I: Signal &amp; Spectrum, Fourier Analysis (Transform &amp; Series), and Hilbert
-              Transform. Part II: Full End-to-End TX → Channel → Superheterodyne Receiver,
-              Performance Analysis &amp; Comparison Mode.
+              End-to-End Communication Systems Simulator — Pure signal generation, Fourier Series
+              analysis &amp; reconstruction, Continuous-Time Fourier Transform (CTFT), and Hilbert
+              Transform for mathematical, audio, and video inputs.
             </p>
           </div>
 
@@ -1762,126 +1677,67 @@ export function SignalGeneratorLab() {
               setIsSteppingFrames(false);
               setInputSource('math');
               setParams(DEFAULT_CT_PARAMS);
-              setSuperhetParams(createDefaultSuperhetParams(false));
               setActiveView('signal-spectrum');
             }}
             className="flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
           >
             <RotateCcw className="h-3.5 w-3.5" />
-            Reset Lab
+            Reset Library
           </button>
         </div>
 
-        {/* 6 Organized Sections grouped cleanly into Analysis vs End-to-End Simulation */}
-        <div className="grid grid-cols-1 gap-3 border-t border-slate-100 pt-3 lg:grid-cols-2">
-          <div className="space-y-1.5">
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-              Signal Generation &amp; Mathematical Analysis
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setGenerationNonce((n) => n + 1);
-                  setActiveView('signal-spectrum');
-                }}
-                className={`flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
-                  activeView === 'signal-spectrum'
-                    ? 'border-purple-700 bg-purple-700 text-white'
-                    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-                }`}
-              >
-                <Activity className="h-3.5 w-3.5" />
-                1. Signal &amp; Spectrum
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setGenerationNonce((n) => n + 1);
-                  setActiveView('fourier');
-                }}
-                className={`flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
-                  activeView === 'fourier'
-                    ? 'border-cyan-700 bg-cyan-700 text-white'
-                    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-                }`}
-              >
-                <Waves className="h-3.5 w-3.5" />
-                2. Fourier Analysis
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setGenerationNonce((n) => n + 1);
-                  setActiveView('hilbert');
-                }}
-                className={`flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
-                  activeView === 'hilbert'
-                    ? 'border-teal-700 bg-teal-700 text-white'
-                    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-                }`}
-              >
-                <Sparkles className="h-3.5 w-3.5" />
-                3. Hilbert Transform
-              </button>
-            </div>
+        <div className="border-t border-slate-100 pt-3 space-y-1.5">
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+            Signal Generation &amp; Mathematical Transforms
           </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setGenerationNonce((n) => n + 1);
+                setActiveView('signal-spectrum');
+              }}
+              className={`flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
+                activeView === 'signal-spectrum'
+                  ? 'border-purple-700 bg-purple-700 text-white'
+                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <Activity className="h-3.5 w-3.5" />
+              1. Signal &amp; Spectrum
+            </button>
 
-          <div className="space-y-1.5">
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-              End-to-End Communication Simulation
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setGenerationNonce((n) => n + 1);
-                  setActiveView('channel');
-                }}
-                className={`flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
-                  activeView === 'channel'
-                    ? 'border-blue-600 bg-blue-600 text-white'
-                    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-                }`}
-              >
-                <Radio className="h-3.5 w-3.5" />
-                4. Channel &amp; Receiver
-              </button>
+            <button
+              type="button"
+              onClick={() => {
+                setGenerationNonce((n) => n + 1);
+                setActiveView('fourier');
+              }}
+              className={`flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
+                activeView === 'fourier'
+                  ? 'border-cyan-700 bg-cyan-700 text-white'
+                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <Waves className="h-3.5 w-3.5" />
+              2. Fourier Analysis (CTFT &amp; Series)
+            </button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setGenerationNonce((n) => n + 1);
-                  setActiveView('performance');
-                }}
-                className={`flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
-                  activeView === 'performance'
-                    ? 'border-slate-900 bg-slate-900 text-white'
-                    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-                }`}
-              >
-                <BarChart3 className="h-3.5 w-3.5" />
-                5. Performance Analysis
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setGenerationNonce((n) => n + 1);
-                  setActiveView('comparison');
-                }}
-                className={`flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
-                  activeView === 'comparison'
-                    ? 'border-emerald-700 bg-emerald-700 text-white'
-                    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-                }`}
-              >
-                <Columns2 className="h-3.5 w-3.5" />
-                6. Comparison Mode
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setGenerationNonce((n) => n + 1);
+                setActiveView('hilbert');
+              }}
+              className={`flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
+                activeView === 'hilbert'
+                  ? 'border-teal-700 bg-teal-700 text-white'
+                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              3. Hilbert Transform
+            </button>
           </div>
         </div>
       </div>
@@ -1896,7 +1752,7 @@ export function SignalGeneratorLab() {
             {renderMediaPreviewBanner()}
 
             {/* Readout Summary */}
-            <div className="grid grid-cols-2 gap-3 rounded-lg border border-slate-200 bg-white p-4 sm:grid-cols-6">
+            <div className="grid grid-cols-2 gap-3 rounded-lg border border-slate-200 bg-white p-4 sm:grid-cols-4 lg:grid-cols-7">
               <div className="rounded bg-slate-50 p-2.5">
                 <div className="text-[11px] text-slate-500">Signal Duration</div>
                 <div className="mt-0.5 font-mono text-sm font-semibold text-slate-900 tabular-nums">
@@ -1904,21 +1760,27 @@ export function SignalGeneratorLab() {
                 </div>
               </div>
               <div className="rounded bg-slate-50 p-2.5">
-                <div className="text-[11px] text-slate-500">Frequency Span</div>
+                <div className="text-[11px] text-slate-500">Sampling (fs)</div>
                 <div className="mt-0.5 font-mono text-sm font-semibold text-slate-900 tabular-nums">
-                  ±{activeMaxFreq} {inputSource === 'video' && extractionMode !== 'temporal-roi' ? 'cyc' : 'Hz'}
+                  {activeSamplingRateHz.toFixed(0)} Hz
                 </div>
               </div>
               <div className="rounded bg-slate-50 p-2.5">
-                <div className="text-[11px] text-slate-500">Peak Max</div>
+                <div className="text-[11px] text-slate-500">Resolution (Δf)</div>
                 <div className="mt-0.5 font-mono text-sm font-semibold text-slate-900 tabular-nums">
-                  {signalData.peakMax.toFixed(3)} V
+                  {freqResDisplayHz.toFixed(2)} Hz
                 </div>
               </div>
               <div className="rounded bg-slate-50 p-2.5">
-                <div className="text-[11px] text-slate-500">Peak Min</div>
+                <div className="text-[11px] text-slate-500">99% Bandwidth</div>
                 <div className="mt-0.5 font-mono text-sm font-semibold text-slate-900 tabular-nums">
-                  {signalData.peakMin.toFixed(3)} V
+                  {(fourierData.bandwidthHz ?? activeMaxFreq).toFixed(2)} Hz
+                </div>
+              </div>
+              <div className="rounded bg-slate-50 p-2.5">
+                <div className="text-[11px] text-slate-500">Peak Max / Min</div>
+                <div className="mt-0.5 font-mono text-xs font-semibold text-slate-900 tabular-nums">
+                  {signalData.peakMax.toFixed(2)} / {signalData.peakMin.toFixed(2)} V
                 </div>
               </div>
               <div className="rounded bg-slate-50 p-2.5">
@@ -2082,12 +1944,18 @@ export function SignalGeneratorLab() {
                 <div className="rounded-lg border border-slate-200 bg-white p-5 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h2 className="text-sm font-semibold text-slate-900">
-                      Dominant Spectral Peaks &amp; Transform Notes
+                      Dominant Spectral Peaks, Resolution &amp; FFT ↔ CTFT Relationship
                     </h2>
-                    <span className="text-xs text-slate-500">
-                      Duration T = {signalDurationDisplay.toFixed(2)} s · Span ±{activeMaxFreq}
+                    <span className="font-mono text-xs text-slate-500">
+                      fs = {activeSamplingRateHz.toFixed(1)} Hz · Δf = {freqResDisplayHz.toFixed(3)} Hz · BW ≈{' '}
+                      {(fourierData.bandwidthHz ?? activeMaxFreq).toFixed(2)} Hz
                     </span>
                   </div>
+                  {fourierData.fftCtftRelationNote && (
+                    <div className="rounded border border-cyan-200 bg-cyan-50/60 px-3 py-2 text-xs text-cyan-950">
+                      {fourierData.fftCtftRelationNote}
+                    </div>
+                  )}
                   <p className="text-xs leading-relaxed text-slate-700">
                     {fourierData.theoreticalSummary}
                   </p>
@@ -2107,10 +1975,40 @@ export function SignalGeneratorLab() {
                     </div>
                   )}
                 </div>
+
+                {(inputSource === 'audio' || inputSource === 'video') && (
+                  <MediaTransformStudio
+                    mode="ctft"
+                    mediaType={inputSource}
+                    audioData={audioData}
+                    audioChannel={audioChannel}
+                    preserveStereo={preserveStereo}
+                    videoMeta={videoMeta}
+                    videoFrames={videoFrames}
+                    videoComponent={videoComponent}
+                    scanRow={scanPosition}
+                  />
+                )}
               </div>
             </div>
           ) : (
-            <FourierSeriesPanel />
+            <FourierSeriesPanel
+              activeInputSource={inputSource}
+              onInputSourceChange={switchInputSource}
+              audioData={audioData}
+              audioChannel={audioChannel}
+              onAudioChannelChange={setAudioChannel}
+              audioStartSec={audioStartSec}
+              onAudioStartSecChange={setAudioStartSec}
+              videoFrames={videoFrames}
+              selectedFrameIdx={selectedFrameIdx}
+              onFrameIdxChange={setSelectedFrameIdx}
+              videoComponent={videoComponent}
+              onVideoComponentChange={setVideoComponent}
+              scanPosition={scanPosition}
+              onScanPositionChange={setScanPosition}
+              extractionMode={extractionMode}
+            />
           )}
         </div>
       )}
@@ -2212,331 +2110,22 @@ export function SignalGeneratorLab() {
                 {hilbertData.theoreticalRelationship}
               </p>
             </div>
-          </div>
-        </div>
-      )}
 
-      {/* ==================================================================
-          SECTION 4: CHANNEL & RECEIVER (Complete End-to-End Superheterodyne)
-         ================================================================== */}
-      {activeView === 'channel' && (
-        <div className="space-y-5">
-          {/* Message Source Selector Strip */}
-          <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                  Stage A: Message Source Selection
-                </div>
-                <div className="mt-0.5 font-mono text-xs text-slate-700">
-                  {signalData.equationText}
-                </div>
-              </div>
-              <div className="w-full sm:w-80">
-                <InputSourceSelector value={inputSource} onChange={switchInputSource} compact />
-              </div>
-            </div>
-
-            {inputSource === 'math' && (
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-4 border-t border-slate-100 pt-3">
-                <div>
-                  <label className="text-[11px] font-semibold text-slate-600 block mb-1">
-                    Waveform Type
-                  </label>
-                  <select
-                    value={params.signalType}
-                    onChange={(e) => updateParam('signalType', e.target.value as CTSignalType)}
-                    className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
-                  >
-                    {SIGNAL_OPTIONS.map((opt) => (
-                      <option key={opt.id} value={opt.id}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <ControlSlider
-                  label="Message Amplitude"
-                  value={params.amplitude}
-                  min={0.2}
-                  max={5.0}
-                  step={0.1}
-                  unit="V"
-                  decimals={1}
-                  onChange={(v) => updateParam('amplitude', v)}
-                />
-                {hasFrequency && (
-                  <ControlSlider
-                    label="Message Frequency"
-                    value={params.frequencyHz}
-                    min={0.5}
-                    max={20}
-                    step={0.5}
-                    unit="Hz"
-                    decimals={1}
-                    onChange={(v) => updateParam('frequencyHz', v)}
-                  />
-                )}
-                <ControlSlider
-                  label="Duration (T)"
-                  value={params.durationSec}
-                  min={0.5}
-                  max={4.0}
-                  step={0.5}
-                  unit="s"
-                  decimals={1}
-                  onChange={(v) => updateParam('durationSec', v)}
-                />
-              </div>
-            )}
-
-            {inputSource === 'audio' && (
-              <div className="border-t border-slate-100 pt-3">
-                <AudioSourceControls
-                  audioData={audioData}
-                  audioChannel={audioChannel}
-                  onChannelChange={setAudioChannel}
-                  audioStartSec={audioStartSec}
-                  onStartSecChange={setAudioStartSec}
-                  audioIntervalSec={audioIntervalSec}
-                  onIntervalSecChange={setAudioIntervalSec}
-                  maxIntervalSec={0.5}
-                  intervalHelperLabel="RF/IF Inspection Slice (ΔT) — full clip is transmitted below"
-                  onUploadFile={handleAudioUpload}
-                  onLoadSample={handleLoadSampleAudio}
-                  audioError={audioError}
-                  origPlayUrl={audioPlayUrl}
-                  preserveStereo={preserveStereo}
-                  onPreserveStereoChange={setPreserveStereo}
-                />
-              </div>
-            )}
-
-            {inputSource === 'video' && (
-              <div className="border-t border-slate-100 pt-3">
-                <VideoSourceControls
-                  videoMeta={videoMeta}
-                  frames={videoFrames}
-                  selectedFrameIdx={selectedFrameIdx}
-                  onFrameIdxChange={setSelectedFrameIdx}
-                  extractionMode={extractionMode}
-                  onExtractionModeChange={setExtractionMode}
-                  scanPosition={scanPosition}
-                  onScanPositionChange={setScanPosition}
-                  roiX={roiX}
-                  onRoiXChange={setRoiX}
-                  roiY={roiY}
-                  onRoiYChange={setRoiY}
-                  roiRadius={roiRadius}
-                  onRoiRadiusChange={setRoiRadius}
-                  videoComponent={videoComponent}
-                  onVideoComponentChange={setVideoComponent}
-                  onUploadFile={handleVideoUpload}
-                  onLoadSample={handleLoadSampleVideo}
-                  videoProgress={videoProgress}
-                  videoError={videoError}
-                  targetVideoFps={targetVideoFps}
-                  onTargetVideoFpsChange={setTargetVideoFps}
-                />
-              </div>
+            {(inputSource === 'audio' || inputSource === 'video') && (
+              <MediaTransformStudio
+                mode="hilbert"
+                mediaType={inputSource}
+                audioData={audioData}
+                audioChannel={audioChannel}
+                preserveStereo={preserveStereo}
+                videoMeta={videoMeta}
+                videoFrames={videoFrames}
+                videoComponent={videoComponent}
+                scanRow={scanPosition}
+              />
             )}
           </div>
-
-          {superhetResult && (
-            <SuperheterodynePanel
-              params={superhetParams}
-              onChange={setSuperhetParams}
-              result={superhetResult}
-              isAudio={inputSource === 'audio'}
-              isVideo={inputSource === 'video'}
-              audioData={audioData}
-              audioChannelLabel={audioChannel.toUpperCase()}
-              origAudioUrl={audioPlayUrl}
-              recAudioUrl={recAudioPlayUrl}
-              fullAudioResult={fullAudioResult}
-              fullAudioProgress={fullAudioProgress}
-              fullAudioError={fullAudioError}
-              videoFrames={videoFrames}
-              selectedFrameIdx={selectedFrameIdx}
-              onFrameIdxChange={setSelectedFrameIdx}
-              extractionMode={extractionMode}
-              scanPosition={scanPosition}
-              roiX={roiX}
-              roiY={roiY}
-              roiRadius={roiRadius}
-              videoComponent={videoComponent}
-              fullVideoResult={fullVideoResult}
-              fullVideoProgress={fullVideoProgress}
-              fullVideoError={fullVideoError}
-              videoRecAudioUrl={videoRecAudioUrl}
-            />
-          )}
         </div>
-      )}
-
-      {/* ==================================================================
-          SECTION 5: PERFORMANCE ANALYSIS (Complete Chain Metrics + Friis)
-         ================================================================== */}
-      {activeView === 'performance' && superhetResult && sm && (
-        <div className="space-y-5">
-          {/* Receiver & Link KPI Cards (Part 8) */}
-          <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
-              <div>
-                <h2 className="text-sm font-semibold text-slate-900">
-                  Superheterodyne &amp; End-to-End Link Budget Summary
-                </h2>
-                <p className="text-xs text-slate-500">
-                  Calculated directly from active {superhetParams.modulationType.toUpperCase()} TX,{' '}
-                  {superhetParams.channelMode.toUpperCase()} channel, and 9-stage Superheterodyne
-                  Receiver simulation.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setActiveView('channel')}
-                className="rounded border border-slate-300 bg-white px-3 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-              >
-                Tune Channel &amp; Receiver
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6">
-              <div className="rounded bg-slate-50 p-2.5">
-                <div className="text-[11px] text-slate-500">Transmitter Power</div>
-                <div className="font-mono text-xs font-semibold text-blue-700">
-                  {sm.txPowerW.toFixed(4)} W
-                </div>
-              </div>
-              <div className="rounded bg-slate-50 p-2.5">
-                <div className="text-[11px] text-slate-500">Channel Attenuation</div>
-                <div className="font-mono text-xs font-semibold text-slate-900">
-                  {sm.channelAttenuationDb.toFixed(2)} dB (g={superhetParams.channelMode === 'ideal' ? '1.00' : superhetParams.channelGain.toFixed(2)})
-                </div>
-              </div>
-              <div className="rounded bg-slate-50 p-2.5">
-                <div className="text-[11px] text-slate-500">RX Input / Output Power</div>
-                <div className="font-mono text-xs font-semibold text-slate-900">
-                  {sm.rxInputPowerW.toFixed(4)} / {sm.rxOutputPowerW.toFixed(4)} W
-                </div>
-              </div>
-              <div className="rounded bg-slate-50 p-2.5">
-                <div className="text-[11px] text-slate-500">Conversion Gain</div>
-                <div className="font-mono text-xs font-semibold text-slate-900">
-                  {sm.conversionGainDb.toFixed(2)} dB
-                </div>
-              </div>
-              <div className="rounded bg-slate-50 p-2.5">
-                <div className="text-[11px] text-slate-500">IF / Image Frequency</div>
-                <div className="font-mono text-xs font-semibold text-cyan-800">
-                  {sm.ifActualFreqHz.toFixed(1)} / {sm.imageFreqHz.toFixed(1)} Hz
-                </div>
-              </div>
-              <div className="rounded bg-slate-50 p-2.5">
-                <div className="text-[11px] text-slate-500">Friis Noise Figure</div>
-                <div className="font-mono text-xs font-semibold text-slate-900">
-                  {sm.cascadedNoiseFigureDb.toFixed(2)} dB (F={sm.cascadedNoiseFactor.toFixed(2)})
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <PerformanceAnalysisPanel
-            title="Performance Analysis — End-to-End TX, Channel & Superheterodyne Receiver"
-            t={superhetResult.t}
-            originalSignal={superhetResult.originalMessage}
-            recoveredSignal={superhetResult.recoveredOutput}
-            originalLabel="Original Message m(t)"
-            recoveredLabel={`Superhet Output (${superhetParams.modulationType.toUpperCase()})`}
-            transmittedPowerW={sm.txPowerW}
-            receivedPowerW={sm.rxInputPowerW}
-            noisePowerW={sm.channelNoisePowerW}
-            channelSnrDb={sm.channelSnrDb}
-            theoreticalBandwidthHz={superhetParams.ifBandwidthHz}
-            measuredBandwidthHz={superhetParams.rfBandwidthHz}
-            edgeSkipFraction={0.04}
-            extraMetrics={[
-              {
-                label: 'Intermediate Frequency',
-                value: `${sm.ifActualFreqHz.toFixed(1)} Hz`,
-                sublabel: `IF BW = ${superhetParams.ifBandwidthHz.toFixed(0)} Hz`,
-              },
-              {
-                label: 'Image Frequency',
-                value: `${sm.imageFreqHz.toFixed(1)} Hz`,
-                sublabel: `RF Rej = ${sm.rfImageRejectionDb.toFixed(1)} dB`,
-              },
-              {
-                label: 'Cascaded NF (Friis)',
-                value: `${sm.cascadedNoiseFigureDb.toFixed(2)} dB`,
-                sublabel: `LNA ${superhetParams.lnaNoiseFigureDb} dB + Mix ${superhetParams.mixerNoiseFigureDb} dB`,
-              },
-              {
-                label: 'Conversion Gain',
-                value: `${sm.conversionGainDb.toFixed(2)} dB`,
-                sublabel: `IF Sum Rej = ${sm.ifSumRejectionDb.toFixed(1)} dB`,
-              },
-              {
-                label: 'Sensitivity (MDS)',
-                value: `${sm.thermalSensitivityDbm.toFixed(1)} dBm`,
-                sublabel: `Sim ${sm.simulatedSensitivityMv.toFixed(2)} mV`,
-              },
-            ]}
-            tableRows={[
-              {
-                parameter: 'Intermediate Frequency (f_IF)',
-                measured: sm.ifActualFreqHz.toFixed(2),
-                expected: sm.ifTargetFreqHz.toFixed(2),
-                unit: 'Hz',
-                notes: `${superhetParams.injectionMode} injection (f_LO=${sm.loActualFreqHz.toFixed(1)} Hz)`,
-              },
-              {
-                parameter: 'Image Frequency (f_image)',
-                measured: sm.imageFreqHz.toFixed(2),
-                expected:
-                  superhetParams.injectionMode === 'high-side'
-                    ? 'f_RF + 2·f_IF'
-                    : 'f_RF − 2·f_IF',
-                unit: 'Hz',
-                notes: `RF Preselector Rejection = ${sm.rfImageRejectionDb.toFixed(2)} dB`,
-              },
-              {
-                parameter: 'IF Filter Rejection (Sum / Adjacent)',
-                measured: `${sm.ifSumRejectionDb.toFixed(1)} / ${sm.ifAdjacentRejectionDb.toFixed(1)}`,
-                expected: '≥ 25 dB',
-                unit: 'dB',
-                notes: `Order ${superhetParams.ifFilterOrder} ${superhetParams.ifFilterType}`,
-              },
-              {
-                parameter: 'Cascaded Noise Figure (Friis Formula)',
-                measured: sm.cascadedNoiseFigureDb.toFixed(3),
-                expected: `F_tot = ${sm.cascadedNoiseFactor.toFixed(3)}`,
-                unit: 'dB',
-                notes: 'F1 + (F2−1)/G1 + (F3−1)/(G1G2) + (F4−1)/(G1G2G3)',
-              },
-              {
-                parameter: 'Receiver Conversion Gain',
-                measured: sm.conversionGainDb.toFixed(2),
-                expected: 'P_IF / P_RX_in',
-                unit: 'dB',
-                notes: 'RF Preselector + LNA + Mixer + IF Strip',
-              },
-            ]}
-          />
-        </div>
-      )}
-
-      {/* ==================================================================
-          SECTION 6: COMPARISON MODE
-         ================================================================== */}
-      {activeView === 'comparison' && superhetResult && (
-        <LabComparisonPanel
-          tInput={signalData.t}
-          xInput={signalData.x}
-          baseParams={superhetParams}
-          baseResult={superhetResult}
-          isAudio={inputSource === 'audio'}
-        />
       )}
 
       {/* ==================================================================
@@ -2546,7 +2135,7 @@ export function SignalGeneratorLab() {
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 px-5 py-3">
           <div className="flex items-center gap-3">
             <h2 className="text-sm font-semibold text-slate-900">
-              E2E-CSS Theory, Guided Experiments &amp; Automated Verification
+              Signal &amp; Transform Library Theory, Guided Experiments &amp; Verification
             </h2>
           </div>
 
@@ -2597,7 +2186,7 @@ export function SignalGeneratorLab() {
               }`}
             >
               <HelpCircle className="h-3.5 w-3.5" />
-              Lab Guide
+              Library Guide
             </button>
           </div>
         </div>
@@ -2646,7 +2235,7 @@ export function SignalGeneratorLab() {
               <div className="flex flex-wrap items-center justify-between gap-4 rounded-md border border-slate-200 bg-slate-50 px-4 py-3">
                 <div className="space-y-0.5">
                   <div className="text-xs font-semibold text-slate-900">
-                    E2E-CSS Lab 1 Verification Test Report ({testSummary.total} Test Cases)
+                    Signal &amp; Transform Verification Test Report ({testSummary.total} Test Cases)
                   </div>
                   <div className="flex flex-wrap items-center gap-4 text-xs text-slate-600 font-mono tabular-nums">
                     <span className="text-emerald-700 font-semibold">
@@ -2673,10 +2262,11 @@ export function SignalGeneratorLab() {
                   <button
                     type="button"
                     onClick={() =>
-                      setTestReport([
-                        ...createNotTestedCTReport(),
-                        ...createNotTestedMultimediaReport(),
-                      ])
+                      setTestReport(
+                        createNotTestedCTReport().filter((r) =>
+                          SIGNAL_TRANSFORM_TEST_IDS.has(r.id)
+                        )
+                      )
                     }
                     className="flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors whitespace-nowrap"
                   >
@@ -2786,17 +2376,16 @@ export function SignalGeneratorLab() {
               <div className="space-y-3">
                 <div className="rounded-md border border-slate-200 bg-slate-50 p-4">
                   <div className="text-xs font-semibold text-slate-500">
-                    Superheterodyne Receiver &amp; Friis Cascaded Noise Figure
+                    FFT ↔ CTFT Numerical Approximation &amp; Periodic Extension
                   </div>
                   <div className="mt-1 font-mono text-xs font-semibold text-slate-900 space-y-1">
-                    <div>High-Side: f_LO = f_RF + f_IF | f_image = f_RF + 2f_IF</div>
-                    <div>Low-Side: f_LO = f_RF − f_IF | f_image = f_RF − 2f_IF</div>
-                    <div>F_total = F₁ + (F₂ − 1)/G₁ + (F₃ − 1)/(G₁G₂) + (F₄ − 1)/(G₁G₂G₃)</div>
+                    <div>X_CTFT(k Δf) ≈ Δt · FFT&#123;x[n]&#125;[k]   |   Δf = 1/T = fs/N</div>
+                    <div>x_rec(t) = IFFT&#123;H(f) · X(f)&#125;</div>
                   </div>
                   <p className="mt-1.5 text-xs text-slate-600 leading-relaxed">
-                    The RF preselector attenuates signals at f_image before mixing; the LNA sets the
-                    system noise floor; the mixer translates RF to IF; and the narrow IF strip
-                    provides adjacent-channel selectivity before matched demodulation.
+                    Discrete FFT bins sample the CTFT every Δf = 1/T Hz over [−fs/2, +fs/2]. For
+                    uploaded audio and video, inverse FFT and inverse Hilbert transforms reconstruct
+                    complete waveforms and full video sequences without truncation.
                   </p>
                 </div>
               </div>
@@ -2806,34 +2395,34 @@ export function SignalGeneratorLab() {
           {eduTab === 'guide' && (
             <div className="grid grid-cols-1 gap-6 md:grid-cols-2 text-xs leading-relaxed text-slate-700">
               <div className="space-y-2">
-                <h3 className="font-semibold text-slate-900">Architectural Workflow</h3>
+                <h3 className="font-semibold text-slate-900">Signal &amp; Transform Library Workflow</h3>
                 <ol className="space-y-1.5 list-decimal list-inside">
                   <li>
-                    Use <strong>1. Signal &amp; Spectrum</strong>, <strong>2. Fourier Analysis</strong>,
-                    and <strong>3. Hilbert Transform</strong> for pure mathematical, audio, and video
-                    signal analysis.
+                    Select Mathematical Signals (sine, cosine, square, triangle, sawtooth, composite,
+                    or custom user-defined expression), Uploaded Audio, or Uploaded Video in{' '}
+                    <strong>1. Signal &amp; Spectrum</strong>.
                   </li>
                   <li>
-                    Switch to <strong>4. Channel &amp; Receiver</strong> to pass the active message
-                    through the Transmitter, Communication Channel, and 9-stage Superheterodyne
-                    Receiver.
+                    Open <strong>2. Fourier Analysis</strong> to explore Continuous-Time Fourier
+                    Transform (with full audio CTFT+IFFT playback &amp; 2D video FFT/IFFT sequence
+                    reconstruction) and periodic Fourier Series harmonic synthesis.
                   </li>
                   <li>
-                    Inspect <strong>5. Performance Analysis</strong> for full link budgets and Friis
-                    noise figure, and <strong>6. Comparison Mode</strong> for synchronized overlays.
+                    Inspect <strong>3. Hilbert Transform</strong> for quadrature components,
+                    analytic signal z(t) = x(t) + jH&#123;x(t)&#125;, instantaneous envelope/phase/frequency,
+                    and full audio &amp; video Hilbert outputs.
                   </li>
                 </ol>
               </div>
               <div className="rounded-md border border-slate-200 bg-slate-50 p-4 space-y-2">
                 <h3 className="font-semibold text-slate-900">Color Coding Legend</h3>
                 <div className="grid grid-cols-2 gap-1.5 font-mono text-[11px]">
-                  <span style={{ color: SIGNAL_COLORS.originalMessage }}>■ Original Message (Purple)</span>
-                  <span style={{ color: SIGNAL_COLORS.transmittedSignal }}>■ Transmitted Signal (Blue)</span>
-                  <span style={{ color: SIGNAL_COLORS.channelOutput }}>■ Channel Output (Orange)</span>
-                  <span style={{ color: SIGNAL_COLORS.noise }}>■ Noise / Error (Red)</span>
-                  <span style={{ color: SIGNAL_COLORS.recoveredSignal }}>■ Recovered Output (Green)</span>
-                  <span style={{ color: SIGNAL_COLORS.localOscillator }}>■ Local Oscillator (Teal)</span>
-                  <span style={{ color: SIGNAL_COLORS.ifSignal }}>■ IF Signal (Dark Cyan)</span>
+                  <span style={{ color: SIGNAL_COLORS.originalMessage }}>■ Original Signal (Purple)</span>
+                  <span style={{ color: SIGNAL_COLORS.transmittedSignal }}>■ Harmonic / Re&#123;X&#125; (Blue)</span>
+                  <span style={{ color: SIGNAL_COLORS.channelOutput }}>■ Instantaneous Phase (Orange)</span>
+                  <span style={{ color: SIGNAL_COLORS.noise }}>■ Im&#123;X&#125; / Error (Red)</span>
+                  <span style={{ color: SIGNAL_COLORS.recoveredSignal }}>■ Reconstructed / |z| (Green)</span>
+                  <span style={{ color: SIGNAL_COLORS.localOscillator }}>■ Hilbert H&#123;x&#125; (Teal)</span>
                 </div>
               </div>
             </div>

@@ -28,21 +28,21 @@ export default function App() {
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
       {/* Three-Zone Top Bar Contract */}
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-xs">
-        <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-8 px-6 py-3.5">
+        <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-4 px-5 py-3">
           {/* Zone 1: Single text wordmark */}
           <button
             type="button"
             onClick={() => setRoute('dashboard')}
-            className="text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 hover:text-blue-700 transition-colors"
+            className="text-sm sm:text-base font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 hover:text-blue-700 transition-colors"
             style={{ fontFamily: 'var(--font-display)' }}
           >
-            E2E-CSS Simulator
+            End-to-End Communication Systems Simulator
           </button>
 
           {/* Zone 2: Concise single-line nav links */}
           <nav
             aria-label="Primary simulator navigation"
-            className="flex items-center gap-4 overflow-x-auto text-sm font-medium"
+            className="flex items-center gap-3.5 overflow-x-auto text-xs sm:text-sm font-medium"
           >
             {NAV_ITEMS.map((item) => {
               const active = route === item.id;
@@ -93,11 +93,10 @@ export default function App() {
       <footer className="border-t border-slate-200 bg-white">
         <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-4 px-6 py-3.5 text-xs text-slate-500">
           <span>
-            End-to-End Communication Systems Simulator (E2E-CSS) · Browser DSP Engine
+            End-to-End Communication Systems Simulator · Browser DSP Engine
           </span>
           <span>
-            Browser DSP Engine · Signals, AM, DSB-SC, SSB-SC, PM &amp; FM (Built-in, Audio &amp;
-            Video Inputs)
+            Browser DSP Engine · Signals &amp; Transforms, AM Superheterodyne, DSB-SC, SSB-SC, PM &amp; FM
           </span>
         </div>
       </footer>

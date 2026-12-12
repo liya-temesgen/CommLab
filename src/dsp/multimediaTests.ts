@@ -9,6 +9,12 @@ import {
   processFullVideoSuperhet,
   resampleAudioWithAntiAliasing,
 } from './superhetMedia';
+import {
+  processFullAudioCTFT,
+  processFullAudioHilbert,
+  processFullVideoCTFT,
+  processFullVideoHilbert,
+} from './mediaTransforms';
 import { createDefaultSuperhetParams } from './superheterodyne';
 
 export function createNotTestedMultimediaReport(): CTTestReportRow[] {
@@ -230,6 +236,22 @@ export function createNotTestedMultimediaReport(): CTTestReportRow[] {
       inputParams: '3.0 s video (96×72 px, 30 frames) end-to-end check',
       theoretical: 'Every reconstructed frame preserves exact 96×72 RGBA size & 3.0 s span',
       acceptanceCriteria: 'all frames width=96, height=72 & recDur ≥ 3.0 s',
+    },
+    {
+      id: 'TRN-01',
+      name: 'Full-Duration Audio CTFT IFFT & Hilbert Analytic Reconstruction (3.2 s)',
+      category: 'Transform Studio',
+      inputParams: '3.2 s stereo 44.1 kHz → CTFT IFFT (none/LPF) & Hilbert (H{x}, analytic reconstruction)',
+      theoretical: 'Preserves 3.200 s duration & 44.1 kHz fs; unity CTFT/Hilbert ρ ≥ 0.99; H{x} orthogonal (|dot| < 0.05)',
+      acceptanceCriteria: 'duration=3.200 s, CTFT ρ ≥ 0.99, Hilbert ρ ≥ 0.99 & |orthogonality| < 0.05',
+    },
+    {
+      id: 'TRN-02',
+      name: 'Full-Sequence Video 2D-CTFT/IFFT & Hilbert Reconstruction (2.0 s)',
+      category: 'Transform Studio',
+      inputParams: '2.0 s (20 frames @ 80×60) → 2D-CTFT IFFT (full vs lowpass 0.25) & Hilbert reconstruction',
+      theoretical: 'All 20 frames & timestamps preserved; Full 2D-IFFT PSNR > LPF PSNR + 5 dB; Hilbert SSIM ≥ 0.95',
+      acceptanceCriteria: 'frames=20, Full PSNR > LPF PSNR + 5 dB, Hilbert avgSsim ≥ 0.95',
     },
   ];
 
@@ -993,6 +1015,82 @@ export async function runMultimediaTestSuite(): Promise<CTTestReportRow[]> {
       measured: `res=${r3.metrics.recoveredResolution}, dimsOk=${dimsOk}, recDur=${r3.metrics.recoveredDurationSec.toFixed(2)} s`,
       errorDesc: `ΔT=${(r3.metrics.recoveredDurationSec - 3.0).toFixed(3)} s`,
       acceptanceCriteria: 'all frames width=96, height=72 & recDur ≥ 3.0 s',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // -----------------------------------------------------------------------
+  // AUDIO & VIDEO TRANSFORM STUDIO TESTS (TRN-01 .. TRN-02)
+  // -----------------------------------------------------------------------
+
+  // TRN-01: Full-Duration Audio CTFT/IFFT & Hilbert Reconstruction (3.2 s)
+  {
+    const audio32 = generateSyntheticStereoTestAudio(44100, 3.2);
+    const ctftRes = await processFullAudioCTFT(audio32, 'left', {
+      filterMode: 'none',
+      preserveStereo: true,
+    });
+    const hilbRes = await processFullAudioHilbert(audio32, 'left', {
+      preserveStereo: true,
+    });
+    const durErr =
+      Math.abs(ctftRes.durationSec - 3.2) + Math.abs(hilbRes.durationSec - 3.2);
+    const passed =
+      durErr < 1e-3 &&
+      ctftRes.correlation >= 0.99 &&
+      hilbRes.correlationReconstruction >= 0.99 &&
+      Math.abs(hilbRes.quadratureOrthogonality) < 0.05 &&
+      ctftRes.reconstructedWavBlob.size > 44 &&
+      hilbRes.hilbertWavBlob.size > 44;
+
+    rows.push({
+      id: 'TRN-01',
+      name: 'Full-Duration Audio CTFT IFFT & Hilbert Analytic Reconstruction (3.2 s)',
+      category: 'Transform Studio',
+      inputParams: '3.2 s stereo 44.1 kHz → CTFT IFFT & Hilbert transform',
+      theoretical: 'dur=3.200 s, CTFT ρ ≥ 0.99, Hilbert ρ ≥ 0.99, |ortho| < 0.05',
+      measured: `CTFT ρ=${ctftRes.correlation.toFixed(4)} | Hilb ρ=${hilbRes.correlationReconstruction.toFixed(4)} (ortho=${hilbRes.quadratureOrthogonality.toFixed(4)})`,
+      errorDesc: `ΔT=${durErr.toExponential(1)} s`,
+      acceptanceCriteria: 'duration=3.200 s, CTFT ρ ≥ 0.99, Hilbert ρ ≥ 0.99 & |orthogonality| < 0.05',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // TRN-02: Full-Sequence Video 2D-CTFT/IFFT & Hilbert Reconstruction (2.0 s)
+  {
+    const vid2 = generateSyntheticVideoFrames(80, 60, 20, 2.0);
+    const ctftFull = await processFullVideoCTFT(vid2.frames, vid2.metadata, {
+      component: 'luminance',
+      filterType: 'none',
+    });
+    const ctftLpf = await processFullVideoCTFT(vid2.frames, vid2.metadata, {
+      component: 'luminance',
+      filterType: 'lowpass',
+      cutoffFraction: 0.25,
+    });
+    const hilbVid = await processFullVideoHilbert(vid2.frames, vid2.metadata, {
+      component: 'luminance',
+    });
+    const psnrDrop = ctftFull.avgPsnrDb - ctftLpf.avgPsnrDb;
+    const orderOk =
+      ctftFull.frames.length === 20 &&
+      hilbVid.frames.length === 20 &&
+      hilbVid.frames.every(
+        (fr, idx) => Math.abs(fr.timestampSec - vid2.frames[idx].timestampSec) < 1e-6
+      );
+    const passed = orderOk && psnrDrop > 5 && hilbVid.avgSsim >= 0.95;
+
+    rows.push({
+      id: 'TRN-02',
+      name: 'Full-Sequence Video 2D-CTFT/IFFT & Hilbert Reconstruction (2.0 s)',
+      category: 'Transform Studio',
+      inputParams: '2.0 s (20 frames @ 80×60) → 2D-CTFT IFFT & Hilbert transform',
+      theoretical: '20 frames, timestamps preserved, Full PSNR > LPF PSNR + 5 dB, Hilb SSIM ≥ 0.95',
+      measured: `Full=${ctftFull.avgPsnrDb.toFixed(1)} dB, LPF=${ctftLpf.avgPsnrDb.toFixed(1)} dB | Hilb SSIM=${hilbVid.avgSsim.toFixed(4)}`,
+      errorDesc: `ΔPSNR=${psnrDrop.toFixed(2)} dB`,
+      acceptanceCriteria: 'frames=20, Full PSNR > LPF PSNR + 5 dB, Hilbert avgSsim ≥ 0.95',
       status: passed ? 'PASS' : 'FAIL',
       passed,
     });

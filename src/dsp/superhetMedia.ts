@@ -1,4 +1,4 @@
-import { applyCommunicationChannel } from './channel';
+import { BOLTZMANN_K } from './channel';
 import { computeSpectrum } from './fft';
 import { computeHilbertTransform } from './hilbert';
 import type {
@@ -9,7 +9,11 @@ import type {
   VideoComponentChoice,
   VideoExtractionMode,
 } from './mediaInputs';
-import type { SuperhetFilterType, SuperhetParams } from './superheterodyne';
+import {
+  createDefaultSuperhetParams,
+  type SuperhetFilterType,
+  type SuperhetParams,
+} from './superheterodyne';
 import type { SpectrumResult } from './types';
 import { createWavBlobFromMono, createWavBlobFromStereo } from './webAudio';
 
@@ -182,7 +186,8 @@ function createDeterministicRng(seed: number): () => number {
 }
 
 function computeFriisMetrics(params: SuperhetParams) {
-  const rfLossDb = params.rfBypass ? 0.1 : 0.8;
+  const rfPassGainDb = params.rfPassGainDb ?? (params.rfBypass ? -0.1 : -0.8);
+  const rfLossDb = Math.max(0.05, -rfPassGainDb);
   const g1 = Math.pow(10, -rfLossDb / 10);
   const f1 = 1 / g1;
   const g2 = Math.pow(10, params.lnaGainDb / 10);
@@ -207,7 +212,7 @@ function computeFriisMetrics(params: SuperhetParams) {
       : Math.max(2, rfFreqHz - 2 * ifTargetFreqHz);
   const adjacentFreqHz = rfFreqHz + params.adjacentOffsetHz;
 
-  const rfPassGain = Math.pow(10, -rfLossDb / 20);
+  const rfPassGain = Math.pow(10, rfPassGainDb / 20);
   const rfDesiredGain = params.rfBypass
     ? rfPassGain
     : evalBandpassMagResponse(
@@ -475,17 +480,72 @@ async function runChunkedComplexEnvelopeSuperhet(
     const snrLin = Math.pow(10, params.channelSnrDb / 10);
     const chNoiseOn = params.channelMode === 'impaired' && params.noiseEnabled;
     // Complex envelope I/Q variance per axis = P_noise so 0.5*(I^2 + Q^2) = P_noise
-    const chNoiseSigma = chNoiseOn ? Math.sqrt(avgChunkSigPow / Math.max(1e-6, snrLin)) : 0;
+    const awgnPow = chNoiseOn
+      ? params.awgnMode === 'power' && params.awgnPowerW !== undefined
+        ? Math.max(0, params.awgnPowerW)
+        : avgChunkSigPow / Math.max(1e-6, snrLin)
+      : 0;
+    const chNoiseSigma = Math.sqrt(awgnPow);
+
+    const thermalPow =
+      params.channelMode === 'impaired' && params.thermalNoiseEnabled
+        ? BOLTZMANN_K *
+          Math.max(1, params.temperatureK ?? 290) *
+          Math.max(1, params.noiseBandwidthHz ?? fs * 0.5) *
+          Math.max(1, params.thermalLoadOhms ?? 50) *
+          Math.pow(10, (params.thermalPreampGainDb ?? 0) / 10)
+        : 0;
+    const thermalSigma = Math.sqrt(thermalPow);
+
+    const impEnabled = Boolean(params.channelMode === 'impaired' && params.impulseNoiseEnabled);
+    const impAmp = Math.max(0, params.impulseAmplitude ?? 1.5);
+    const impDurSamples = Math.max(1, Math.round(((params.impulseDurationMs ?? 2) / 1000) * fs));
+    const impProb = Math.max(0, Math.min(0.25, (params.impulseRatePerSec ?? 12) / fs));
+    let impRem = 0;
+    let impI = 0;
+    let impQ = 0;
+
+    const nbEnabled = Boolean(params.channelMode === 'impaired' && params.narrowbandInterfererEnabled);
+    const nbDeltaHz = (params.narrowbandFreqHz ?? plan.rfFreqHz + 250) - plan.rfFreqHz;
+    const nbAmp = Math.max(0, params.narrowbandAmplitude ?? 0.4);
 
     for (let i = 0; i < len; i++) {
+      let nTotalI = 0;
+      let nTotalQ = 0;
       if (chNoiseSigma > 0) {
         const [nI, nQ] = gaussPair();
-        const ni = nI * chNoiseSigma;
-        const nq = nQ * chNoiseSigma;
-        chI[i] += ni;
-        chQ[i] += nq;
-        chNoisePowSum += 0.5 * (ni * ni + nq * nq);
+        nTotalI += nI * chNoiseSigma;
+        nTotalQ += nQ * chNoiseSigma;
       }
+      if (thermalSigma > 0) {
+        const [tI, tQ] = gaussPair();
+        nTotalI += tI * thermalSigma;
+        nTotalQ += tQ * thermalSigma;
+      }
+      if (impEnabled) {
+        if (impRem > 0) {
+          nTotalI += impI;
+          nTotalQ += impQ;
+          impRem--;
+        } else if (rng() < impProb) {
+          const sign = rng() < 0.5 ? -1 : 1;
+          const a = sign * impAmp * (0.65 + 0.35 * rng());
+          const ang = rng() * 2 * Math.PI;
+          impI = a * Math.cos(ang);
+          impQ = a * Math.sin(ang);
+          nTotalI += impI;
+          nTotalQ += impQ;
+          impRem = impDurSamples - 1;
+        }
+      }
+      if (nbEnabled) {
+        const ang = 2 * Math.PI * nbDeltaHz * ((start + i) * dt);
+        nTotalI += nbAmp * Math.cos(ang);
+        nTotalQ += nbAmp * Math.sin(ang);
+      }
+      chI[i] += nTotalI;
+      chQ[i] += nTotalQ;
+      chNoisePowSum += 0.5 * (nTotalI * nTotalI + nTotalQ * nTotalQ);
       rxInPowSum += 0.5 * (chI[i] * chI[i] + chQ[i] * chQ[i]);
     }
 
@@ -627,21 +687,23 @@ async function runChunkedComplexEnvelopeSuperhet(
       }
     }
 
-    // 8. Baseband LPF (Zero-phase Butterworth across chunks)
+    // 8. Baseband LPF + 9. Audio Amplifier Output Gain
     det.set(applyZeroPhaseButterworth4th(det, fs, bbCutoff));
+    const audioAmpLin = Math.pow(10, (params.audioAmpGainDb ?? 0) / 20);
 
     for (let i = 0; i < len; i++) {
       const idx = start + i;
-      recovered[idx] = det[i];
-      rxOutPowSum += det[i] * det[i];
+      const outVal = det[i] * audioAmpLin;
+      recovered[idx] = outVal;
+      rxOutPowSum += outVal * outVal;
 
       if (idx % previewStride === 0 && previewTimeSec.length < maxCapture) {
         previewTimeSec.push(idx * dt);
         previewOrig.push(samples[idx]);
         previewTxEnv.push(Math.hypot(txI[i], txQ[i]));
         previewChEnv.push(Math.hypot(chI[i], chQ[i]));
-        previewRec.push(det[i]);
-        previewErr.push(det[i] - samples[idx]);
+        previewRec.push(outVal);
+        previewErr.push(outVal - samples[idx]);
       }
     }
 
@@ -1316,14 +1378,15 @@ function processFramePlaneThroughSuperhet(
     for (let i = 0; i < N; i++) det[i] -= offset;
   }
 
-  // Baseband LPF (controls horizontal sharpness vs smoothing)
+  // Baseband LPF (controls horizontal sharpness vs smoothing) + Stage 9 Output Gain
   const bbCut = Math.min(0.47 * fs, Math.max(10, params.basebandLpfCutoffHz * 3.5));
   const recAc =
     bbCut < 0.44 * fs ? applyZeroPhaseButterworth4th(det, fs, bbCut) : det;
+  const audioAmpLin = Math.pow(10, (params.audioAmpGainDb ?? 0) / 20);
 
   const recoveredNorm = new Float64Array(N);
   for (let i = 0; i < N; i++) {
-    recoveredNorm[i] = Math.max(0, Math.min(1, recAc[i] * 0.5 + 0.5));
+    recoveredNorm[i] = Math.max(0, Math.min(1, recAc[i] * audioAmpLin * 0.5 + 0.5));
   }
 
   return { recoveredNorm, txEnv, chEnv };
@@ -1585,11 +1648,44 @@ export async function processFullVideoSuperhet(
 
   let audioResult: FullAudioSuperhetResult | null = null;
   if (options?.videoAudio) {
+    const audioParams: SuperhetParams =
+      params.basebandLpfCutoffHz < 200
+        ? {
+            ...createDefaultSuperhetParams(true),
+            modulationType: params.modulationType,
+            amModIndex: params.amModIndex,
+            agcEnabled: params.agcEnabled,
+            amDetectorType: params.amDetectorType,
+            useDiodeRcEnvelope: params.useDiodeRcEnvelope,
+            envelopeTauMs: params.envelopeTauMs,
+            audioAmpGainDb: params.audioAmpGainDb,
+            channelMode: params.channelMode,
+            channelGain: params.channelGain,
+            noiseEnabled: params.noiseEnabled,
+            channelSnrDb: params.channelSnrDb,
+            awgnMode: params.awgnMode,
+            awgnPowerW: params.awgnPowerW,
+            thermalNoiseEnabled: params.thermalNoiseEnabled,
+            temperatureK: params.temperatureK,
+            noiseBandwidthHz: params.noiseBandwidthHz,
+            thermalLoadOhms: params.thermalLoadOhms,
+            thermalPreampGainDb: params.thermalPreampGainDb,
+            impulseNoiseEnabled: params.impulseNoiseEnabled,
+            impulseAmplitude: params.impulseAmplitude,
+            impulseRatePerSec: params.impulseRatePerSec,
+            impulseDurationMs: params.impulseDurationMs,
+            narrowbandInterfererEnabled: params.narrowbandInterfererEnabled,
+            narrowbandFreqHz: params.narrowbandFreqHz,
+            narrowbandAmplitude: params.narrowbandAmplitude,
+            channelPhaseDistortionDeg: params.channelPhaseDistortionDeg,
+            noiseSeed: params.noiseSeed,
+          }
+        : params;
     audioResult = await processFullAudioSuperhet(
       options.videoAudio,
       'mono',
       options.videoAudio.channels >= 2,
-      params,
+      audioParams,
       {
         yieldToUi: options.yieldToUi,
         abortSignal: options.abortSignal,
