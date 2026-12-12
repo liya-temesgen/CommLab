@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Radio, RotateCcw } from 'lucide-react';
 import type { Data, Layout } from 'plotly.js';
+import { AmSamplingAliasingPanel } from '../components/AmSamplingAliasingPanel';
 import { AmSuperhetReceiverPanel } from '../components/AmSuperhetReceiverPanel';
 import { ChannelAnalysisPanel } from '../components/ChannelAnalysisPanel';
 import { ChannelControlsCard } from '../components/ChannelControlsCard';
@@ -57,7 +58,7 @@ import { createWavBlobFromMono, createWavBlobFromStereo } from '../dsp/webAudio'
 
 export type AMInputSource = LabInputSource;
 
-type AmStageTab = 'tx' | 'channel' | 'receiver' | 'performance' | 'tests';
+type AmStageTab = 'tx' | 'sampling' | 'channel' | 'receiver' | 'performance' | 'tests';
 
 export const DEFAULT_AM_PARAMS: AMParams = {
   messageWaveform: 'sinusoid',
@@ -220,6 +221,7 @@ export function AMModulationLab() {
     createAmSuperhetDefaults('math')
   );
   const [activeStageTab, setActiveStageTab] = useState<AmStageTab>('tx');
+  const [samplingDemoRateHz, setSamplingDemoRateHz] = useState(1600);
 
   // Transmitter Plot Overlays
   const [showCarrierTrace, setShowCarrierTrace] = useState(false);
@@ -1037,6 +1039,17 @@ export function AMModulationLab() {
           </button>
           <button
             type="button"
+            onClick={() => setActiveStageTab('sampling')}
+            className={`rounded px-3 py-1 text-xs font-medium whitespace-nowrap ${
+              activeStageTab === 'sampling'
+                ? 'bg-white text-blue-700 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Sampling &amp; Aliasing
+          </button>
+          <button
+            type="button"
             onClick={() => setActiveStageTab('channel')}
             className={`rounded px-3 py-1 text-xs font-medium whitespace-nowrap ${
               activeStageTab === 'channel'
@@ -1143,7 +1156,7 @@ export function AMModulationLab() {
                     label="Message Frequency (fm)"
                     value={params.messageFrequency}
                     min={5}
-                    max={150}
+                    max={250}
                     step={1}
                     unit="Hz"
                     decimals={0}
@@ -1467,7 +1480,7 @@ export function AMModulationLab() {
 
         {/* Right Visualization Workspace */}
         <div className="space-y-5 lg:col-span-8">
-          {!metrics.nyquistCarrierValid && (
+          {!metrics.nyquistCarrierValid && activeStageTab !== 'sampling' && (
             <div className="rounded-md border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-900">
               ▲ Sampling warning: f<sub>s</sub> ({effectiveParams.samplingRate} Hz) should exceed
               2(f<sub>c</sub> + W) to prevent RF carrier aliasing.
@@ -1589,6 +1602,50 @@ export function AMModulationLab() {
                 />
               </div>
             </div>
+          )}
+
+          {/* SAMPLING & ALIASING DEMONSTRATION */}
+          {activeStageTab === 'sampling' && (
+            <AmSamplingAliasingPanel
+              fm={params.messageFrequency}
+              fc={params.carrierFrequency}
+              fs={samplingDemoRateHz}
+              ac={params.carrierAmplitude}
+              mu={effectiveMu}
+              windowType={params.windowType}
+              inputSourceNote={
+                inputSource !== 'math'
+                  ? 'Note: Sampling & Aliasing uses the conventional single-tone AM formula s(t) = Ac[1 + μcos(2πfmt)]cos(2πfct) with the parameters below.'
+                  : null
+              }
+              onFmChange={(v) => setParams((p) => ({ ...p, messageFrequency: v }))}
+              onFcChange={handleCarrierFreqChange}
+              onFsChange={setSamplingDemoRateHz}
+              onAcChange={handleAcChange}
+              onMuChange={handleMuChange}
+              onApplyPreset={(preset) => {
+                setInputSource('math');
+                setMathMode('classic');
+                setParams((p) => ({
+                  ...p,
+                  messageWaveform: 'sinusoid',
+                  messageFrequency: preset.fm,
+                  carrierFrequency: preset.fc,
+                  carrierAmplitude: preset.ac,
+                  modulationIndex: preset.mu,
+                  messageAmplitude: Number((preset.mu * preset.ac).toFixed(3)),
+                  linkModulationIndex: true,
+                }));
+                setSuperhetParams((sp) => ({
+                  ...sp,
+                  carrierFreqHz: preset.fc,
+                  rfCenterFreqHz: preset.fc,
+                  carrierAmplitude: preset.ac,
+                  amModIndex: preset.mu,
+                }));
+                setSamplingDemoRateHz(preset.fs);
+              }}
+            />
           )}
 
           {/* STAGE 2: COMMUNICATION CHANNEL */}

@@ -3,6 +3,10 @@ import {
   simulateAmAudioPlayback,
   simulateAmVideoFrame,
 } from './am';
+import {
+  computeAliasFrequency,
+  simulateAmSamplingAndAliasing,
+} from './amSampling';
 import type { LabTestReportRow } from './dsbScTests';
 import {
   DEFAULT_CT_MESSAGE_CONFIG,
@@ -133,6 +137,20 @@ const AM_TEST_DEFINITIONS: Array<{
     category: 'Superheterodyne Receiver',
     inputParams: '25 Hz cosine → AM TX (fc=450Hz, μ=0.7) → Ideal Channel → 9-stage RX (f_IF=110Hz, Diode-RC + +6dB Amp)',
     acceptanceCriteria: 'All 9 stage spectra populated, Stage 9 Audio Amp scales RMS by ~2× & ρ ≥ 0.96',
+  },
+  {
+    id: 'AM-16',
+    name: 'Direct AM Sampling & Sinc Reconstruction Above Nyquist',
+    category: 'Sampling & Aliasing',
+    inputParams: 'fm=40Hz, fc=400Hz, Ac=2V, μ=0.6, fs=1800Hz (> 2(fc+fm)=880Hz)',
+    acceptanceCriteria: 'NO ALIASING, margin=+920Hz, Sinc ρ > 0.999 & sampled FFT peaks match 360/400/440 Hz',
+  },
+  {
+    id: 'AM-17',
+    name: 'AM Undersampling Aliasing, Critical Boundary & fm/fc Scaling',
+    category: 'Sampling & Aliasing',
+    inputParams: 'Undersampled fs=600Hz vs Critical fs=880Hz vs rising fm/fc',
+    acceptanceCriteria: 'Undersampled carrier folds to 200Hz in sampled FFT (ρ < 0.5); raising fm or fc raises Nyquist 2(fc+fm)',
   },
 ];
 
@@ -752,6 +770,125 @@ export function runAmLabTestSuite(): LabTestReportRow[] {
       theoretical: '9 stages populated, +6.02 dB Stage 9 doubles RMS (2.00×), ρ ≥ 0.96',
       measured: `AmpRatio=${ampRatio.toFixed(3)}×, ρ=${r0.metrics.correlation.toFixed(4)}, IF=${r0.metrics.ifActualFreqHz.toFixed(1)} Hz`,
       errorDesc: `ΔRatio=${Math.abs(ampRatio - 2.0).toFixed(4)}`,
+      status: pass ? 'PASS' : 'FAIL',
+      passed: pass,
+    });
+  }
+
+  // AM-16: Direct AM Sampling & Sinc Reconstruction Above Nyquist
+  {
+    const def = AM_TEST_DEFINITIONS[15];
+    const sampOk = simulateAmSamplingAndAliasing({
+      fm: 40,
+      fc: 400,
+      fs: 1800,
+      ac: 2.0,
+      mu: 0.6,
+      reconstructionMethod: 'sinc',
+    });
+    const peakAt = (fHz: number) => {
+      const bin = Math.round(fHz / sampOk.spectrumSampled.df);
+      let best = 0;
+      for (
+        let b = Math.max(0, bin - 2);
+        b <= Math.min(sampOk.spectrumSampled.ampSingle.length - 1, bin + 2);
+        b++
+      ) {
+        if (sampOk.spectrumSampled.ampSingle[b] > best) {
+          best = sampOk.spectrumSampled.ampSingle[b];
+        }
+      }
+      return best;
+    };
+    const cPeak = peakAt(400);
+    const usbPeak = peakAt(440);
+    const lsbPeak = peakAt(360);
+    const pass =
+      sampOk.metrics.isNyquistSatisfied &&
+      sampOk.metrics.nyquistSamplingFreqHz === 880 &&
+      sampOk.metrics.samplingMarginHz === 920 &&
+      sampOk.metrics.reconstructionCorrelation > 0.999 &&
+      sampOk.metrics.reconstructionRmseV < 0.02 &&
+      Math.abs(cPeak - 2.0) < 0.08 &&
+      Math.abs(usbPeak - 0.6) < 0.05 &&
+      Math.abs(lsbPeak - 0.6) < 0.05;
+
+    rows.push({
+      ...def,
+      theoretical: 'f_Nyq=880 Hz, margin=+920 Hz, ρ > 0.999, Fc=2.0 V, Sidebands=0.6 V',
+      measured: `ρ=${sampOk.metrics.reconstructionCorrelation.toFixed(5)}, RMSE=${sampOk.metrics.reconstructionRmseV.toFixed(4)} V, Carrier=${cPeak.toFixed(2)} V, USB=${usbPeak.toFixed(2)} V`,
+      errorDesc: `ΔFc=${Math.abs(cPeak - 2.0).toFixed(3)} V`,
+      status: pass ? 'PASS' : 'FAIL',
+      passed: pass,
+    });
+  }
+
+  // AM-17: AM Undersampling Aliasing, Critical Boundary & fm/fc Scaling
+  {
+    const def = AM_TEST_DEFINITIONS[16];
+    const under = simulateAmSamplingAndAliasing({
+      fm: 40,
+      fc: 400,
+      fs: 600,
+      ac: 2.0,
+      mu: 0.6,
+      reconstructionMethod: 'sinc',
+    });
+    const critical = simulateAmSamplingAndAliasing({
+      fm: 40,
+      fc: 400,
+      fs: 880,
+      ac: 2.0,
+      mu: 0.6,
+      reconstructionMethod: 'sinc',
+    });
+    const highFm = simulateAmSamplingAndAliasing({
+      fm: 150,
+      fc: 400,
+      fs: 1000,
+      ac: 2.0,
+      mu: 0.6,
+    });
+    const highFc = simulateAmSamplingAndAliasing({
+      fm: 40,
+      fc: 760,
+      fs: 1400,
+      ac: 2.0,
+      mu: 0.6,
+    });
+
+    const aliasCarrierBin = Math.round(200 / under.spectrumSampled.df);
+    let aliasCarrierPeak = 0;
+    for (
+      let b = Math.max(0, aliasCarrierBin - 2);
+      b <= Math.min(under.spectrumSampled.ampSingle.length - 1, aliasCarrierBin + 2);
+      b++
+    ) {
+      if (under.spectrumSampled.ampSingle[b] > aliasCarrierPeak) {
+        aliasCarrierPeak = under.spectrumSampled.ampSingle[b];
+      }
+    }
+
+    const pass =
+      !under.metrics.isNyquistSatisfied &&
+      computeAliasFrequency(400, 600) === 200 &&
+      computeAliasFrequency(440, 600) === 160 &&
+      computeAliasFrequency(360, 600) === 240 &&
+      Math.abs(aliasCarrierPeak - 2.0) < 0.08 &&
+      under.metrics.reconstructionCorrelation < 0.5 &&
+      !critical.metrics.isNyquistSatisfied &&
+      critical.metrics.samplingMarginHz === 0 &&
+      critical.metrics.reconstructionRmseV > 0.05 &&
+      highFm.metrics.nyquistSamplingFreqHz === 1100 &&
+      !highFm.metrics.isNyquistSatisfied &&
+      highFc.metrics.nyquistSamplingFreqHz === 1600 &&
+      !highFc.metrics.isNyquistSatisfied;
+
+    rows.push({
+      ...def,
+      theoretical: 'Alias@200Hz=2.0V, under ρ<0.5, crit margin=0, fm=150→Nyq=1100, fc=760→Nyq=1600',
+      measured: `Alias@200Hz=${aliasCarrierPeak.toFixed(2)}V, under ρ=${under.metrics.reconstructionCorrelation.toFixed(3)}, crit RMSE=${critical.metrics.reconstructionRmseV.toFixed(3)}V`,
+      errorDesc: `fm↑ Nyq=${highFm.metrics.nyquistSamplingFreqHz}Hz, fc↑ Nyq=${highFc.metrics.nyquistSamplingFreqHz}Hz`,
       status: pass ? 'PASS' : 'FAIL',
       passed: pass,
     });
