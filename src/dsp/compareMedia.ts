@@ -8,11 +8,14 @@ import type {
   AudioChannelChoice,
 } from './mediaInputs';
 import { getAudioChannelArray, extractFullVideoFrames } from './mediaInputs';
+import { createWavBlobFromMono, createWavBlobFromStereo } from './webAudio';
 import type {
   ComparisonChannelConfig,
   ComparisonSchemeParams,
   ModulationSchemeId,
 } from './modulationComparison';
+
+export type CompareAudioChannelMode = 'stereo' | AudioChannelChoice;
 
 export interface PreparedAudioSegment {
   samples: Float64Array;
@@ -21,52 +24,195 @@ export interface PreparedAudioSegment {
   actualStartSec: number;
   actualEndSec: number;
   bandwidthHz: number;
+  channelMode: CompareAudioChannelMode;
+  stereoLeftSamples?: Float64Array;
+  stereoRightSamples?: Float64Array;
   label: string;
   equationText: string;
 }
 
 /**
+ * Decodes WAV, MP3, AAC/M4A, OGG, FLAC, and WebM/MP4 audio files or microphone captures
+ * into multi-channel PCM Float32Arrays using Web Audio API, always releasing the AudioContext.
+ */
+export async function decodeCompareAudioFile(file: File): Promise<MultiChannelAudioData> {
+  if (!file || file.size === 0) {
+    throw new Error('Selected audio file is empty (0 bytes).');
+  }
+  const AudioCtx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!AudioCtx) {
+    throw new Error('Web Audio API is not supported in this browser.');
+  }
+
+  const ctx = new AudioCtx();
+  try {
+    const arrayBuf = await file.arrayBuffer();
+    let decoded: AudioBuffer;
+    try {
+      decoded = await ctx.decodeAudioData(arrayBuf.slice(0));
+    } catch {
+      throw new Error(
+        `Could not decode "${file.name}". Ensure it is a valid WAV, MP3, M4A/AAC, OGG, FLAC, or WebM audio file.`
+      );
+    }
+
+    if (!decoded || decoded.length === 0 || decoded.sampleRate <= 0) {
+      throw new Error(`Decoded audio "${file.name}" contains no playable samples.`);
+    }
+
+    const left = new Float32Array(decoded.getChannelData(0));
+    const channels = decoded.numberOfChannels;
+    const right =
+      channels > 1 ? new Float32Array(decoded.getChannelData(1)) : new Float32Array(left);
+    const mono = new Float32Array(decoded.length);
+    if (channels > 1) {
+      for (let i = 0; i < decoded.length; i++) {
+        mono[i] = 0.5 * (left[i] + right[i]);
+      }
+    } else {
+      mono.set(left);
+    }
+
+    return {
+      fileName: file.name,
+      sampleRate: decoded.sampleRate,
+      durationSec: decoded.length / decoded.sampleRate,
+      channels,
+      left,
+      right,
+      mono,
+    };
+  } finally {
+    await ctx.close().catch(() => {
+      // ignore close errors
+    });
+  }
+}
+
+/**
+ * Builds an exact PCM WAV Blob from the decoded audio for the selected channel mode
+ * and [startSec, startSec + durationSec] segment so playback always honors channel choice
+ * and seeks accurately across all container formats (WAV, MP3, AAC/M4A, WebM, OGG).
+ */
+export function buildAudioSegmentWavBlob(
+  audio: MultiChannelAudioData,
+  channelChoice: CompareAudioChannelMode,
+  startSec: number,
+  durationSec: number
+): Blob {
+  const fs = Math.max(4000, audio.sampleRate);
+  const clampedStart = Math.max(0, Math.min(Math.max(0, audio.durationSec - 0.04), startSec));
+  const clampedDur = Math.max(
+    0.04,
+    Math.min(Math.max(0.04, audio.durationSec - clampedStart), durationSec)
+  );
+  const i0 = Math.max(0, Math.min(audio.mono.length - 1, Math.floor(clampedStart * fs)));
+  const i1 = Math.min(
+    audio.mono.length,
+    Math.max(i0 + 1, Math.round((clampedStart + clampedDur) * fs))
+  );
+
+  if (channelChoice === 'stereo' && audio.channels > 1) {
+    const lSlice = audio.left.subarray(i0, i1);
+    const rSlice = audio.right.subarray(i0, i1);
+    return createWavBlobFromStereo(lSlice, rSlice, fs);
+  }
+  const resolvedChoice: AudioChannelChoice =
+    channelChoice === 'stereo' ? 'mono' : channelChoice;
+  const src = getAudioChannelArray(audio, resolvedChoice);
+  return createWavBlobFromMono(src.subarray(i0, i1), fs);
+}
+
+function normalizeZeroMean(arr: Float64Array): { mean: number; maxAbs: number } {
+  let mean = 0;
+  for (let i = 0; i < arr.length; i++) mean += arr[i];
+  mean /= Math.max(1, arr.length);
+  let maxAbs = 0;
+  for (let i = 0; i < arr.length; i++) {
+    arr[i] -= mean;
+    const a = Math.abs(arr[i]);
+    if (a > maxAbs) maxAbs = a;
+  }
+  return { mean, maxAbs };
+}
+
+/**
  * Extracts a playable, band-limited baseband segment from decoded audio (or mic recording),
  * anti-aliasing cleanly to workingFs so all 5 modulation techniques run fast and accurately.
+ * Preserves Stereo (L+R), Mono, Left, or Right channel selection.
  */
 export function prepareAudioSegmentForComparison(
   audio: MultiChannelAudioData,
-  channelChoice: AudioChannelChoice,
+  channelChoice: CompareAudioChannelMode,
   startSec: number,
   segmentDurSec: number,
   bandwidthHz: number,
   workingFs = 12000
 ): PreparedAudioSegment {
-  const src = getAudioChannelArray(audio, channelChoice);
   const srcFs = Math.max(4000, audio.sampleRate);
   const clampedStart = Math.max(0, Math.min(Math.max(0, audio.durationSec - 0.04), startSec));
   const clampedDur = Math.max(
     0.04,
     Math.min(Math.max(0.04, audio.durationSec - clampedStart), segmentDurSec)
   );
+  const safeW = Math.min(workingFs * 0.42, Math.max(200, bandwidthHz));
 
-  const i0 = Math.max(0, Math.min(src.length - 8, Math.floor(clampedStart * srcFs)));
-  const i1 = Math.min(src.length, Math.max(i0 + 16, Math.round((clampedStart + clampedDur) * srcFs)));
+  const i0 = Math.max(0, Math.min(audio.mono.length - 8, Math.floor(clampedStart * srcFs)));
+  const i1 = Math.min(
+    audio.mono.length,
+    Math.max(i0 + 16, Math.round((clampedStart + clampedDur) * srcFs))
+  );
+
+  if (channelChoice === 'stereo' && audio.channels > 1) {
+    const rawL = new Float64Array(i1 - i0);
+    const rawR = new Float64Array(i1 - i0);
+    for (let i = 0; i < rawL.length; i++) {
+      rawL[i] = audio.left[i0 + i];
+      rawR[i] = audio.right[i0 + i];
+    }
+    const resL = resampleSignal(rawL, srcFs, workingFs, safeW);
+    const resR = resampleSignal(rawR, srcFs, workingFs, safeW);
+    const { maxAbs: maxL } = normalizeZeroMean(resL);
+    const { maxAbs: maxR } = normalizeZeroMean(resR);
+    const sharedPeak = Math.max(maxL, maxR);
+    if (sharedPeak > 1e-4) {
+      const scale = 1.0 / sharedPeak;
+      for (let i = 0; i < resL.length; i++) {
+        resL[i] *= scale;
+        resR[i] *= scale;
+      }
+    }
+    const mid = new Float64Array(resL.length);
+    for (let i = 0; i < mid.length; i++) {
+      mid[i] = 0.5 * (resL[i] + resR[i]);
+    }
+    return {
+      samples: mid,
+      sampleRate: workingFs,
+      durationSec: mid.length / workingFs,
+      actualStartSec: clampedStart,
+      actualEndSec: clampedStart + clampedDur,
+      bandwidthHz: safeW,
+      channelMode: 'stereo',
+      stereoLeftSamples: resL,
+      stereoRightSamples: resR,
+      label: `${audio.fileName} [STEREO, ${clampedStart.toFixed(2)}–${(clampedStart + clampedDur).toFixed(2)} s]`,
+      equationText: `m(t) = 0.5·[L(t)+R(t)] Stereo [${clampedStart.toFixed(2)}–${(clampedStart + clampedDur).toFixed(2)} s, W=${safeW.toFixed(0)} Hz]`,
+    };
+  }
+
+  const resolvedChoice: AudioChannelChoice =
+    channelChoice === 'stereo' ? 'mono' : channelChoice;
+  const src = getAudioChannelArray(audio, resolvedChoice);
   const sliceF64 = new Float64Array(i1 - i0);
   for (let i = 0; i < sliceF64.length; i++) {
     sliceF64[i] = src[i0 + i];
   }
 
-  const safeW = Math.min(workingFs * 0.42, Math.max(200, bandwidthHz));
   const resampled = resampleSignal(sliceF64, srcFs, workingFs, safeW);
-
-  // Normalize peak cleanly near 1.0 V (or keep proportional if tiny noise floor) for fair modulation comparison
-  let maxAbs = 0;
-  let mean = 0;
-  for (let i = 0; i < resampled.length; i++) {
-    mean += resampled[i];
-  }
-  mean /= Math.max(1, resampled.length);
-  for (let i = 0; i < resampled.length; i++) {
-    resampled[i] -= mean;
-    const a = Math.abs(resampled[i]);
-    if (a > maxAbs) maxAbs = a;
-  }
+  const { maxAbs } = normalizeZeroMean(resampled);
   if (maxAbs > 1e-4) {
     const scale = 1.0 / maxAbs;
     for (let i = 0; i < resampled.length; i++) {
@@ -81,6 +227,9 @@ export function prepareAudioSegmentForComparison(
     actualStartSec: clampedStart,
     actualEndSec: clampedStart + clampedDur,
     bandwidthHz: safeW,
+    channelMode: channelChoice,
+    stereoLeftSamples: channelChoice === 'stereo' ? resampled : undefined,
+    stereoRightSamples: channelChoice === 'stereo' ? resampled : undefined,
     label: `${audio.fileName} [${channelChoice.toUpperCase()}, ${clampedStart.toFixed(2)}–${(clampedStart + clampedDur).toFixed(2)} s]`,
     equationText: `m(t) = audio_${channelChoice}(t) [${clampedStart.toFixed(2)}–${(clampedStart + clampedDur).toFixed(2)} s, W=${safeW.toFixed(0)} Hz]`,
   };

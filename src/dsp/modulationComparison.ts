@@ -655,6 +655,9 @@ export interface ExternalSharedMessageInput {
   sampleRate: number;
   durationSec: number;
   bandwidthHz: number;
+  channelMode?: 'stereo' | 'mono' | 'left' | 'right';
+  stereoLeftSamples?: Float64Array;
+  stereoRightSamples?: Float64Array;
   label: string;
   equationText: string;
 }
@@ -675,8 +678,14 @@ export interface TechniqueComparisonResult {
   received: number[];
   recovered: number[];
   error: number[];
-  // Optional full-rate baseband array for lossless audio WAV A/B playback
+  // Full selected-segment waveform arrays (for long audio >0.36s, matching full segment timeline)
+  fullTMs?: number[];
+  fullReference?: number[];
+  fullRecovered?: number[];
+  fullError?: number[];
+  // Optional full-rate baseband arrays for lossless audio WAV A/B playback (mono or stereo pair)
   recoveredAudio?: Float32Array;
+  recoveredAudioRight?: Float32Array;
   recoveredAudioRate?: number;
   // All intermediate DSP stages for the Interactive Block Diagram
   stages: BlockStageData[];
@@ -1054,6 +1063,15 @@ function buildRecoveredAudioBuffer(
   return out;
 }
 
+function stereoChannelsDiffer(left: Float64Array, right: Float64Array): boolean {
+  const len = Math.min(left.length, right.length);
+  const step = Math.max(1, Math.floor(len / 512));
+  for (let i = 0; i < len; i += step) {
+    if (Math.abs(left[i] - right[i]) > 1e-4) return true;
+  }
+  return false;
+}
+
 // ---------------------------------------------------------------------------
 // Unified Multi-Technique Experiment Runner
 // ---------------------------------------------------------------------------
@@ -1166,6 +1184,7 @@ export function runModulationComparison(input: {
         includeFullRecovered: Boolean(includeFullRecovered && !longSrc),
       });
 
+      const activeAudioSrc = longSrc ?? (externalMessage && includeFullRecovered ? externalMessage : null);
       if (longSrc && includeFullRecovered) {
         const longProcessed = processLongAudioSegmentCompare({
           fullSamples: sharedMessage.samples,
@@ -1178,8 +1197,48 @@ export function runModulationComparison(input: {
           receiverArchitecture: 'superheterodyne',
           superhet: superhetConfig,
         });
+        shRes.fullTMs = longProcessed.tMsFull;
+        shRes.fullReference = longProcessed.refFull;
+        shRes.fullRecovered = longProcessed.recFull;
+        shRes.fullError = longProcessed.errFull;
         shRes.recoveredAudio = longProcessed.recoveredAudio;
         shRes.recoveredAudioRate = sharedMessage.fs;
+
+        if (
+          longSrc.channelMode === 'stereo' &&
+          longSrc.stereoLeftSamples &&
+          longSrc.stereoRightSamples
+        ) {
+          if (stereoChannelsDiffer(longSrc.stereoLeftSamples, longSrc.stereoRightSamples)) {
+            const leftProc = processLongAudioSegmentCompare({
+              fullSamples: longSrc.stereoLeftSamples,
+              sampleRate: sharedMessage.fs,
+              W,
+              schemeId,
+              carrier,
+              schemeParams,
+              channel,
+              receiverArchitecture: 'superheterodyne',
+              superhet: superhetConfig,
+            });
+            const rightProc = processLongAudioSegmentCompare({
+              fullSamples: longSrc.stereoRightSamples,
+              sampleRate: sharedMessage.fs,
+              W,
+              schemeId,
+              carrier,
+              schemeParams,
+              channel,
+              receiverArchitecture: 'superheterodyne',
+              superhet: superhetConfig,
+            });
+            shRes.recoveredAudio = leftProc.recoveredAudio;
+            shRes.recoveredAudioRight = rightProc.recoveredAudio;
+          } else {
+            shRes.recoveredAudioRight = longProcessed.recoveredAudio;
+          }
+        }
+
         shRes.metrics = {
           ...shRes.metrics,
           outputSnrDb: longProcessed.outputSnrDb,
@@ -1211,6 +1270,38 @@ export function runModulationComparison(input: {
           msgStage.playableSampleRate = sharedMessage.fs;
         }
       } else if (includeFullRecovered) {
+        if (
+          activeAudioSrc?.channelMode === 'stereo' &&
+          activeAudioSrc.stereoLeftSamples &&
+          activeAudioSrc.stereoRightSamples &&
+          stereoChannelsDiffer(activeAudioSrc.stereoLeftSamples, activeAudioSrc.stereoRightSamples)
+        ) {
+          const leftProc = processLongAudioSegmentCompare({
+            fullSamples: activeAudioSrc.stereoLeftSamples,
+            sampleRate: sharedMessage.fs,
+            W,
+            schemeId,
+            carrier,
+            schemeParams,
+            channel,
+            receiverArchitecture: 'superheterodyne',
+            superhet: superhetConfig,
+          });
+          const rightProc = processLongAudioSegmentCompare({
+            fullSamples: activeAudioSrc.stereoRightSamples,
+            sampleRate: sharedMessage.fs,
+            W,
+            schemeId,
+            carrier,
+            schemeParams,
+            channel,
+            receiverArchitecture: 'superheterodyne',
+            superhet: superhetConfig,
+          });
+          shRes.recoveredAudio = leftProc.recoveredAudio;
+          shRes.recoveredAudioRight = rightProc.recoveredAudio;
+          shRes.recoveredAudioRate = sharedMessage.fs;
+        }
         const msgStage = shRes.stages[0];
         if (msgStage) {
           msgStage.playableAudio = buildRecoveredAudioBuffer(inspectMessage.samples, inspectMessage.fs, inspectMessage.fs, W);
@@ -3021,18 +3112,25 @@ export function runModulationComparison(input: {
     }
   }
 
-  // If a full long-duration audio segment (>0.38s) is active, compute lossless full-clip demodulated audio & full-segment metrics
+  // If a full long-duration audio segment (>0.36s) is active, compute lossless full-clip demodulated audio & full-segment metrics
+  const directDummySuperhet: CompareSuperhetConfig = {
+    tuningMode: 'high-side',
+    ifTargetFreqHz: fc,
+    loFreqHz: 0,
+    rfBandwidthHz: fc * 1.5,
+    ifBandwidthHz: fc * 1.5,
+    rfGainDb: 0,
+    ifGainDb: 0,
+  };
+
   if (longSrc && includeFullRecovered) {
     const fullOrigAudio = buildRecoveredAudioBuffer(sharedMessage.samples, sharedMessage.fs, sharedMessage.fs, W);
-    const dummySuperhet: CompareSuperhetConfig = {
-      tuningMode: 'high-side',
-      ifTargetFreqHz: fc,
-      loFreqHz: 0,
-      rfBandwidthHz: fc * 1.5,
-      ifBandwidthHz: fc * 1.5,
-      rfGainDb: 0,
-      ifGainDb: 0,
-    };
+    const hasDistinctStereo =
+      longSrc.channelMode === 'stereo' &&
+      longSrc.stereoLeftSamples !== undefined &&
+      longSrc.stereoRightSamples !== undefined &&
+      stereoChannelsDiffer(longSrc.stereoLeftSamples, longSrc.stereoRightSamples);
+
     for (const res of results) {
       const longProcessed = processLongAudioSegmentCompare({
         fullSamples: sharedMessage.samples,
@@ -3043,10 +3141,44 @@ export function runModulationComparison(input: {
         schemeParams,
         channel,
         receiverArchitecture: 'direct',
-        superhet: dummySuperhet,
+        superhet: directDummySuperhet,
       });
+      res.fullTMs = longProcessed.tMsFull;
+      res.fullReference = longProcessed.refFull;
+      res.fullRecovered = longProcessed.recFull;
+      res.fullError = longProcessed.errFull;
       res.recoveredAudio = longProcessed.recoveredAudio;
       res.recoveredAudioRate = sharedMessage.fs;
+
+      if (hasDistinctStereo && longSrc.stereoLeftSamples && longSrc.stereoRightSamples) {
+        const leftProc = processLongAudioSegmentCompare({
+          fullSamples: longSrc.stereoLeftSamples,
+          sampleRate: sharedMessage.fs,
+          W,
+          schemeId: res.id,
+          carrier,
+          schemeParams,
+          channel,
+          receiverArchitecture: 'direct',
+          superhet: directDummySuperhet,
+        });
+        const rightProc = processLongAudioSegmentCompare({
+          fullSamples: longSrc.stereoRightSamples,
+          sampleRate: sharedMessage.fs,
+          W,
+          schemeId: res.id,
+          carrier,
+          schemeParams,
+          channel,
+          receiverArchitecture: 'direct',
+          superhet: directDummySuperhet,
+        });
+        res.recoveredAudio = leftProc.recoveredAudio;
+        res.recoveredAudioRight = rightProc.recoveredAudio;
+      } else if (longSrc.channelMode === 'stereo') {
+        res.recoveredAudioRight = longProcessed.recoveredAudio;
+      }
+
       res.metrics = {
         ...res.metrics,
         outputSnrDb: longProcessed.outputSnrDb,
@@ -3077,6 +3209,40 @@ export function runModulationComparison(input: {
         msgStage.playableAudio = fullOrigAudio;
         msgStage.playableSampleRate = sharedMessage.fs;
       }
+    }
+  } else if (
+    includeFullRecovered &&
+    externalMessage?.channelMode === 'stereo' &&
+    externalMessage.stereoLeftSamples &&
+    externalMessage.stereoRightSamples &&
+    stereoChannelsDiffer(externalMessage.stereoLeftSamples, externalMessage.stereoRightSamples)
+  ) {
+    for (const res of results) {
+      const leftProc = processLongAudioSegmentCompare({
+        fullSamples: externalMessage.stereoLeftSamples,
+        sampleRate: sharedMessage.fs,
+        W,
+        schemeId: res.id,
+        carrier,
+        schemeParams,
+        channel,
+        receiverArchitecture: 'direct',
+        superhet: directDummySuperhet,
+      });
+      const rightProc = processLongAudioSegmentCompare({
+        fullSamples: externalMessage.stereoRightSamples,
+        sampleRate: sharedMessage.fs,
+        W,
+        schemeId: res.id,
+        carrier,
+        schemeParams,
+        channel,
+        receiverArchitecture: 'direct',
+        superhet: directDummySuperhet,
+      });
+      res.recoveredAudio = leftProc.recoveredAudio;
+      res.recoveredAudioRight = rightProc.recoveredAudio;
+      res.recoveredAudioRate = sharedMessage.fs;
     }
   }
 

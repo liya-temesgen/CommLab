@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronDown,
   ChevronUp,
   Download,
   FileSpreadsheet,
+  Pause,
+  Play,
   RefreshCw,
   RotateCcw,
   Sliders,
@@ -14,6 +16,8 @@ import { BlockDiagramExplorer } from '../components/compare/BlockDiagramExplorer
 import {
   CompareAudioControls,
   CompareVideoControls,
+  type AudioTransportSeekRequest,
+  type AudioTransportSyncEvent,
   type CompareInputSource,
 } from '../components/compare/CompareMediaControls';
 import { FmEmphasisPanel } from '../components/compare/FmEmphasisPanel';
@@ -31,6 +35,7 @@ import {
   prepareAudioSegmentForComparison,
   prepareVideoScanlineSignal,
   reconstructVideoFrameAcrossSchemes,
+  type CompareAudioChannelMode,
 } from '../dsp/compareMedia';
 import {
   computeSuperhetFrequencyPlan,
@@ -44,7 +49,6 @@ import type { FmDetectorType } from '../dsp/fm';
 import {
   generateSyntheticStereoTestAudio,
   generateSyntheticVideoFrames,
-  type AudioChannelChoice,
   type ExtractedVideoFrameData,
   type ExtractedVideoMetadata,
   type MultiChannelAudioData,
@@ -150,13 +154,20 @@ export function ExperimentComparisonLab() {
   // --- Integrated Audio / Video Input Source State ---
   const [inputSource, setInputSource] = useState<CompareInputSource>('math');
   const [audioData, setAudioData] = useState<MultiChannelAudioData | null>(null);
-  const [audioChannel, setAudioChannel] = useState<AudioChannelChoice>('mono');
+  const [audioChannel, setAudioChannel] = useState<CompareAudioChannelMode>('stereo');
   const [audioStartSec, setAudioStartSec] = useState<number>(0.04);
   const [audioDurationSec, setAudioDurationSec] = useState<number>(0.3);
   const [audioBandwidthHz, setAudioBandwidthHz] = useState<number>(2200);
   const [audioSourceUrl, setAudioSourceUrl] = useState<string | null>(null);
   const [audioCarrierHz, setAudioCarrierHz] = useState<number>(10000);
   const [audioFmKf, setAudioFmKf] = useState<number>(1200);
+
+  // --- Synchronized Audio Playback & Live Waveform Cursor ---
+  const [audioActiveTrackId, setAudioActiveTrackId] = useState<string | null>(null);
+  const [isAudioPlaying, setIsAudioPlaying] = useState<boolean>(false);
+  const [audioCursorSec, setAudioCursorSec] = useState<number>(0);
+  const [audioSeekRequest, setAudioSeekRequest] = useState<AudioTransportSeekRequest | null>(null);
+  const seekNonceRef = useRef<number>(1);
 
   const [videoMeta, setVideoMeta] = useState<ExtractedVideoMetadata | null>(null);
   const [videoFrames, setVideoFrames] = useState<ExtractedVideoFrameData[]>([]);
@@ -200,7 +211,10 @@ export function ExperimentComparisonLab() {
     setAudioSourceUrl(url);
     setAudioStartSec(0);
     setAudioDurationSec(Math.max(0.05, Number(data.durationSec.toFixed(2))));
-    setAudioChannel(data.channels > 1 ? 'mono' : 'left');
+    setAudioChannel(data.channels > 1 ? 'stereo' : 'mono');
+    setAudioActiveTrackId(null);
+    setIsAudioPlaying(false);
+    setAudioCursorSec(0);
   };
 
   const handleVideoLoaded = (
@@ -253,6 +267,33 @@ export function ExperimentComparisonLab() {
       12000
     );
   }, [inputSource, audioData, audioChannel, audioStartSec, audioDurationSec, audioBandwidthHz]);
+
+  useEffect(() => {
+    setAudioActiveTrackId(null);
+    setIsAudioPlaying(false);
+    setAudioCursorSec(0);
+  }, [preparedAudioSegment, inputSource]);
+
+  const handleAudioTransportEvent = useCallback((ev: AudioTransportSyncEvent) => {
+    setAudioActiveTrackId(ev.trackId);
+    setIsAudioPlaying(ev.isPlaying);
+    setAudioCursorSec(ev.timeSec);
+  }, []);
+
+  const dispatchAudioCursorAction = useCallback(
+    (action: 'seek' | 'toggle-play' | 'restart', timeSec: number) => {
+      const targetId = audioActiveTrackId ?? 'orig';
+      seekNonceRef.current += 1;
+      setAudioActiveTrackId(targetId);
+      setAudioSeekRequest({
+        trackId: targetId,
+        timeSec,
+        action,
+        nonce: seekNonceRef.current,
+      });
+    },
+    [audioActiveTrackId]
+  );
 
   const videoFramesInSegment = useMemo(() => {
     return filterFramesInInterval(videoFrames, videoStartSec, videoDurationSec);
@@ -513,9 +554,10 @@ export function ExperimentComparisonLab() {
   const overlayRecData = useMemo<Data[]>(() => {
     const traces: Data[] = [];
     if (results.length > 0) {
+      const first = results[0];
       traces.push({
-        x: results[0].tMs,
-        y: results[0].referenceMessage,
+        x: first.fullTMs ?? first.tMs,
+        y: first.fullReference ?? first.referenceMessage,
         type: 'scatter',
         mode: 'lines',
         name: 'Original m(t)',
@@ -524,8 +566,8 @@ export function ExperimentComparisonLab() {
     }
     for (const res of results) {
       traces.push({
-        x: res.tMs,
-        y: res.recovered,
+        x: res.fullTMs ?? res.tMs,
+        y: res.fullRecovered ?? res.recovered,
         type: 'scatter',
         mode: 'lines',
         name: `${res.shortName} m̂(t)`,
@@ -537,8 +579,8 @@ export function ExperimentComparisonLab() {
 
   const overlayErrorData = useMemo<Data[]>(() => {
     return results.map((res) => ({
-      x: res.tMs,
-      y: res.error,
+      x: res.fullTMs ?? res.tMs,
+      y: res.fullError ?? res.error,
       type: 'scatter',
       mode: 'lines',
       name: `${res.shortName} e(t)`,
@@ -642,10 +684,33 @@ export function ExperimentComparisonLab() {
     ];
   }, [results]);
 
+  const audioSegmentDurationSec = preparedAudioSegment?.durationSec ?? effectiveDurationSec;
+  const audioCursorMs =
+    inputSource === 'audio' && preparedAudioSegment
+      ? Math.max(0, Math.min(audioSegmentDurationSec * 1000, audioCursorSec * 1000))
+      : null;
+
+  const audioCursorShapes = useMemo(() => {
+    if (audioCursorMs === null) return undefined;
+    return [
+      {
+        type: 'line' as const,
+        x0: audioCursorMs,
+        x1: audioCursorMs,
+        y0: 0,
+        y1: 1,
+        yref: 'paper' as const,
+        line: { color: '#e11d48', width: 2, dash: 'dot' as const },
+      },
+    ];
+  }, [audioCursorMs]);
+
   const baseMessageLayout: Partial<Layout> = {
     title: { text: 'Original Message m(t) — Time Domain' },
     xaxis: { title: { text: 'Time (ms)' } },
     yaxis: { title: { text: 'Amplitude (V)' } },
+    shapes: audioCursorShapes,
+    uirevision: 'compare-audio-cursor',
     margin: { l: 56, r: 18, t: 40, b: 44 },
   };
 
@@ -863,11 +928,15 @@ export function ExperimentComparisonLab() {
                 audioDurationSec={audioDurationSec}
                 audioBandwidthHz={audioBandwidthHz}
                 audioSourceUrl={audioSourceUrl}
+                activeTrackId={audioActiveTrackId}
+                isAnyAudioPlaying={isAudioPlaying}
+                seekRequest={audioSeekRequest}
                 onAudioLoaded={handleAudioLoaded}
                 onChannelChange={setAudioChannel}
                 onStartChange={setAudioStartSec}
                 onDurationChange={setAudioDurationSec}
                 onBandwidthChange={setAudioBandwidthHz}
+                onTransportEvent={handleAudioTransportEvent}
               />
             )}
 
@@ -2035,11 +2104,15 @@ export function ExperimentComparisonLab() {
               {inputSource === 'audio' && preparedAudioSegment && (
                 <AudioComparisonPlaybackPanel
                   sharedMessage={sharedMessage}
+                  preparedSegment={preparedAudioSegment}
                   results={results}
                   segmentLabel={preparedAudioSegment.label}
                   segmentStartSec={preparedAudioSegment.actualStartSec}
                   segmentEndSec={preparedAudioSegment.actualEndSec}
                   totalAudioDurationSec={audioData?.durationSec}
+                  activeTrackId={audioActiveTrackId}
+                  seekRequest={audioSeekRequest}
+                  onTransportEvent={handleAudioTransportEvent}
                 />
               )}
 
@@ -2081,6 +2154,60 @@ export function ExperimentComparisonLab() {
                     <span>BW: {sharedMessage.bandwidthHz.toFixed(0)} Hz</span>
                   </div>
                 </div>
+
+                {inputSource === 'audio' && preparedAudioSegment && (
+                  <div className="flex flex-wrap items-center gap-2 rounded border border-slate-200 bg-slate-50 px-3 py-2">
+                    <button
+                      type="button"
+                      onClick={() => dispatchAudioCursorAction('toggle-play', audioCursorSec)}
+                      className="inline-flex items-center gap-1 rounded bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-slate-800 shrink-0"
+                    >
+                      {isAudioPlaying ? (
+                        <>
+                          <Pause className="h-3 w-3" /> Pause
+                        </>
+                      ) : audioCursorSec > 0.02 && audioCursorSec < audioSegmentDurationSec - 0.02 ? (
+                        <>
+                          <Play className="h-3 w-3" /> Resume
+                        </>
+                      ) : (
+                        <>
+                          <Play className="h-3 w-3" /> Play Sync
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => dispatchAudioCursorAction('restart', 0)}
+                      className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100 shrink-0"
+                    >
+                      <RotateCcw className="h-3 w-3" /> Restart
+                    </button>
+                    <span className="font-mono text-[11px] font-semibold text-rose-700 shrink-0">
+                      Cursor (
+                      {audioActiveTrackId === 'preview'
+                        ? 'Preview'
+                        : audioActiveTrackId && audioActiveTrackId !== 'orig'
+                          ? audioActiveTrackId.toUpperCase()
+                          : 'Original'}
+                      )
+                    </span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={Math.max(0.05, audioSegmentDurationSec)}
+                      step={0.01}
+                      value={Math.min(audioSegmentDurationSec, audioCursorSec)}
+                      onChange={(e) => dispatchAudioCursorAction('seek', Number(e.target.value))}
+                      aria-label="Synchronized audio waveform cursor"
+                      className="flex-1 min-w-[120px] accent-rose-600 h-1.5 cursor-pointer"
+                    />
+                    <span className="font-mono text-[11px] text-slate-700 tabular-nums shrink-0">
+                      {audioCursorSec.toFixed(2)}s / {audioSegmentDurationSec.toFixed(2)}s (
+                      {Math.round(audioCursorMs ?? 0)} ms)
+                    </span>
+                  </div>
+                )}
 
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                   <PlotlyChart data={messageTimeData} layout={baseMessageLayout} height={240} />
@@ -2184,18 +2311,22 @@ export function ExperimentComparisonLab() {
                     },
                   ];
 
+                  const recTMs = res.fullTMs ?? res.tMs;
+                  const recRef = res.fullReference ?? res.referenceMessage;
+                  const recWave = res.fullRecovered ?? res.recovered;
+
                   const recData: Data[] = [
                     {
-                      x: res.tMs,
-                      y: res.referenceMessage,
+                      x: recTMs,
+                      y: recRef,
                       type: 'scatter',
                       mode: 'lines',
                       name: 'Original m(t)',
                       line: { color: '#0f172a', width: 1.5, dash: 'dash' },
                     },
                     {
-                      x: res.tMs,
-                      y: res.recovered,
+                      x: recTMs,
+                      y: recWave,
                       type: 'scatter',
                       mode: 'lines',
                       name: 'Recovered m̂(t)',
@@ -2255,6 +2386,8 @@ export function ExperimentComparisonLab() {
                           },
                           xaxis: { title: { text: 'Time (ms)' } },
                           yaxis: { title: { text: 'Amplitude (V)' } },
+                          shapes: audioCursorShapes,
+                          uirevision: 'compare-audio-cursor',
                           margin: { l: 48, r: 14, t: 36, b: 40 },
                         }}
                         height={215}
@@ -2317,6 +2450,8 @@ export function ExperimentComparisonLab() {
                       title: { text: 'Recovered Messages m̂(t) vs Original m(t)' },
                       xaxis: { title: { text: 'Time (ms)' } },
                       yaxis: { title: { text: 'Amplitude (V)' } },
+                      shapes: audioCursorShapes,
+                      uirevision: 'compare-audio-cursor',
                     }}
                     height={290}
                   />
@@ -2326,6 +2461,8 @@ export function ExperimentComparisonLab() {
                       title: { text: 'Recovery Error Waveform e(t) = m̂(t) − m(t)' },
                       xaxis: { title: { text: 'Time (ms)' } },
                       yaxis: { title: { text: 'Error (V)' } },
+                      shapes: audioCursorShapes,
+                      uirevision: 'compare-audio-cursor',
                     }}
                     height={290}
                   />

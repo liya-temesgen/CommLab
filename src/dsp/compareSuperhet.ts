@@ -1268,9 +1268,9 @@ export function processLongAudioSegmentCompare(input: {
   let noisePwrAcc = 0;
   let chunkCount = 0;
 
-  // Store evenly decimated points for plotting full-clip waveform
+  // Store evenly decimated points spanning the entire selected audio duration
   const maxPlotPts = 1400;
-  const plotStep = Math.max(1, Math.floor(totalLen / maxPlotPts));
+  const plotStep = Math.max(1, Math.ceil(totalLen / (maxPlotPts - 1)));
   const tMsFull: number[] = [];
   const refFull: number[] = [];
   const recFull: number[] = [];
@@ -1342,7 +1342,8 @@ export function processLongAudioSegmentCompare(input: {
       sumSqErr += err * err;
       sumSqRef += orig * orig;
 
-      if (absIdx % plotStep === 0 && tMsFull.length < maxPlotPts) {
+      const isFinalSample = absIdx === totalLen - 1;
+      if ((absIdx % plotStep === 0 || isFinalSample) && tMsFull.length < maxPlotPts) {
         tMsFull.push((absIdx / sampleRate) * 1000);
         refFull.push(orig);
         recFull.push(val);

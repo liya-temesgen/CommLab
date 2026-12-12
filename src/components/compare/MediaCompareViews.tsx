@@ -16,22 +16,36 @@ import {
   type ExtractedVideoFrameData,
   type ExtractedVideoMetadata,
 } from '../../dsp/mediaInputs';
-import type { VideoFrameComparisonBundle } from '../../dsp/compareMedia';
+import type { PreparedAudioSegment, VideoFrameComparisonBundle } from '../../dsp/compareMedia';
 import type {
   ModulationSchemeId,
   SharedMessageOutput,
   TechniqueComparisonResult,
 } from '../../dsp/modulationComparison';
-import { createWavBlobFromMono } from '../../dsp/webAudio';
+import { createWavBlobFromMono, createWavBlobFromStereo } from '../../dsp/webAudio';
+import type { AudioTransportSeekRequest, AudioTransportSyncEvent } from './CompareMediaControls';
 
-function toScaledWavUrl(samples: ArrayLike<number>, sampleRate: number, gain = 0.75): string {
+function clampAudioFloat32(samples: ArrayLike<number>, gain = 0.75): Float32Array {
   const f32 = new Float32Array(samples.length);
   for (let i = 0; i < samples.length; i++) {
     const v = samples[i] * gain;
     f32[i] = v > 0.99 ? 0.99 : v < -0.99 ? -0.99 : v;
   }
-  const blob = createWavBlobFromMono(f32, sampleRate);
-  return URL.createObjectURL(blob);
+  return f32;
+}
+
+function toScaledWavUrl(
+  samples: ArrayLike<number>,
+  sampleRate: number,
+  rightSamples?: ArrayLike<number>,
+  gain = 0.75
+): string {
+  const leftF32 = clampAudioFloat32(samples, gain);
+  if (rightSamples && rightSamples.length === samples.length) {
+    const rightF32 = clampAudioFloat32(rightSamples, gain);
+    return URL.createObjectURL(createWavBlobFromStereo(leftF32, rightF32, sampleRate));
+  }
+  return URL.createObjectURL(createWavBlobFromMono(leftF32, sampleRate));
 }
 
 function formatClockSec(sec: number): string {
@@ -49,36 +63,62 @@ interface TrackPlaybackState {
 
 interface AudioComparisonPlaybackPanelProps {
   sharedMessage: SharedMessageOutput;
+  preparedSegment: PreparedAudioSegment;
   results: TechniqueComparisonResult[];
   segmentLabel: string;
   segmentStartSec?: number;
   segmentEndSec?: number;
   totalAudioDurationSec?: number;
+  activeTrackId?: string | null;
+  seekRequest?: AudioTransportSeekRequest | null;
+  onTransportEvent?: (ev: AudioTransportSyncEvent) => void;
 }
 
 export function AudioComparisonPlaybackPanel({
   sharedMessage,
+  preparedSegment,
   results,
   segmentLabel,
   segmentStartSec,
   segmentEndSec,
   totalAudioDurationSec,
+  activeTrackId,
+  seekRequest,
+  onTransportEvent,
 }: AudioComparisonPlaybackPanelProps) {
   const [playingId, setPlayingId] = useState<string | null>(null);
   const [progressById, setProgressById] = useState<Record<string, TrackPlaybackState>>({});
   const audioRefs = useRef<Record<string, HTMLAudioElement | null>>({});
+  const rafRef = useRef<number | null>(null);
 
-  // Build lossless PCM WAV URLs for the full selected baseband segment & each recovered scheme output
+  // Build lossless PCM WAV URLs (Stereo when stereoLeft/Right present, Mono otherwise)
   const trackUrls = useMemo(() => {
-    const origUrl = toScaledWavUrl(sharedMessage.samples, sharedMessage.fs, 0.75);
+    const isStereo =
+      preparedSegment.channelMode === 'stereo' &&
+      preparedSegment.stereoLeftSamples &&
+      preparedSegment.stereoRightSamples;
+    const origUrl = isStereo
+      ? toScaledWavUrl(
+          preparedSegment.stereoLeftSamples!,
+          sharedMessage.fs,
+          preparedSegment.stereoRightSamples,
+          0.75
+        )
+      : toScaledWavUrl(sharedMessage.samples, sharedMessage.fs, undefined, 0.75);
+
     const schemeUrls: Partial<Record<ModulationSchemeId, string>> = {};
     for (const res of results) {
       if (res.recoveredAudio && res.recoveredAudio.length > 0 && res.recoveredAudioRate) {
-        schemeUrls[res.id] = toScaledWavUrl(res.recoveredAudio, res.recoveredAudioRate, 0.75);
+        schemeUrls[res.id] = toScaledWavUrl(
+          res.recoveredAudio,
+          res.recoveredAudioRate,
+          res.recoveredAudioRight,
+          0.75
+        );
       }
     }
-    return { origUrl, schemeUrls };
-  }, [sharedMessage, results]);
+    return { origUrl, schemeUrls, isStereo: Boolean(isStereo) };
+  }, [sharedMessage, preparedSegment, results]);
 
   const defaultClipDuration = sharedMessage.samples.length / Math.max(1, sharedMessage.fs);
 
@@ -97,6 +137,113 @@ export function AudioComparisonPlaybackPanel({
     setProgressById({});
   }, [trackUrls]);
 
+  // Pause internal players when an external player (e.g. Preview) takes over
+  useEffect(() => {
+    if (!activeTrackId) return;
+    const isOwn = activeTrackId === 'orig' || activeTrackId in trackUrls.schemeUrls;
+    if (!isOwn && playingId !== null) {
+      Object.values(audioRefs.current).forEach((el) => {
+        if (el && !el.paused) el.pause();
+      });
+      setPlayingId(null);
+    }
+  }, [activeTrackId, playingId, trackUrls.schemeUrls]);
+
+  // Handle seek / toggle-play / restart requests from the waveform cursor bar
+  useEffect(() => {
+    if (!seekRequest || !seekRequest.trackId) return;
+    const id = seekRequest.trackId;
+    if (id !== 'orig' && !(id in trackUrls.schemeUrls)) return;
+    const target = audioRefs.current[id];
+    if (!target) return;
+
+    const dur =
+      Number.isFinite(target.duration) && target.duration > 0
+        ? target.duration
+        : defaultClipDuration;
+    const clampedT = Math.max(0, Math.min(dur, seekRequest.timeSec));
+
+    if (seekRequest.action === 'seek') {
+      target.currentTime = clampedT;
+      setProgressById((prev) => ({
+        ...prev,
+        [id]: { current: clampedT, duration: dur },
+      }));
+      onTransportEvent?.({ trackId: id, isPlaying: !target.paused, timeSec: clampedT });
+    } else if (seekRequest.action === 'toggle-play') {
+      if (!target.paused) {
+        target.pause();
+        setPlayingId(null);
+        onTransportEvent?.({ trackId: id, isPlaying: false, timeSec: target.currentTime });
+      } else {
+        Object.entries(audioRefs.current).forEach(([key, el]) => {
+          if (key !== id && el && !el.paused) el.pause();
+        });
+        if (target.ended || target.currentTime >= dur - 0.02) {
+          target.currentTime = 0;
+        }
+        void target
+          .play()
+          .then(() => {
+            setPlayingId(id);
+            onTransportEvent?.({ trackId: id, isPlaying: true, timeSec: target.currentTime });
+          })
+          .catch(() => setPlayingId(null));
+      }
+    } else if (seekRequest.action === 'restart') {
+      Object.entries(audioRefs.current).forEach(([key, el]) => {
+        if (key !== id && el && !el.paused) el.pause();
+      });
+      target.currentTime = 0;
+      setProgressById((prev) => ({
+        ...prev,
+        [id]: { current: 0, duration: dur },
+      }));
+      void target
+        .play()
+        .then(() => {
+          setPlayingId(id);
+          onTransportEvent?.({ trackId: id, isPlaying: true, timeSec: 0 });
+        })
+        .catch(() => setPlayingId(null));
+    }
+  }, [seekRequest, trackUrls.schemeUrls, defaultClipDuration, onTransportEvent]);
+
+  // Smooth RAF cursor tracking during active playback
+  useEffect(() => {
+    if (!playingId) {
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+      return;
+    }
+    let lastEmit = 0;
+    const tick = (now: number) => {
+      const el = audioRefs.current[playingId];
+      if (el && !el.paused) {
+        if (now - lastEmit >= 36) {
+          lastEmit = now;
+          const d =
+            Number.isFinite(el.duration) && el.duration > 0 ? el.duration : defaultClipDuration;
+          setProgressById((prev) => ({
+            ...prev,
+            [playingId]: { current: el.currentTime, duration: d },
+          }));
+          onTransportEvent?.({ trackId: playingId, isPlaying: true, timeSec: el.currentTime });
+        }
+        rafRef.current = requestAnimationFrame(tick);
+      }
+    };
+    rafRef.current = requestAnimationFrame(tick);
+    return () => {
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+    };
+  }, [playingId, defaultClipDuration, onTransportEvent]);
+
   const handlePlayPauseOrResume = (id: string) => {
     const target = audioRefs.current[id];
     if (!target) return;
@@ -104,6 +251,7 @@ export function AudioComparisonPlaybackPanel({
     if (playingId === id && !target.paused) {
       target.pause();
       setPlayingId(null);
+      onTransportEvent?.({ trackId: id, isPlaying: false, timeSec: target.currentTime });
       return;
     }
 
@@ -114,13 +262,17 @@ export function AudioComparisonPlaybackPanel({
       }
     });
 
-    const dur = Number.isFinite(target.duration) && target.duration > 0 ? target.duration : defaultClipDuration;
+    const dur =
+      Number.isFinite(target.duration) && target.duration > 0 ? target.duration : defaultClipDuration;
     if (target.ended || target.currentTime >= dur - 0.02) {
       target.currentTime = 0;
     }
     void target
       .play()
-      .then(() => setPlayingId(id))
+      .then(() => {
+        setPlayingId(id);
+        onTransportEvent?.({ trackId: id, isPlaying: true, timeSec: target.currentTime });
+      })
       .catch(() => setPlayingId(null));
   };
 
@@ -144,7 +296,10 @@ export function AudioComparisonPlaybackPanel({
     }));
     void target
       .play()
-      .then(() => setPlayingId(id))
+      .then(() => {
+        setPlayingId(id);
+        onTransportEvent?.({ trackId: id, isPlaying: true, timeSec: 0 });
+      })
       .catch(() => setPlayingId(null));
   };
 
@@ -159,6 +314,7 @@ export function AudioComparisonPlaybackPanel({
         duration: prev[id]?.duration ?? defaultClipDuration,
       },
     }));
+    onTransportEvent?.({ trackId: id, isPlaying: !target.paused, timeSec: nextSec });
   };
 
   const renderTrackControls = (id: string, url: string, playLabel: string, darkButton = false) => {
@@ -235,23 +391,39 @@ export function AudioComparisonPlaybackPanel({
           }}
           onTimeUpdate={(e) => {
             const el = e.currentTarget;
-            const d = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : defaultClipDuration;
+            const d =
+              Number.isFinite(el.duration) && el.duration > 0 ? el.duration : defaultClipDuration;
             setProgressById((prev) => ({
               ...prev,
               [id]: { current: el.currentTime, duration: d },
             }));
+            if (playingId === id) {
+              onTransportEvent?.({ trackId: id, isPlaying: !el.paused, timeSec: el.currentTime });
+            }
           }}
-          onPlay={() => setPlayingId(id)}
-          onPause={() => setPlayingId((p) => (p === id ? null : p))}
+          onPlay={(e) => {
+            setPlayingId(id);
+            onTransportEvent?.({ trackId: id, isPlaying: true, timeSec: e.currentTarget.currentTime });
+          }}
+          onPause={(e) => {
+            setPlayingId((p) => (p === id ? null : p));
+            onTransportEvent?.({
+              trackId: id,
+              isPlaying: false,
+              timeSec: e.currentTarget.currentTime,
+            });
+          }}
           onEnded={() => {
             setPlayingId((p) => (p === id ? null : p));
+            const finalD = progressById[id]?.duration ?? defaultClipDuration;
             setProgressById((prev) => ({
               ...prev,
               [id]: {
-                current: prev[id]?.duration ?? defaultClipDuration,
-                duration: prev[id]?.duration ?? defaultClipDuration,
+                current: finalD,
+                duration: finalD,
               },
             }));
+            onTransportEvent?.({ trackId: id, isPlaying: false, timeSec: finalD });
           }}
           className="hidden"
         />
@@ -269,10 +441,13 @@ export function AudioComparisonPlaybackPanel({
           </h2>
           <p className="text-[11px] text-slate-500">
             Complete segment playback ({segmentLabel}) comparing Original Baseband Reference against
-            every demodulated receiver output
+            every demodulated receiver output — synced live with waveform cursor
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-slate-600">
+          <span className="rounded bg-slate-100 px-2 py-0.5 uppercase">
+            {trackUrls.isStereo ? '2ch Stereo' : preparedSegment.channelMode}
+          </span>
           {totalAudioDurationSec !== undefined && (
             <span className="rounded bg-slate-100 px-2 py-0.5">
               File: {totalAudioDurationSec.toFixed(2)} s
