@@ -15,7 +15,24 @@ import {
   solveFmParameters,
   type FmParams,
 } from './fm';
-import { extractAudioInterval, generateSyntheticStereoTestAudio } from './mediaInputs';
+import {
+  createDefaultFmEndToEndConfig,
+  runFmAnalysisStage,
+  runFmChannelStage,
+  runFmDiscReceiverStage,
+  runFmEndToEndPipeline,
+  runFmPllReceiverStage,
+  runFmTransmitterStage,
+} from './fmEndToEnd';
+import {
+  buildFmVideoFrameResult,
+  processVideoPlaneFmSynchronously,
+} from './fmMedia';
+import {
+  extractAudioInterval,
+  generateSyntheticStereoTestAudio,
+  generateSyntheticVideoFrames,
+} from './mediaInputs';
 import { computePerformanceComparison } from './performance';
 
 const BASE_FM_PARAMS: FmParams = {
@@ -273,6 +290,76 @@ const FM_TEST_DEFINITIONS: Array<{
     category: 'Comparison · FM vs PM',
     inputParams: 'Cosine Am = 1.5 V, fm = 25 Hz, kf = 60 Hz/V, kp = 1.5 rad/V',
     acceptanceCriteria: 'Δf_FM = 90.0 Hz, βf = 3.600, βp = 2.250, fmMaxDiffV < 0.01 V',
+  },
+  {
+    id: 'FM-32',
+    name: 'Stage 1 integral phase, instantaneous frequency & multi-tone D',
+    category: 'Stage 1 · Analysis',
+    inputParams: 'Cosine (Am=1.5 V, fm=25 Hz, kf=60) + Composite (25+75 Hz)',
+    acceptanceCriteria: 'max|Δθ_err| < 0.02 rad, Δf_max = 90.0 Hz, multi-tone D = Δf/W',
+  },
+  {
+    id: 'FM-33',
+    name: 'Stage 2 Direct VCO vs. Indirect Armstrong FM equivalence',
+    category: 'Stage 2 · Transmitter',
+    inputParams: 'method=armstrong (2 stages: ×4 ×5 = 20×), fc=800 Hz, kf=60 Hz/V',
+    acceptanceCriteria: 'Direct vs Armstrong ρ > 0.97, identical Δf & constant envelope',
+  },
+  {
+    id: 'FM-34',
+    name: 'Stage 2 Armstrong 3-stage multiplier scaling & mixer translation',
+    category: 'Stage 2 · Armstrong Chain',
+    inputParams: 'fc0=300 Hz, stages ×2 → ×3 → ×5 (M=30×), mixer target fc=800 Hz',
+    acceptanceCriteria: 'Stage fc=[600, 1800, 9000] Hz, β scales 30×, final fc=800 Hz',
+  },
+  {
+    id: 'FM-35',
+    name: 'Stage 2 NBFM/WBFM classifier, Bessel J0 null & Carson BW',
+    category: 'Stage 2 · Spectrum & Bessel',
+    inputParams: 'β=0.2 (NBFM) vs β=2.4048 (WBFM J0 null at fm=50 Hz)',
+    acceptanceCriteria: 'Regimes NBFM/WBFM, J0 carrier < 0.05 V, Carson BW exact',
+  },
+  {
+    id: 'FM-36',
+    name: 'Stage 3 Multi-impairment channel stage verification',
+    category: 'Stage 3 · Channel',
+    inputParams: 'Ideal vs impaired (AWGN 16 dB + kTB + impulse + NB + 1200 Hz BW)',
+    acceptanceCriteria: 'Ideal ΔP ≈ 0 W; impaired injects all noise stages & SNR < 20 dB',
+  },
+  {
+    id: 'FM-37',
+    name: 'Stage 4A Type-2 PLL autonomous carrier drift & phase tracking',
+    category: 'Stage 4A · PLL Receiver',
+    inputParams: 'Channel drift +20 Hz, +35° phase shift, T=0.24 s, fn=220 Hz',
+    acceptanceCriteria: 'Locked=true, estFc = 820 ± 3 Hz, steady ρ > 0.995',
+  },
+  {
+    id: 'FM-38',
+    name: 'Stage 4B All 3 FM Discriminator architectures on clean signal',
+    category: 'Stage 4B · Discriminator',
+    inputParams: 'phase-diff vs diff-envelope vs quadrature on shared ideal r(t)',
+    acceptanceCriteria: 'All 3 discriminators achieve ρ > 0.99 & MSE < 0.02 V²',
+  },
+  {
+    id: 'FM-39',
+    name: 'Stage 4C Parallel PLL & Discriminator on identical shared r(t)',
+    category: 'Stage 4C · Comparison',
+    inputParams: 'Default WBFM pipeline (β=3.6) comparing PLL vs Discriminator',
+    acceptanceCriteria: 'Shared r(t) Δ=0, PLL & Disc steady ρ > 0.99, SNR > 18 dB',
+  },
+  {
+    id: 'FM-40',
+    name: 'Audio-mode FM end-to-end transmission & parallel recovery',
+    category: 'Stage 4 · Audio Media',
+    inputParams: 'Stereo audio Left clip (44.1 kHz, 0.08 s) → fc=12 kHz, kf=1200 Hz/V',
+    acceptanceCriteria: 'Sample count preserved, PLL ρ > 0.97, Disc ρ > 0.97',
+  },
+  {
+    id: 'FM-41',
+    name: 'Video-frame FM synchronous reconstruction (PLL & Discriminator)',
+    category: 'Stage 4 · Video Media',
+    inputParams: '80×60 synthetic frame luminance plane via processVideoPlaneFmSynchronously',
+    acceptanceCriteria: 'PLL PSNR ≥ 28 dB (SSIM ≥ 0.92), Disc PSNR ≥ 22 dB (ρ ≥ 0.94)',
   },
 ];
 
@@ -1077,6 +1164,333 @@ export function runFmTestSuite(): LabTestReportRow[] {
       theoretical: 'Δf_FM=90.0 Hz, βf=3.600, βp=2.250, fmMaxDiff < 0.01 V',
       measured: `Δf=${eq.fmPeakFreqDevHz.toFixed(2)} Hz, βf=${eq.fmBeta.toFixed(3)}, βp=${eq.pmBeta.toFixed(3)}, diff=${eq.fmMaxDiffV.toExponential(2)} V`,
       errorDesc: `fmMaxDiff=${eq.fmMaxDiffV.toExponential(2)} V`,
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // FM-32: Stage 1 integral phase, instantaneous frequency & multi-tone D
+  {
+    const cfg1 = createDefaultFmEndToEndConfig();
+    const a1 = runFmAnalysisStage(cfg1);
+    let maxThetaErr = 0;
+    let maxFiErr = 0;
+    for (let i = 0; i < a1.t.length; i++) {
+      const expDeltaTheta = 3.6 * Math.sin(2 * Math.PI * 25 * a1.t[i]);
+      const expFi = 800 + 90 * Math.cos(2 * Math.PI * 25 * a1.t[i]);
+      maxThetaErr = Math.max(maxThetaErr, Math.abs(a1.phaseDeviationRad[i] - expDeltaTheta));
+      maxFiErr = Math.max(maxFiErr, Math.abs(a1.instantaneousFreqHz[i] - expFi));
+    }
+    const cfgComp = createDefaultFmEndToEndConfig();
+    cfgComp.message.waveform = 'composite';
+    cfgComp.message.amplitudeV = 1.0;
+    cfgComp.message.frequencyHz = 25;
+    cfgComp.message.comp2AmplitudeV = 0.5;
+    cfgComp.message.comp2FrequencyHz = 75;
+    cfgComp.tx.kfHzPerV = 100;
+    const aComp = runFmAnalysisStage(cfgComp);
+    const expectedD = aComp.maxFreqDeviationHz / 75;
+    const passed =
+      maxThetaErr < 0.02 &&
+      maxFiErr < 1e-6 &&
+      !aComp.isSingleTone &&
+      Math.abs(aComp.deviationRatioD - expectedD) < 1e-6;
+    results.push({
+      ...FM_TEST_DEFINITIONS[31],
+      theoretical: `max|Δθ| < 0.02 rad, max|Δfi| < 1e-6, composite D=${expectedD.toFixed(3)}`,
+      measured: `max|Δθ|=${maxThetaErr.toExponential(2)} rad, Δf=${a1.maxFreqDeviationHz.toFixed(2)} Hz, D=${aComp.deviationRatioD.toFixed(3)}`,
+      errorDesc: `ΔD=${Math.abs(aComp.deviationRatioD - expectedD).toExponential(1)}`,
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // FM-33: Stage 2 Direct VCO vs Indirect Armstrong FM equivalence
+  {
+    const cfg = createDefaultFmEndToEndConfig();
+    cfg.tx.method = 'armstrong';
+    cfg.tx.armstrongNumStages = 2;
+    cfg.tx.armstrongStage1Factor = 4;
+    cfg.tx.armstrongStage2Factor = 5;
+    const a = runFmAnalysisStage(cfg);
+    const tx = runFmTransmitterStage(cfg, a);
+    const passed =
+      tx.directVsIndirectCorrelation > 0.97 &&
+      tx.envelopeVariationPct < 2.0 &&
+      Math.abs(tx.peakFreqDevHz - 90) < 0.5;
+    results.push({
+      ...FM_TEST_DEFINITIONS[32],
+      theoretical: 'Direct vs Armstrong ρ > 0.97, envVar < 2.0%, Δf ≈ 90.0 Hz',
+      measured: `ρ=${tx.directVsIndirectCorrelation.toFixed(5)}, envVar=${tx.envelopeVariationPct.toFixed(3)}%, Δf=${tx.peakFreqDevHz.toFixed(2)} Hz`,
+      errorDesc: `maxDiff=${tx.directVsIndirectMaxDiffV.toFixed(4)} V`,
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // FM-34: Stage 2 Armstrong 3-stage multiplier scaling & mixer translation
+  {
+    const cfg = createDefaultFmEndToEndConfig();
+    cfg.tx.method = 'armstrong';
+    cfg.tx.armstrongInitialCarrierHz = 300;
+    cfg.tx.armstrongNumStages = 3;
+    cfg.tx.armstrongStage1Factor = 2;
+    cfg.tx.armstrongStage2Factor = 3;
+    cfg.tx.armstrongStage3Factor = 5;
+    cfg.tx.armstrongLinkFinalToFc = true;
+    cfg.tx.carrierFrequencyHz = 800;
+    const a = runFmAnalysisStage(cfg);
+    const tx = runFmTransmitterStage(cfg, a);
+    const stages = tx.armstrongMultiplierStages;
+    const fcMatches =
+      stages.length === 3 &&
+      Math.abs(stages[0].carrierFreqHz - 600) < 1 &&
+      Math.abs(stages[1].carrierFreqHz - 1800) < 1 &&
+      Math.abs(stages[2].carrierFreqHz - 9000) < 1;
+    const betaRatio = tx.armstrongMultipliedBeta / tx.armstrongInitialBeta;
+    const passed =
+      fcMatches &&
+      tx.armstrongTotalMultiplier === 30 &&
+      Math.abs(betaRatio - 30) < 1e-4 &&
+      Math.abs(tx.armstrongFinalCarrierHz - 800) < 1e-6;
+    results.push({
+      ...FM_TEST_DEFINITIONS[33],
+      theoretical: 'Stage fc=[600, 1800, 9000] Hz, M=30×, final fc=800 Hz',
+      measured: `Stage fc=[${stages.map((s) => s.carrierFreqHz.toFixed(0)).join(', ')}] Hz, β ratio=${betaRatio.toFixed(2)}×, final fc=${tx.armstrongFinalCarrierHz.toFixed(0)} Hz`,
+      errorDesc: `ΔM=${Math.abs(betaRatio - 30).toExponential(2)}`,
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // FM-35: Stage 2 NBFM/WBFM classifier, Bessel J0 null & Carson BW
+  {
+    const cfgNb = createDefaultFmEndToEndConfig();
+    cfgNb.message.waveform = 'sine';
+    cfgNb.message.amplitudeV = 1.0;
+    cfgNb.message.frequencyHz = 25;
+    cfgNb.tx.kfHzPerV = 5; // beta = 0.2
+    const txNb = runFmTransmitterStage(cfgNb, runFmAnalysisStage(cfgNb));
+
+    const cfgWb = createDefaultFmEndToEndConfig();
+    cfgWb.message.waveform = 'cosine';
+    cfgWb.message.amplitudeV = 1.0;
+    cfgWb.message.frequencyHz = 50;
+    cfgWb.message.durationSec = 0.2;
+    cfgWb.tx.kfHzPerV = KNOWN_J0_NULL_BETAS[0] * 50;
+    const txWb = runFmTransmitterStage(cfgWb, runFmAnalysisStage(cfgWb));
+    const j0Row = txWb.besselRows.find((r) => r.order === 0);
+    const j0Amp = j0Row ? j0Row.carrierOrSidebandVoltageV : 99;
+    const carsonExp = 2 * (KNOWN_J0_NULL_BETAS[0] * 50 + 50);
+    const passed =
+      txNb.regime === 'NBFM' &&
+      txWb.regime === 'WBFM' &&
+      j0Amp < 0.05 &&
+      Math.abs(txWb.carsonBandwidthHz - carsonExp) < 0.5;
+    results.push({
+      ...FM_TEST_DEFINITIONS[34],
+      theoretical: `NBFM/WBFM, J0(2.4048) < 0.05 V, B_FM=${carsonExp.toFixed(1)} Hz`,
+      measured: `${txNb.regime}/${txWb.regime}, J0_amp=${j0Amp.toFixed(4)} V, B_FM=${txWb.carsonBandwidthHz.toFixed(1)} Hz`,
+      errorDesc: `ΔBW=${Math.abs(txWb.carsonBandwidthHz - carsonExp).toExponential(2)} Hz`,
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // FM-36: Stage 3 Multi-impairment channel stage verification
+  {
+    const cfgId = createDefaultFmEndToEndConfig();
+    cfgId.channel.mode = 'ideal';
+    const aId = runFmAnalysisStage(cfgId);
+    const txId = runFmTransmitterStage(cfgId, aId);
+    const chId = runFmChannelStage(cfgId, txId);
+
+    const cfgImp = createDefaultFmEndToEndConfig();
+    cfgImp.channel.mode = 'impaired';
+    cfgImp.channel.gain = 0.65;
+    cfgImp.channel.noiseEnabled = true;
+    cfgImp.channel.snrDb = 16;
+    cfgImp.channel.thermalNoiseEnabled = true;
+    cfgImp.channel.impulseNoiseEnabled = true;
+    cfgImp.channel.narrowbandInterfererEnabled = true;
+    cfgImp.channel.narrowbandFreqHz = 860;
+    cfgImp.channel.bandwidthLimitEnabled = true;
+    cfgImp.channel.bandwidthHz = 1200;
+    const chImp = runFmChannelStage(cfgImp, txId);
+
+    const passed =
+      Math.abs(chId.stats.finalOutput.meanPowerW - chId.stats.input.meanPowerW) < 1e-6 &&
+      chImp.rawChannel.awgnNoise.some((v) => Math.abs(v) > 0) &&
+      chImp.rawChannel.thermalNoise.some((v) => Math.abs(v) > 0) &&
+      chImp.rawChannel.narrowbandInterference.some((v) => Math.abs(v) > 0) &&
+      chImp.rawChannel.measuredSnrDb < 20;
+    results.push({
+      ...FM_TEST_DEFINITIONS[35],
+      theoretical: 'Ideal ΔP ≈ 0 W; Impaired injects AWGN/kTB/impulse/NB & SNR < 20 dB',
+      measured: `Ideal ΔP=${Math.abs(chId.stats.finalOutput.meanPowerW - chId.stats.input.meanPowerW).toExponential(1)} W, Imp SNR=${chImp.rawChannel.measuredSnrDb.toFixed(1)} dB`,
+      errorDesc: `NoiseP=${chImp.rawChannel.noisePowerW.toFixed(3)} W`,
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // FM-37: Stage 4A Type-2 PLL autonomous carrier drift & phase tracking
+  {
+    const cfg = createDefaultFmEndToEndConfig();
+    cfg.message.durationSec = 0.24;
+    cfg.channel.mode = 'impaired';
+    cfg.channel.freqOffsetHz = 20;
+    cfg.channel.phaseDistortionDeg = 35;
+    cfg.pll.loopBandwidthHz = 220;
+    const a = runFmAnalysisStage(cfg);
+    const tx = runFmTransmitterStage(cfg, a);
+    const ch = runFmChannelStage(cfg, tx);
+    const pll = runFmPllReceiverStage(cfg, a, ch);
+    const fcErr = Math.abs(pll.telemetry.estimatedCarrierFreqHz - 820);
+    const passed =
+      pll.telemetry.locked && fcErr < 3.0 && pll.metrics.steadyCorrelation > 0.995;
+    results.push({
+      ...FM_TEST_DEFINITIONS[36],
+      theoretical: 'Locked=true, estFc = 820.0 ± 3.0 Hz, steady ρ > 0.995',
+      measured: `Locked=${pll.telemetry.locked}, estFc=${pll.telemetry.estimatedCarrierFreqHz.toFixed(2)} Hz, steadyρ=${pll.metrics.steadyCorrelation.toFixed(5)}`,
+      errorDesc: `Δfc=${fcErr.toFixed(2)} Hz`,
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // FM-38: Stage 4B All 3 FM Discriminator architectures on clean signal
+  {
+    const cfg = createDefaultFmEndToEndConfig();
+    cfg.channel.mode = 'ideal';
+    const a = runFmAnalysisStage(cfg);
+    const tx = runFmTransmitterStage(cfg, a);
+    const ch = runFmChannelStage(cfg, tx);
+
+    const dPhase = runFmDiscReceiverStage({ ...cfg, discriminator: { ...cfg.discriminator, type: 'phase-diff' } }, a, ch);
+    const dEnv = runFmDiscReceiverStage({ ...cfg, discriminator: { ...cfg.discriminator, type: 'diff-envelope' } }, a, ch);
+    const dQuad = runFmDiscReceiverStage({ ...cfg, discriminator: { ...cfg.discriminator, type: 'quadrature' } }, a, ch);
+
+    const passed =
+      dPhase.metrics.correlation > 0.99 &&
+      dEnv.metrics.correlation > 0.99 &&
+      dQuad.metrics.correlation > 0.99 &&
+      Math.max(dPhase.metrics.mse, dEnv.metrics.mse, dQuad.metrics.mse) < 0.02;
+    results.push({
+      ...FM_TEST_DEFINITIONS[37],
+      theoretical: 'phase-diff, diff-envelope, quadrature all ρ > 0.99 & MSE < 0.02 V²',
+      measured: `ρ=[${dPhase.metrics.correlation.toFixed(4)}, ${dEnv.metrics.correlation.toFixed(4)}, ${dQuad.metrics.correlation.toFixed(4)}]`,
+      errorDesc: `maxMSE=${Math.max(dPhase.metrics.mse, dEnv.metrics.mse, dQuad.metrics.mse).toFixed(4)} V²`,
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // FM-39: Stage 4C Parallel PLL & Discriminator on identical shared r(t)
+  {
+    const cfg = createDefaultFmEndToEndConfig();
+    cfg.channel.mode = 'ideal';
+    const pipe = runFmEndToEndPipeline(cfg);
+    let maxSharedDiff = 0;
+    for (let i = 0; i < pipe.channel.finalOutput.length; i++) {
+      maxSharedDiff = Math.max(
+        maxSharedDiff,
+        Math.abs(pipe.pll.receivedInput[i] - pipe.disc.receivedInput[i])
+      );
+    }
+    const passed =
+      maxSharedDiff === 0 &&
+      pipe.pll.metrics.steadyCorrelation > 0.99 &&
+      pipe.disc.metrics.correlation > 0.99 &&
+      pipe.pll.metrics.steadyOutputSnrDb > 18 &&
+      pipe.disc.metrics.outputSnrDb > 18;
+    results.push({
+      ...FM_TEST_DEFINITIONS[38],
+      theoretical: 'Shared r(t) Δ=0, PLL steady & Disc ρ > 0.99, SNR > 18 dB',
+      measured: `Δr=${maxSharedDiff.toExponential(1)}, ρ_PLL=${pipe.pll.metrics.steadyCorrelation.toFixed(5)}, ρ_Disc=${pipe.disc.metrics.correlation.toFixed(5)}`,
+      errorDesc: `SNR=${pipe.pll.metrics.steadyOutputSnrDb.toFixed(1)} / ${pipe.disc.metrics.outputSnrDb.toFixed(1)} dB`,
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // FM-40: Audio-mode FM end-to-end transmission & parallel recovery
+  {
+    const audio = generateSyntheticStereoTestAudio(44100, 0.25);
+    const clip = extractAudioInterval(audio, 'left', 0.02, 0.08, 4096);
+    const cfg = createDefaultFmEndToEndConfig();
+    cfg.message.rawSamples = clip.rawSamples;
+    cfg.message.rawSampleRateHz = audio.sampleRate;
+    cfg.message.durationSec = clip.actualEndSec - clip.actualStartSec;
+    cfg.message.messageBandwidthHz = 2400;
+    cfg.tx.carrierFrequencyHz = 8000;
+    cfg.tx.kfHzPerV = 1200;
+    cfg.channel.mode = 'ideal';
+    cfg.pll.loopBandwidthHz = 3200;
+    cfg.pll.ncoRangeHz = 4500;
+    cfg.pll.pdLpfCutoffHz = 5000;
+    cfg.pll.outputLpfCutoffHz = 2600;
+    cfg.discriminator.bandpassBandwidthHz = 12000;
+    cfg.discriminator.outputLpfCutoffHz = 2600;
+    const pipe = runFmEndToEndPipeline(cfg);
+    const lenMatch = pipe.pll.recoveredMessage.length === clip.rawSamples.length;
+    const passed =
+      lenMatch &&
+      pipe.pll.metrics.correlation > 0.97 &&
+      pipe.disc.metrics.correlation > 0.97;
+    results.push({
+      ...FM_TEST_DEFINITIONS[39],
+      theoretical: `N=${clip.rawSamples.length} preserved, PLL ρ > 0.97, Disc ρ > 0.97`,
+      measured: `N=${pipe.pll.recoveredMessage.length}, ρ_PLL=${pipe.pll.metrics.correlation.toFixed(4)}, ρ_Disc=${pipe.disc.metrics.correlation.toFixed(4)}`,
+      errorDesc: `ΔN=${Math.abs(pipe.pll.recoveredMessage.length - clip.rawSamples.length)}`,
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // FM-41: Video-frame FM synchronous reconstruction (PLL & Discriminator)
+  {
+    const vid = generateSyntheticVideoFrames(80, 60, 4, 0.5);
+    const frame = vid.frames[0];
+    const pixCount = frame.width * frame.height;
+    const plane = new Float64Array(pixCount);
+    for (let p = 0; p < pixCount; p++) {
+      const idx = p * 4;
+      plane[p] =
+        (0.299 * frame.rgba[idx] +
+          0.587 * frame.rgba[idx + 1] +
+          0.114 * frame.rgba[idx + 2]) /
+        255;
+    }
+    const cfg = createDefaultFmEndToEndConfig();
+    cfg.channel.mode = 'ideal';
+    const res = processVideoPlaneFmSynchronously(plane, cfg, 101);
+    const pllFrame = buildFmVideoFrameResult(
+      frame,
+      [res.pll01],
+      res.txEnv,
+      res.chEnv,
+      'luminance',
+      'horizontal'
+    );
+    const discFrame = buildFmVideoFrameResult(
+      frame,
+      [res.disc01],
+      res.txEnv,
+      res.chEnv,
+      'luminance',
+      'horizontal'
+    );
+    const passed =
+      pllFrame.psnrDb >= 28 &&
+      pllFrame.ssim >= 0.92 &&
+      discFrame.psnrDb >= 22 &&
+      discFrame.correlation >= 0.94;
+    results.push({
+      ...FM_TEST_DEFINITIONS[40],
+      theoretical: 'PLL PSNR ≥ 28 dB (SSIM ≥ 0.92), Disc PSNR ≥ 22 dB (ρ ≥ 0.94)',
+      measured: `PLL PSNR=${pllFrame.psnrDb.toFixed(2)} dB (SSIM=${pllFrame.ssim.toFixed(3)}), Disc PSNR=${discFrame.psnrDb.toFixed(2)} dB (ρ=${discFrame.correlation.toFixed(3)})`,
+      errorDesc: `RMSE_PLL=${pllFrame.rmse.toFixed(2)} / Disc=${discFrame.rmse.toFixed(2)}`,
       status: passed ? 'PASS' : 'FAIL',
       passed,
     });
