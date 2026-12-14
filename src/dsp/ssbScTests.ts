@@ -1490,5 +1490,141 @@ export function runSsbScTestSuite(): LabTestReportRow[] {
     });
   }
 
+  // SSB-33: Filter Characteristics (Chebyshev Ripple, FIR Window & Manual Cutoff Rejection)
+  {
+    const firBlackman = simulateSsbSc({
+      ...BASE_SSB_TEST_PARAMS,
+      method: 'filtering',
+      sideband: 'USB',
+      bpfType: 'fir-blackman',
+      bpfWindowType: 'blackman',
+      bpfOrder: 6,
+      autoAlignFilter: true,
+      bpfBandwidthHz: 2000,
+    });
+    const firHann = simulateSsbSc({
+      ...BASE_SSB_TEST_PARAMS,
+      method: 'filtering',
+      sideband: 'USB',
+      bpfType: 'fir-blackman',
+      bpfWindowType: 'hann',
+      bpfOrder: 6,
+      autoAlignFilter: true,
+      bpfBandwidthHz: 2000,
+    });
+    const cheb = simulateSsbSc({
+      ...BASE_SSB_TEST_PARAMS,
+      method: 'filtering',
+      sideband: 'USB',
+      bpfType: 'chebyshev',
+      bpfOrder: 6,
+      bpfRippleDb: 0.5,
+      autoAlignFilter: true,
+      bpfBandwidthHz: 2000,
+    });
+    const misTuned = simulateSsbSc({
+      ...BASE_SSB_TEST_PARAMS,
+      method: 'filtering',
+      sideband: 'USB',
+      bpfType: 'butterworth',
+      bpfOrder: 6,
+      autoAlignFilter: false,
+      bpfLowHz: 5000,
+      bpfHighHz: 7000,
+    });
+    const passed =
+      firBlackman.metrics.sidebandSuppressionDb > 25 &&
+      firHann.metrics.sidebandSuppressionDb > 18 &&
+      firBlackman.metrics.sidebandSuppressionDb >= firHann.metrics.sidebandSuppressionDb - 1 &&
+      cheb.metrics.sidebandSuppressionDb > 20 &&
+      misTuned.metrics.desiredSidebandPeakV < firBlackman.metrics.desiredSidebandPeakV * 0.25;
+    results.push({
+      id: 'SSB-33',
+      name: 'Filter Characteristics (FIR Window, Chebyshev Ripple & Manual Cutoffs)',
+      category: 'Transmitter · Filter Method',
+      inputParams: 'Blackman vs Hann FIR, Chebyshev (0.5 dB ripple), and mis-aligned 5–7 kHz manual BPF',
+      theoretical: 'Aligned Blackman/Hann/Chebyshev reject LSB; mis-aligned BPF attenuates USB > 12 dB',
+      measured: `Blackman=${firBlackman.metrics.sidebandSuppressionDb.toFixed(1)} dB, Hann=${firHann.metrics.sidebandSuppressionDb.toFixed(1)} dB, Cheb=${cheb.metrics.sidebandSuppressionDb.toFixed(1)} dB`,
+      errorDesc: `Mis-tuned USB=${misTuned.metrics.desiredSidebandPeakV.toFixed(4)} V`,
+      acceptanceCriteria: 'Blackman>25 dB, Hann>18 dB, Cheb>20 dB, mis-tuned USB < 25% of aligned',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // SSB-34: Carrier Input Gain (G_c) & Initial LO Phase (loPhaseDeg)
+  {
+    const gcSim = simulateSsbSc({
+      ...BASE_SSB_TEST_PARAMS,
+      carrierInputGain: 1.5,
+      loPhaseDeg: 0,
+      loPhaseErrorDeg: 0,
+    });
+    const lo90Sim = simulateSsbSc({
+      ...BASE_SSB_TEST_PARAMS,
+      carrierInputGain: 1.0,
+      loPhaseDeg: 90,
+      loPhaseErrorDeg: 0,
+    });
+    const txRatio = gcSim.txStats.transmitted.rmsV / Math.max(1e-12, basePsUsb.txStats.transmitted.rmsV);
+    const passed =
+      Math.abs(txRatio - 1.5) < 0.01 &&
+      Math.abs(lo90Sim.metrics.correlation) < 0.08 &&
+      lo90Sim.metrics.alignedCorrelation > 0.99;
+    results.push({
+      id: 'SSB-34',
+      name: 'Carrier Input Gain (G_c) & Initial LO Phase (φ_LO) Coherent Response',
+      category: 'Transmitter & Coherent RX',
+      inputParams: 'G_c=1.5 (TX scaling) and φ_LO=90° (orthogonal quadrature phase shift)',
+      theoretical: 'TX RMS scales by 1.5× with G_c; φ_LO=90° gives m̂_H(t) (zero-lag ρ≈0, lag-aligned ρ>0.99)',
+      measured: `TX_ratio=${txRatio.toFixed(4)}, φ_LO=90° zero-lag ρ=${lo90Sim.metrics.correlation.toFixed(4)}, aligned ρ=${lo90Sim.metrics.alignedCorrelation.toFixed(4)}`,
+      errorDesc: `Δratio=${Math.abs(txRatio - 1.5).toExponential(2)}`,
+      acceptanceCriteria: '|TX_ratio − 1.50| < 0.01, |ρ(90°)| < 0.08, aligned ρ > 0.99',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // SSB-35: Quantitative Spectral & Carrier-Recovery Stage Metrics
+  {
+    const m = basePsUsb.metrics;
+    const cr = basePsUsb.carrierRecoveryStage;
+    const compSim = simulateSsbSc({
+      ...BASE_SSB_TEST_PARAMS,
+      messageWaveform: 'composite',
+      messageFrequency: 500,
+      comp2Frequency: 1500,
+    });
+    const passed =
+      m.carrierSuppressionDb > 60 &&
+      m.usbLevelV > 1.4 &&
+      m.lsbLevelV < 0.01 &&
+      m.occupiedBandwidthHz > 20 &&
+      m.occupiedBandwidthHz <= 300 &&
+      compSim.metrics.occupiedBandwidthHz > 900 &&
+      m.messagePeakV > 1.4 &&
+      m.txPeakV > 1.4 &&
+      m.rxPeakV > 1.4 &&
+      m.recoveredPeakV > 1.4 &&
+      m.txRmsV > 0 &&
+      m.recoveredRmsV > 0 &&
+      cr.stats.loopFilter.peakV >= 0 &&
+      cr.stats.syncLpf.rmsV > 0 &&
+      cr.spectrumLoopFilter.freqsSingle.length > 0 &&
+      cr.spectrumSyncLpf.freqsSingle.length > 0;
+    results.push({
+      id: 'SSB-35',
+      name: 'Quantitative SSB Spectral, Power & Stage Telemetry Consistency',
+      category: 'System Metrics',
+      inputParams: 'USB Phase-Shift tone (500 Hz) & composite (500 + 1500 Hz) @ fc=8000 Hz',
+      theoretical: 'Carrier suppression > 60 dB, USB > 1.4 V, LSB < 0.01 V, composite 99% BW > 900 Hz',
+      measured: `Fc_supp=${m.carrierSuppressionDb.toFixed(1)} dB, USB=${m.usbLevelV.toFixed(3)} V, LSB=${m.lsbLevelV.toFixed(4)} V, B_occ(tone)=${m.occupiedBandwidthHz.toFixed(1)} Hz, B_occ(comp)=${compSim.metrics.occupiedBandwidthHz.toFixed(1)} Hz`,
+      errorDesc: `TX_rms=${m.txRmsV.toFixed(3)} V, RX_rec_rms=${m.recoveredRmsV.toFixed(3)} V`,
+      acceptanceCriteria: 'Carrier supp > 60 dB, USB > 1.4 V, LSB < 0.01 V, B_occ(comp) > 900 Hz',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
   return results;
 }

@@ -303,30 +303,40 @@ export function SsbTransmitterStagePanel({
 
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6 text-xs font-mono tabular-nums">
           <div className="rounded border border-slate-200 bg-slate-50/70 p-2.5">
-            <div className="text-[10px] font-sans text-slate-500">Message Power P_m</div>
-            <div className="mt-0.5 font-semibold text-slate-900">{fmtPower(sim.metrics.measuredMessagePowerW)}</div>
-          </div>
-          <div className="rounded border border-slate-200 bg-slate-50/70 p-2.5">
-            <div className="text-[10px] font-sans text-slate-500">SSB TX Power P_SSB</div>
-            <div className="mt-0.5 font-semibold text-slate-900">{fmtPower(sim.metrics.measuredSsbPowerW)}</div>
-          </div>
-          <div className="rounded border border-slate-200 bg-slate-50/70 p-2.5">
-            <div className="text-[10px] font-sans text-slate-500">Theoretical P_SSB</div>
-            <div className="mt-0.5 font-semibold text-slate-900">{fmtPower(sim.metrics.theoreticalSsbPowerW)}</div>
-          </div>
-          <div className="rounded border border-slate-200 bg-slate-50/70 p-2.5">
-            <div className="text-[10px] font-sans text-slate-500">Desired / Suppressed</div>
+            <div className="text-[10px] font-sans text-slate-500">Message Amp / P_m</div>
             <div className="mt-0.5 font-semibold text-slate-900">
-              {sim.metrics.desiredSidebandPeakV.toFixed(3)} / {sim.metrics.suppressedSidebandPeakV.toFixed(4)} V
+              {sim.metrics.messagePeakV.toFixed(2)} Vpk · {fmtPower(sim.metrics.measuredMessagePowerW)}
             </div>
           </div>
           <div className="rounded border border-slate-200 bg-slate-50/70 p-2.5">
-            <div className="text-[10px] font-sans text-slate-500">Residual Carrier (fc)</div>
-            <div className="mt-0.5 font-semibold text-slate-900">{sim.metrics.residualCarrierV.toFixed(4)} V</div>
+            <div className="text-[10px] font-sans text-slate-500">SSB TX Amp / Power</div>
+            <div className="mt-0.5 font-semibold text-slate-900">
+              {sim.metrics.txPeakV.toFixed(2)} Vpk · {fmtPower(sim.metrics.measuredSsbPowerW)}
+            </div>
           </div>
           <div className="rounded border border-slate-200 bg-slate-50/70 p-2.5">
-            <div className="text-[10px] font-sans text-slate-500">TX Sample Rate</div>
-            <div className="mt-0.5 font-semibold text-slate-900">{(fs / 1000).toFixed(1)} kHz</div>
+            <div className="text-[10px] font-sans text-slate-500">Occupied / DSB BW</div>
+            <div className="mt-0.5 font-semibold text-slate-900">
+              {sim.metrics.occupiedBandwidthHz.toFixed(0)} / {sim.metrics.dsbBandwidthHz.toFixed(0)} Hz
+            </div>
+          </div>
+          <div className="rounded border border-slate-200 bg-slate-50/70 p-2.5">
+            <div className="text-[10px] font-sans text-slate-500">USB / LSB Levels</div>
+            <div className="mt-0.5 font-semibold text-slate-900">
+              {sim.metrics.usbLevelV.toFixed(3)} / {sim.metrics.lsbLevelV.toFixed(3)} V
+            </div>
+          </div>
+          <div className="rounded border border-slate-200 bg-slate-50/70 p-2.5">
+            <div className="text-[10px] font-sans text-slate-500">Carrier Suppression</div>
+            <div className="mt-0.5 font-semibold text-slate-900">
+              {sim.metrics.carrierSuppressionDb.toFixed(1)} dB ({sim.metrics.residualCarrierV.toFixed(4)} V)
+            </div>
+          </div>
+          <div className="rounded border border-slate-200 bg-slate-50/70 p-2.5">
+            <div className="text-[10px] font-sans text-slate-500">Theoretical P_SSB</div>
+            <div className="mt-0.5 font-semibold text-slate-900">
+              {fmtPower(sim.metrics.theoreticalSsbPowerW)} ({(fs / 1000).toFixed(1)} kS/s)
+            </div>
           </div>
         </div>
 
@@ -520,6 +530,70 @@ export function SsbTransmitterStagePanel({
               }}
             />
           </div>
+          <div className="rounded-lg border border-slate-200 bg-white p-3">
+            <PlotlyChart
+              height={250}
+              data={[
+                {
+                  x: sliceSpec(sim.spectrumMessage.freqsSingle, sim.spectrumMessage.ampSingle, Math.min(fs * 0.45, Math.max(W * 2.5, 2200)), 0).f,
+                  y: sliceSpec(sim.spectrumMessage.freqsSingle, sim.spectrumMessage.ampSingle, Math.min(fs * 0.45, Math.max(W * 2.5, 2200)), 0).y,
+                  type: 'scatter',
+                  mode: 'lines',
+                  name: 'Original |M(f)|',
+                  line: { color: SIGNAL_COLORS.originalMessage, width: 1.8 },
+                },
+                {
+                  x: sliceSpec(sim.spectrumHilbert.freqsSingle, sim.spectrumHilbert.ampSingle, Math.min(fs * 0.45, Math.max(W * 2.5, 2200)), 0).f,
+                  y: sliceSpec(sim.spectrumHilbert.freqsSingle, sim.spectrumHilbert.ampSingle, Math.min(fs * 0.45, Math.max(W * 2.5, 2200)), 0).y,
+                  type: 'scatter',
+                  mode: 'lines',
+                  name: 'Hilbert |M̂_H(f)|',
+                  line: { color: SIGNAL_COLORS.ifSignal, width: 1.6, dash: 'dash' },
+                },
+              ]}
+              layout={{
+                title: { text: 'Hilbert Transformer Magnitude Check (|M(f)| vs. |M̂_H(f)|)' },
+                xaxis: { title: { text: 'Frequency (Hz)' } },
+                yaxis: { title: { text: 'Magnitude (V)' }, rangemode: 'tozero' },
+              }}
+            />
+          </div>
+          <div className="rounded-lg border border-slate-200 bg-white p-3">
+            <PlotlyChart
+              height={250}
+              data={[
+                {
+                  x: sliceSpec(sim.spectrumInPhaseBranch.freqsSingle, sim.spectrumInPhaseBranch.ampSingle, txBlockMaxHz, Math.max(0, fc - Math.max(W * 2.2, 2200))).f,
+                  y: sliceSpec(sim.spectrumInPhaseBranch.freqsSingle, sim.spectrumInPhaseBranch.ampSingle, txBlockMaxHz, Math.max(0, fc - Math.max(W * 2.2, 2200))).y,
+                  type: 'scatter',
+                  mode: 'lines',
+                  name: 'I-Branch |I(f)| (Both Sidebands)',
+                  line: { color: SIGNAL_COLORS.localOscillator, width: 1.5, dash: 'dot' },
+                },
+                {
+                  x: sliceSpec(sim.spectrumQuadratureBranch.freqsSingle, sim.spectrumQuadratureBranch.ampSingle, txBlockMaxHz, Math.max(0, fc - Math.max(W * 2.2, 2200))).f,
+                  y: sliceSpec(sim.spectrumQuadratureBranch.freqsSingle, sim.spectrumQuadratureBranch.ampSingle, txBlockMaxHz, Math.max(0, fc - Math.max(W * 2.2, 2200))).y,
+                  type: 'scatter',
+                  mode: 'lines',
+                  name: 'Q-Branch |Q(f)| (Both Sidebands)',
+                  line: { color: SIGNAL_COLORS.secondaryAccent, width: 1.5, dash: 'dash' },
+                },
+                {
+                  x: sliceSpec(sim.spectrumTransmitted.freqsSingle, sim.spectrumTransmitted.ampSingle, txBlockMaxHz, Math.max(0, fc - Math.max(W * 2.2, 2200))).f,
+                  y: sliceSpec(sim.spectrumTransmitted.freqsSingle, sim.spectrumTransmitted.ampSingle, txBlockMaxHz, Math.max(0, fc - Math.max(W * 2.2, 2200))).y,
+                  type: 'scatter',
+                  mode: 'lines',
+                  name: `Combined ${params.sideband} (δ=${params.phaseShiftErrorDeg.toFixed(0)}°, Supp=${sim.metrics.sidebandSuppressionDb.toFixed(1)} dB)`,
+                  line: { color: SIGNAL_COLORS.transmittedSignal, width: 2.0 },
+                },
+              ]}
+              layout={{
+                title: { text: `Quadrature Branch Cancellation Spectrum (δ = ${params.phaseShiftErrorDeg.toFixed(1)}°)` },
+                xaxis: { title: { text: 'Frequency (Hz)' } },
+                yaxis: { title: { text: 'Magnitude (V)' }, rangemode: 'tozero' },
+              }}
+            />
+          </div>
         </div>
       )}
 
@@ -528,7 +602,7 @@ export function SsbTransmitterStagePanel({
           <div className="flex items-center gap-2">
             <Layers className="h-4 w-4 text-blue-600" />
             <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-700">
-              Sequential Transmitter Block Inspection ({params.method === 'filtering' ? 'Filter Architecture' : 'Phase-Shift Architecture'})
+              Sequential Transmitter Block Inspection ({params.method === 'filtering' ? 'Filter Method — 6 Stages' : 'Phase-Shift Method — 7 Stages'})
             </h3>
           </div>
           <button
@@ -546,12 +620,35 @@ export function SsbTransmitterStagePanel({
             key={`tx1-${expandAllBlocks}`}
             defaultExpanded={expandAllBlocks}
             stepLabel="TX-1"
-            title="Message Source & Input Gain Stage"
-            subtitle="Applies message input gain G_m prior to SSB modulation"
+            title="Original Message Source"
+            subtitle="Baseband message m(t) conditioned from active math, audio, or video input"
+            equation={`m(t),   BW W = ${W.toFixed(0)} Hz`}
+            parameterChips={[
+              { label: 'Am', value: `${params.messageAmplitude.toFixed(2)} V` },
+              { label: 'W', value: `${W.toFixed(0)} Hz` },
+            ]}
+            tSec={sim.t}
+            inputWave={sim.rawMessage}
+            outputWave={sim.message}
+            inputLabel="Raw Input"
+            outputLabel="m(t)"
+            inputSpectrum={sim.spectrumMessage}
+            outputSpectrum={sim.spectrumMessage}
+            spectrumMaxHz={Math.min(fs * 0.48, Math.max(W * 3, 2500))}
+            inputStats={sim.txStats.rawMessage}
+            outputStats={sim.txStats.message}
+          />
+
+          <ExpandableDspBlock
+            key={`tx2-${expandAllBlocks}`}
+            defaultExpanded={expandAllBlocks}
+            stepLabel="TX-2"
+            title="Message Input Gain Stage"
+            subtitle="Applies message scaling gain G_m prior to carrier modulation"
             equation={`m_g(t) = G_m · m(t),   G_m = ${(params.messageInputGain ?? 1).toFixed(2)}`}
             parameterChips={[
-              { label: 'W', value: `${W.toFixed(0)} Hz` },
               { label: 'G_m', value: (params.messageInputGain ?? 1).toFixed(2) },
+              { label: 'V_rms', value: `${sim.txStats.gainedMessage.rmsV.toFixed(3)} V` },
             ]}
             tSec={sim.t}
             inputWave={sim.message}
@@ -568,16 +665,38 @@ export function SsbTransmitterStagePanel({
           {params.method === 'filtering' ? (
             <>
               <ExpandableDspBlock
-                key={`tx2f-${expandAllBlocks}`}
+                key={`tx3f-${expandAllBlocks}`}
                 defaultExpanded={expandAllBlocks}
-                stepLabel="TX-2"
-                title="Balanced Product Modulator (DSB-SC Intermediate)"
-                subtitle="Translates baseband message symmetrically around fc before filtering"
-                equation="s_DSB(t) = G_mod · Ac · (G_m m(t)) · (G_c cos(2πfct + φ_c))"
+                stepLabel="TX-3"
+                title="Local RF Carrier Oscillator & Gain"
+                subtitle="Generates phase-aligned cosine carrier c_g(t) = G_c·cos(2πfct + φ_c)"
+                equation={`c_g(t) = G_c cos(2π·${fc.toFixed(0)}t + ${params.carrierPhaseDeg.toFixed(0)}°)`}
                 parameterChips={[
                   { label: 'fc', value: `${fc.toFixed(0)} Hz` },
                   { label: 'Ac', value: `${params.carrierAmplitude.toFixed(2)} V` },
+                  { label: 'G_c', value: (params.carrierInputGain ?? 1).toFixed(2) },
+                ]}
+                tSec={sim.t}
+                inputWave={sim.carrierInPhase}
+                outputWave={sim.gainedCarrier}
+                inputLabel="cos(ω_ct+φ_c)"
+                outputLabel="G_c·cos(ω_ct+φ_c)"
+                inputSpectrum={sim.spectrumCarrier}
+                outputSpectrum={sim.spectrumGainedCarrier}
+                spectrumMaxHz={txBlockMaxHz}
+                inputStats={sim.txStats.carrier}
+                outputStats={sim.txStats.gainedCarrier}
+              />
+              <ExpandableDspBlock
+                key={`tx4f-${expandAllBlocks}`}
+                defaultExpanded={expandAllBlocks}
+                stepLabel="TX-4"
+                title="Balanced Product Modulator (DSB-SC Generation)"
+                subtitle="Generates pre-filter DSB-SC containing both USB and LSB"
+                equation="s_DSB(t) = G_mod · Ac · (G_m m(t)) · (G_c cos(2πfct + φ_c))"
+                parameterChips={[
                   { label: 'G_mod', value: (params.productModulatorGain ?? 1).toFixed(2) },
+                  { label: 'BW', value: `${(2 * W).toFixed(0)} Hz` },
                 ]}
                 tSec={sim.t}
                 inputWave={sim.gainedMessage}
@@ -591,105 +710,166 @@ export function SsbTransmitterStagePanel({
                 outputStats={sim.txStats.dsbSignal}
               />
               <ExpandableDspBlock
-                key={`tx3f-${expandAllBlocks}`}
+                key={`tx5f-${expandAllBlocks}`}
                 defaultExpanded={expandAllBlocks}
-                stepLabel="TX-3"
+                stepLabel="TX-5"
                 title={`Sideband-Selective Bandpass Filter (${params.sideband})`}
-                subtitle="Rejects unwanted sideband and retains single sideband of bandwidth W"
-                equation={`H_BPF(f): [${sim.metrics.effectiveBpfLowHz.toFixed(0)} Hz, ${sim.metrics.effectiveBpfHighHz.toFixed(0)} Hz] (${sim.metrics.bpfTypeUsed})`}
+                subtitle="Passes desired sideband and rejects opposite sideband in time and frequency"
+                equation={`H_BPF(f): [${sim.metrics.effectiveBpfLowHz.toFixed(0)} Hz, ${sim.metrics.effectiveBpfHighHz.toFixed(0)} Hz] (${sim.metrics.bpfTypeUsed}, Order ${params.bpfOrder ?? 6})`}
                 parameterChips={[
                   { label: 'Type', value: sim.metrics.bpfTypeUsed },
                   { label: 'Supp', value: `${sim.metrics.sidebandSuppressionDb.toFixed(1)} dB` },
-                  { label: 'G_out', value: (params.outputGain ?? 1).toFixed(2) },
                 ]}
                 tSec={sim.t}
                 inputWave={sim.dsbSignal}
-                outputWave={sim.transmittedSuppressed}
-                inputLabel="s_DSB(t)"
-                outputLabel={`s_${params.sideband}(t)`}
+                outputWave={sim.preOutputSsbSignal}
+                inputLabel="Filter In s_DSB(t)"
+                outputLabel={`Filter Out s_${params.sideband}(t)`}
                 inputSpectrum={sim.spectrumDsb}
-                outputSpectrum={params.sideband === 'USB' ? sim.spectrumUsb : sim.spectrumLsb}
+                outputSpectrum={sim.spectrumPreOutputSsb}
                 spectrumMaxHz={txBlockMaxHz}
                 inputStats={sim.txStats.dsbSignal}
+                outputStats={sim.txStats.preOutputSsb}
+              />
+              <ExpandableDspBlock
+                key={`tx6f-${expandAllBlocks}`}
+                defaultExpanded={expandAllBlocks}
+                stepLabel="TX-6"
+                title={`Final SSB-${params.sideband} Output Stage${params.pilotEnabled ? ' (+ Pilot Carrier)' : ''}`}
+                subtitle="Applies final TX output gain G_out and optional low-level PLL pilot tone"
+                equation={`s_tx(t) = G_out · s_${params.sideband}(t)${params.pilotEnabled ? ' + A_pilot cos(2πfct + φ_c)' : ''}`}
+                parameterChips={[
+                  { label: 'G_out', value: (params.outputGain ?? 1).toFixed(2) },
+                  { label: 'P_tx', value: fmtPower(sim.metrics.measuredSsbPowerW) },
+                ]}
+                tSec={sim.t}
+                inputWave={sim.preOutputSsbSignal}
+                outputWave={sim.transmitted}
+                inputLabel="BPF Out"
+                outputLabel="Final s_tx(t)"
+                inputSpectrum={sim.spectrumPreOutputSsb}
+                outputSpectrum={sim.spectrumTransmitted}
+                spectrumMaxHz={txBlockMaxHz}
+                inputStats={sim.txStats.preOutputSsb}
                 outputStats={sim.txStats.transmitted}
               />
             </>
           ) : (
             <>
               <ExpandableDspBlock
-                key={`tx2p-${expandAllBlocks}`}
-                defaultExpanded={expandAllBlocks}
-                stepLabel="TX-2"
-                title="Hilbert −90° Phase Shifter"
-                subtitle="Shifts every positive message frequency component by −90°"
-                equation="m̂_H(t) = H{m(t)} = (1/πt) * m(t)"
-                parameterChips={[
-                  { label: 'Mode', value: sim.metrics.hilbertModeUsed },
-                  {
-                    label: 'Order',
-                    value: params.hilbertMode === 'fir-hilbert' ? `${params.hilbertOrder ?? 255} taps` : 'FFT Analytic',
-                  },
-                ]}
-                tSec={sim.t}
-                inputWave={sim.message}
-                outputWave={sim.hilbertMessage}
-                inputLabel="m(t)"
-                outputLabel="m̂_H(t)"
-                inputSpectrum={sim.spectrumMessage}
-                outputSpectrum={sim.spectrumHilbert}
-                spectrumMaxHz={Math.min(fs * 0.48, Math.max(W * 3, 2500))}
-                inputStats={sim.txStats.message}
-                outputStats={sim.txStats.hilbertMessage}
-              />
-              <ExpandableDspBlock
                 key={`tx3p-${expandAllBlocks}`}
                 defaultExpanded={expandAllBlocks}
                 stepLabel="TX-3"
-                title={`I/Q Quadrature Modulator & Combiner (${params.sideband})`}
-                subtitle="Combines in-phase and Hilbert-quadrature branches to cancel opposite sideband"
-                equation={`s_${params.sideband}(t) = G_out · [I(t) ${params.sideband === 'USB' ? '−' : '+'} Q(t)]`}
+                title="Hilbert −90° Transform"
+                subtitle="Shifts every positive message frequency component by −90°"
+                equation="m̂_H(t) = H{G_m · m(t)} = (1/πt) * (G_m · m(t))"
                 parameterChips={[
-                  { label: 'δ', value: `${params.phaseShiftErrorDeg.toFixed(1)}°` },
+                  { label: 'Mode', value: sim.metrics.hilbertModeUsed },
+                  {
+                    label: 'Taps',
+                    value: params.hilbertMode === 'fir-hilbert' ? `${params.hilbertOrder ?? 255}` : 'FFT Analytic',
+                  },
+                ]}
+                tSec={sim.t}
+                inputWave={sim.gainedMessage}
+                outputWave={sim.hilbertGainedMessage}
+                inputLabel="G_m·m(t)"
+                outputLabel="G_m·m̂_H(t)"
+                inputSpectrum={sim.spectrumGainedMessage}
+                outputSpectrum={sim.spectrumHilbertGained}
+                spectrumMaxHz={Math.min(fs * 0.48, Math.max(W * 3, 2500))}
+                inputStats={sim.txStats.gainedMessage}
+                outputStats={sim.txStats.hilbertGainedMessage}
+              />
+              <ExpandableDspBlock
+                key={`tx4p-${expandAllBlocks}`}
+                defaultExpanded={expandAllBlocks}
+                stepLabel="TX-4"
+                title="In-Phase Path: Message × Cosine Carrier"
+                subtitle="Modulates gained message m_g(t) onto cos(2πfct + φ_c)"
+                equation="I(t) = (Ac/2) · G_mod · (G_m m(t)) · (G_c cos(2πfct + φ_c))"
+                parameterChips={[
+                  { label: 'fc', value: `${fc.toFixed(0)} Hz` },
+                  { label: 'G_mod', value: (params.productModulatorGain ?? 1).toFixed(2) },
+                ]}
+                tSec={sim.t}
+                inputWave={sim.gainedMessage}
+                outputWave={sim.inPhaseBranch}
+                inputLabel="G_m·m(t)"
+                outputLabel="I(t) = m×cos"
+                inputSpectrum={sim.spectrumGainedMessage}
+                outputSpectrum={sim.spectrumInPhaseBranch}
+                spectrumMaxHz={txBlockMaxHz}
+                inputStats={sim.txStats.gainedMessage}
+                outputStats={sim.txStats.inPhaseBranch}
+              />
+              <ExpandableDspBlock
+                key={`tx5p-${expandAllBlocks}`}
+                defaultExpanded={expandAllBlocks}
+                stepLabel="TX-5"
+                title="Quadrature Path: Hilbert Message × Sine Carrier"
+                subtitle="Modulates Hilbert-transformed message m̂_H(t) onto sin(2πfct + φ_c + δ)"
+                equation={`Q(t) = (Ac/2) · G_mod · (G_m m̂_H(t)) · (G_c sin(2πfct + φ_c + ${params.phaseShiftErrorDeg.toFixed(1)}°))`}
+                parameterChips={[
+                  { label: 'Phase Err δ', value: `${params.phaseShiftErrorDeg.toFixed(1)}°` },
+                  { label: 'V_rms', value: `${sim.txStats.quadratureBranch.rmsV.toFixed(3)} V` },
+                ]}
+                tSec={sim.t}
+                inputWave={sim.hilbertGainedMessage}
+                outputWave={sim.quadratureBranch}
+                inputLabel="G_m·m̂_H(t)"
+                outputLabel="Q(t) = m̂_H×sin"
+                inputSpectrum={sim.spectrumHilbertGained}
+                outputSpectrum={sim.spectrumQuadratureBranch}
+                spectrumMaxHz={txBlockMaxHz}
+                inputStats={sim.txStats.hilbertGainedMessage}
+                outputStats={sim.txStats.quadratureBranch}
+              />
+              <ExpandableDspBlock
+                key={`tx6p-${expandAllBlocks}`}
+                defaultExpanded={expandAllBlocks}
+                stepLabel="TX-6"
+                title={`Phase-Shift Combiner Stage (${params.sideband}: I ${params.sideband === 'USB' ? '−' : '+'} Q)`}
+                subtitle="Cancels opposite sideband by subtracting (USB) or adding (LSB) quadrature branches"
+                equation={`s_comb(t) = I(t) ${params.sideband === 'USB' ? '−' : '+'} Q(t)`}
+                parameterChips={[
+                  { label: 'Sideband', value: params.sideband },
                   { label: 'Supp', value: `${sim.metrics.sidebandSuppressionDb.toFixed(1)} dB` },
-                  { label: 'G_out', value: (params.outputGain ?? 1).toFixed(2) },
                 ]}
                 tSec={sim.t}
                 inputWave={sim.inPhaseBranch}
-                outputWave={sim.transmittedSuppressed}
-                inputLabel="I-Branch"
-                outputLabel={`s_${params.sideband}(t)`}
+                outputWave={sim.preOutputSsbSignal}
+                inputLabel="I(t) Branch"
+                outputLabel={`I ${params.sideband === 'USB' ? '−' : '+'} Q`}
                 inputSpectrum={sim.spectrumInPhaseBranch}
-                outputSpectrum={params.sideband === 'USB' ? sim.spectrumUsb : sim.spectrumLsb}
+                outputSpectrum={sim.spectrumPreOutputSsb}
                 spectrumMaxHz={txBlockMaxHz}
                 inputStats={sim.txStats.inPhaseBranch}
+                outputStats={sim.txStats.preOutputSsb}
+              />
+              <ExpandableDspBlock
+                key={`tx7p-${expandAllBlocks}`}
+                defaultExpanded={expandAllBlocks}
+                stepLabel="TX-7"
+                title={`Final SSB-${params.sideband} Output Stage${params.pilotEnabled ? ' (+ Pilot Carrier)' : ''}`}
+                subtitle="Applies output gain G_out and optional low-level PLL pilot tone"
+                equation={`s_tx(t) = G_out · s_comb(t)${params.pilotEnabled ? ' + A_pilot cos(2πfct + φ_c)' : ''}`}
+                parameterChips={[
+                  { label: 'G_out', value: (params.outputGain ?? 1).toFixed(2) },
+                  { label: 'P_tx', value: fmtPower(sim.metrics.measuredSsbPowerW) },
+                ]}
+                tSec={sim.t}
+                inputWave={sim.preOutputSsbSignal}
+                outputWave={sim.transmitted}
+                inputLabel="Combiner Out"
+                outputLabel="Final s_tx(t)"
+                inputSpectrum={sim.spectrumPreOutputSsb}
+                outputSpectrum={sim.spectrumTransmitted}
+                spectrumMaxHz={txBlockMaxHz}
+                inputStats={sim.txStats.preOutputSsb}
                 outputStats={sim.txStats.transmitted}
               />
             </>
-          )}
-
-          {params.pilotEnabled && (
-            <ExpandableDspBlock
-              key={`tx4-${expandAllBlocks}`}
-              defaultExpanded={expandAllBlocks}
-              stepLabel="TX-4"
-              title="Low-Level Pilot Carrier Insertion"
-              subtitle="Adds weak phase-coherent reference tone at fc for Pilot-Assisted PLL lock"
-              equation={`s_tx(t) = s_${params.sideband}(t) + A_pilot cos(2πfct + φ_c)`}
-              parameterChips={[
-                { label: 'A_pilot', value: `${(params.pilotAmplitude ?? 0.35).toFixed(2)} V` },
-                { label: 'P_pilot', value: fmtPower(sim.metrics.pilotPowerW) },
-              ]}
-              tSec={sim.t}
-              inputWave={sim.transmittedSuppressed}
-              outputWave={sim.transmitted}
-              inputLabel={`s_${params.sideband}(t)`}
-              outputLabel="s_tx(t) + Pilot"
-              inputSpectrum={params.sideband === 'USB' ? sim.spectrumUsb : sim.spectrumLsb}
-              outputSpectrum={sim.spectrumTransmitted}
-              spectrumMaxHz={txBlockMaxHz}
-              inputStats={sim.txStats.transmitted}
-              outputStats={sim.txStats.transmitted}
-            />
           )}
         </div>
       </div>
@@ -1066,7 +1246,7 @@ export function SsbCoherentReceiverPanel({
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6 text-xs font-mono tabular-nums">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-8 text-xs font-mono tabular-nums">
           <div className="rounded border border-slate-200 bg-slate-50/70 p-2.5">
             <div className="text-[10px] font-sans text-slate-500">Correlation (ρ)</div>
             <div className="mt-0.5 font-semibold text-emerald-700">{sim.metrics.correlation.toFixed(4)}</div>
@@ -1078,20 +1258,36 @@ export function SsbCoherentReceiverPanel({
             </div>
           </div>
           <div className="rounded border border-slate-200 bg-slate-50/70 p-2.5">
-            <div className="text-[10px] font-sans text-slate-500">Peak Abs Error</div>
-            <div className="mt-0.5 font-semibold text-slate-900">{sim.metrics.peakAbsErrorV.toFixed(4)} V</div>
+            <div className="text-[10px] font-sans text-slate-500">Recovered Amp</div>
+            <div className="mt-0.5 font-semibold text-slate-900">
+              {sim.metrics.recoveredPeakV.toFixed(2)} Vpk ({sim.metrics.recoveredRmsV.toFixed(2)} Vrms)
+            </div>
           </div>
           <div className="rounded border border-slate-200 bg-slate-50/70 p-2.5">
-            <div className="text-[10px] font-sans text-slate-500">Output SNR</div>
-            <div className="mt-0.5 font-semibold text-slate-900">{sim.metrics.recoveredSnrDb.toFixed(2)} dB</div>
+            <div className="text-[10px] font-sans text-slate-500">Channel / Out SNR</div>
+            <div className="mt-0.5 font-semibold text-slate-900">
+              {Number.isFinite(sim.metrics.channelSnrDb) ? `${sim.metrics.channelSnrDb.toFixed(1)}` : '∞'} / {sim.metrics.recoveredSnrDb.toFixed(1)} dB
+            </div>
+          </div>
+          <div className="rounded border border-slate-200 bg-slate-50/70 p-2.5">
+            <div className="text-[10px] font-sans text-slate-500">Carrier / SB Supp</div>
+            <div className="mt-0.5 font-semibold text-slate-900">
+              {sim.metrics.carrierSuppressionDb.toFixed(1)} / {sim.metrics.sidebandSuppressionDb.toFixed(1)} dB
+            </div>
+          </div>
+          <div className="rounded border border-slate-200 bg-slate-50/70 p-2.5">
+            <div className="text-[10px] font-sans text-slate-500">Occupied BW</div>
+            <div className="mt-0.5 font-semibold text-slate-900">{sim.metrics.occupiedBandwidthHz.toFixed(0)} Hz</div>
           </div>
           <div className="rounded border border-slate-200 bg-slate-50/70 p-2.5">
             <div className="text-[10px] font-sans text-slate-500">Shifted Tone 1</div>
             <div className="mt-0.5 font-semibold text-slate-900">{sim.metrics.shiftedTone1Hz.toFixed(1)} Hz</div>
           </div>
           <div className="rounded border border-slate-200 bg-slate-50/70 p-2.5">
-            <div className="text-[10px] font-sans text-slate-500">Recovery Delay</div>
-            <div className="mt-0.5 font-semibold text-slate-900">{sim.metrics.recoveryDelayMs.toFixed(3)} ms</div>
+            <div className="text-[10px] font-sans text-slate-500">Delay / Aligned ρ</div>
+            <div className="mt-0.5 font-semibold text-slate-900">
+              {sim.metrics.recoveryDelayMs.toFixed(2)} ms · {sim.metrics.alignedCorrelation.toFixed(3)}
+            </div>
           </div>
         </div>
       </div>
@@ -1261,7 +1457,7 @@ export function SsbCoherentReceiverPanel({
       <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-2.5">
         <div className="flex items-center justify-between">
           <span className="text-xs font-semibold uppercase tracking-wider text-slate-700">
-            Sequential Coherent Receiver Blocks
+            Sequential Coherent Receiver Blocks (4 Stages)
           </span>
           <button
             type="button"
@@ -1277,9 +1473,28 @@ export function SsbCoherentReceiverPanel({
           key={`coh1-${expandBlocks}`}
           defaultExpanded={expandBlocks}
           stepLabel="COH-1"
-          title="Coherent Product Mixer"
-          subtitle="Multiplies received SSB signal with local oscillator"
-          equation={`v_mix(t) = 2 · G_mult · r(t) · A'_c cos(2π f_LO t + φ_LO)`}
+          title="Received SSB-SC Signal & Local Oscillator"
+          subtitle="Compares channel-impaired input r(t) against receiver local oscillator c_LO(t)"
+          equation={`c_LO(t) = ${params.loAmplitude.toFixed(2)} cos(2π·${((params.loFrequencyHz ?? fc) + params.loFreqOffsetHz).toFixed(1)}t + ${((params.loPhaseDeg ?? 0) + params.loPhaseErrorDeg).toFixed(1)}°)`}
+          tSec={sim.t}
+          inputWave={sim.received}
+          outputWave={sim.localOscillator}
+          inputLabel="Received r(t)"
+          outputLabel="Local Osc c_LO(t)"
+          inputSpectrum={sim.spectrumReceived}
+          outputSpectrum={sim.spectrumLo}
+          spectrumMaxHz={Math.min(fs * 0.48, fc + Math.max(W * 2.5, 2500))}
+          inputStats={sim.coherentStats.received}
+          outputStats={sim.coherentStats.lo}
+        />
+
+        <ExpandableDspBlock
+          key={`coh2-${expandBlocks}`}
+          defaultExpanded={expandBlocks}
+          stepLabel="COH-2"
+          title="Coherent Product Multiplier"
+          subtitle="Mixes received SSB signal with local oscillator to translate down to baseband + 2fc"
+          equation={`v_mix(t) = 2 · G_mult · r(t) · c_LO(t),   G_mult = ${(params.rxMultiplierGain ?? 1).toFixed(2)}`}
           tSec={sim.t}
           inputWave={sim.received}
           outputWave={sim.productOutput}
@@ -1293,21 +1508,40 @@ export function SsbCoherentReceiverPanel({
         />
 
         <ExpandableDspBlock
-          key={`coh2-${expandBlocks}`}
+          key={`coh3-${expandBlocks}`}
           defaultExpanded={expandBlocks}
-          stepLabel="COH-2"
-          title="Baseband Low-Pass Filter & AGC Output Scaling"
-          subtitle="Removes 2fc harmonic and normalizes recovered baseband message"
+          stepLabel="COH-3"
+          title="Baseband Low-Pass Filter"
+          subtitle="Rejects upper 2fc mixer image while passing recovered baseband spectrum"
           equation={`LPF(${params.lpfType}, order ${params.lpfOrder}, fc=${params.lpfCutoffHz} Hz)`}
           tSec={sim.t}
           inputWave={sim.productOutput}
-          outputWave={sim.recoveredMessage}
+          outputWave={sim.lpfOutput}
           inputLabel="Mixer Out"
-          outputLabel="m̂(t)"
+          outputLabel="LPF Out"
           inputSpectrum={sim.spectrumProduct}
+          outputSpectrum={sim.spectrumLpf}
+          spectrumMaxHz={specMixMax}
+          inputStats={sim.coherentStats.product}
+          outputStats={sim.coherentStats.lpf}
+        />
+
+        <ExpandableDspBlock
+          key={`coh4-${expandBlocks}`}
+          defaultExpanded={expandBlocks}
+          stepLabel="COH-4"
+          title="AGC, Pilot DC Removal & Final Output Gain"
+          subtitle="Normalizes channel attenuation and scales final recovered message m̂(t)"
+          equation={`m̂(t) = G_rx_out · norm(v_LPF(t)),   G_rx_out = ${(params.rxOutputGain ?? 1).toFixed(2)}`}
+          tSec={sim.t}
+          inputWave={sim.lpfOutput}
+          outputWave={sim.recoveredMessage}
+          inputLabel="LPF Out"
+          outputLabel="Recovered m̂(t)"
+          inputSpectrum={sim.spectrumLpf}
           outputSpectrum={sim.spectrumRecovered}
           spectrumMaxHz={specBbMax}
-          inputStats={sim.coherentStats.product}
+          inputStats={sim.coherentStats.lpf}
           outputStats={sim.coherentStats.recovered}
         />
       </div>
@@ -1393,12 +1627,20 @@ export function SsbCarrierRecoveryPanel({
         ? {
             cls: 'border-amber-300 bg-amber-50 text-amber-900',
             icon: <Lock className="h-4 w-4 text-amber-700" />,
-            label: 'ACQUIRING — Tracking Residual Frequency/Phase Transient',
+            label:
+              cr.mode === 'suppressed-carrier'
+                ? 'BLIND FLL TRACKING — Sideband Centroid Pull (Unresolved Phase)'
+                : 'ACQUIRING — Tracking Residual Frequency/Phase Transient',
           }
         : {
             cls: 'border-rose-300 bg-rose-50 text-rose-900',
             icon: <Unlock className="h-4 w-4 text-rose-700" />,
-            label: 'UNLOCKED — No Coherent Pilot Lock',
+            label:
+              cr.mode === 'suppressed-carrier'
+                ? 'NO PHASE LOCK — Pure Suppressed-Carrier SSB Lacks Pilot Reference'
+                : !params.pilotEnabled
+                  ? 'UNLOCKED — Pilot Tone OFF in Stage 1 Transmitter'
+                  : 'UNLOCKED — Outside Pull-In Range or Low Pilot SNR',
           };
 
   return (
@@ -1411,8 +1653,8 @@ export function SsbCarrierRecoveryPanel({
             </h2>
             <p className="text-xs text-slate-500">
               {cr.mode === 'pilot-pll'
-                ? 'Received r(t) -> Pilot Extraction BPF -> Quadrature Phase Detector -> PI Loop Filter -> NCO -> Synchronized Coherent Detector'
-                : 'Received r(t) -> Analytic Hilbert Transform -> Complex Baseband FLL/Quadrature Tracker -> NCO -> Coherent Detector'}
+                ? 'Received r(t) → Pilot Extraction BPF → Quadrature Phase Detector → PI Loop Filter → VCO/NCO (Feedback) → Synchronized Coherent Detector'
+                : 'Received r(t) → Analytic Hilbert Stage → Complex Baseband FLL Detector → PI Loop Filter → VCO/NCO (Feedback) → Coherent Detector'}
             </p>
           </div>
           <div className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-semibold ${lockBadge.cls}`}>
@@ -1421,12 +1663,64 @@ export function SsbCarrierRecoveryPanel({
           </div>
         </div>
 
+        <div className="rounded-md border border-slate-200 bg-slate-50 p-3">
+          <svg viewBox="0 0 760 148" className="w-full h-auto" role="img" aria-label="Carrier Recovery Closed-Loop Block Diagram">
+            {/* Forward Path to Coherent Detector */}
+            <rect x="8" y="16" width="84" height="38" rx="5" fill="#fff" stroke="#cbd5e1" />
+            <text x="50" y="34" textAnchor="middle" fill="#0f172a" fontWeight="600" fontSize="10">Received r(t)</text>
+            <text x="50" y="47" textAnchor="middle" fill="#64748b" fontSize="8.5">{cr.stats.received.rmsV.toFixed(2)} Vrms</text>
+            <line x1="92" y1="35" x2="145" y2="35" stroke="#475569" strokeWidth="1.5" />
+            <line x1="118" y1="35" x2="118" y2="104" stroke="#475569" strokeWidth="1.5" />
+
+            {/* Sync Multiplier */}
+            <circle cx="164" cy="35" r="16" fill="#ecfdf5" stroke="#059669" strokeWidth="1.7" />
+            <text x="164" y="40" textAnchor="middle" fill="#047857" fontWeight="700" fontSize="13">×</text>
+            <line x1="180" y1="35" x2="235" y2="35" stroke="#475569" strokeWidth="1.5" />
+            <rect x="237" y="16" width="110" height="38" rx="5" fill="#fff" stroke="#cbd5e1" />
+            <text x="292" y="34" textAnchor="middle" fill="#0f172a" fontWeight="600" fontSize="10">Baseband LPF</text>
+            <text x="292" y="47" textAnchor="middle" fill="#64748b" fontSize="8.5">fc={(params.crOutputCutoffHz ?? params.lpfCutoffHz).toFixed(0)} Hz</text>
+            <line x1="347" y1="35" x2="405" y2="35" stroke="#475569" strokeWidth="1.5" />
+            <rect x="407" y="16" width="118" height="38" rx="5" fill="#ecfdf5" stroke="#059669" />
+            <text x="466" y="34" textAnchor="middle" fill="#065f46" fontWeight="600" fontSize="10">Recovered m̂_CR(t)</text>
+            <text x="466" y="47" textAnchor="middle" fill="#047857" fontSize="8.5">ρ={cr.metrics.correlation.toFixed(3)} · SNR {cr.metrics.outputSnrDb.toFixed(1)}dB</text>
+
+            {/* Feedback PLL/FLL Branch */}
+            <line x1="118" y1="104" x2="145" y2="104" stroke="#475569" strokeWidth="1.5" />
+            <rect x="147" y="85" width="108" height="38" rx="5" fill="#fffbeb" stroke="#d97706" />
+            <text x="201" y="102" textAnchor="middle" fill="#92400e" fontWeight="600" fontSize="9.5">
+              {cr.mode === 'pilot-pll' ? 'Pilot BPF Acquisition' : 'Hilbert Analytic Stage'}
+            </text>
+            <text x="201" y="115" textAnchor="middle" fill="#b45309" fontSize="8.5">
+              {cr.mode === 'pilot-pll' ? `BW ${(params.crPilotBpfBandwidthHz ?? 120).toFixed(0)} Hz` : 'r(t) + jH{r(t)}'}
+            </text>
+            <line x1="255" y1="104" x2="282" y2="104" stroke="#475569" strokeWidth="1.5" />
+            <rect x="284" y="85" width="106" height="38" rx="5" fill="#fff" stroke="#dc2626" />
+            <text x="337" y="102" textAnchor="middle" fill="#991b1b" fontWeight="600" fontSize="9.5">Phase/Freq Detector</text>
+            <text x="337" y="115" textAnchor="middle" fill="#dc2626" fontSize="8.5">Kd={(params.crPhaseDetectorGain ?? 1).toFixed(1)} · φe={diag.steadyStatePhaseErrDeg.toFixed(1)}°</text>
+            <line x1="390" y1="104" x2="417" y2="104" stroke="#475569" strokeWidth="1.5" />
+            <rect x="419" y="85" width="110" height="38" rx="5" fill="#fff" stroke="#4f46e5" />
+            <text x="474" y="102" textAnchor="middle" fill="#3730a3" fontWeight="600" fontSize="9.5">PI Loop Filter</text>
+            <text x="474" y="115" textAnchor="middle" fill="#4f46e5" fontSize="8.5">Kp={diag.kpUsed.toFixed(0)} Ki={diag.kiUsed.toFixed(0)}</text>
+            <line x1="529" y1="104" x2="556" y2="104" stroke="#475569" strokeWidth="1.5" />
+            <rect x="558" y="85" width="128" height="38" rx="5" fill="#f0fdfa" stroke="#0d9488" />
+            <text x="622" y="102" textAnchor="middle" fill="#115e59" fontWeight="600" fontSize="9.5">VCO / NCO Carrier</text>
+            <text x="622" y="115" textAnchor="middle" fill="#0d9488" fontSize="8.5">f̂={diag.estimatedFreqHz.toFixed(1)} Hz</text>
+
+            {/* Feedback line back to PD & forward feed to Sync Mixer */}
+            <path d="M 622 123 L 622 140 L 337 140 L 337 125" stroke="#0d9488" strokeWidth="1.6" fill="none" strokeDasharray="4,2" />
+            <polygon points="333,128 337,122 341,128" fill="#0d9488" />
+            <text x="480" y="137" textAnchor="middle" fill="#0f766e" fontSize="8.5" fontWeight="600">Closed-Loop Carrier Feedback cos/sin(θ_NCO)</text>
+            <path d="M 622 85 L 622 66 L 164 66 L 164 53" stroke="#0d9488" strokeWidth="1.6" fill="none" />
+            <polygon points="160,56 164,50 168,56" fill="#0d9488" />
+          </svg>
+        </div>
+
         <div className="flex items-start gap-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
           <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 mt-0.5" />
           <span>{diag.limitationNote}</span>
         </div>
 
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6 text-xs font-mono tabular-nums">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-4 text-xs font-mono tabular-nums">
           <div className="rounded border border-slate-200 bg-slate-50/70 p-2.5">
             <div className="text-[10px] font-sans text-slate-500">NCO / Target RX Freq</div>
             <div className="mt-0.5 font-semibold text-slate-900">
@@ -1460,7 +1754,19 @@ export function SsbCarrierRecoveryPanel({
             </div>
           </div>
           <div className="rounded border border-slate-200 bg-slate-50/70 p-2.5">
-            <div className="text-[10px] font-sans text-slate-500">Recovered ρ / SNR</div>
+            <div className="text-[10px] font-sans text-slate-500">Recovered Peak / RMS</div>
+            <div className="mt-0.5 font-semibold text-slate-900">
+              {cr.stats.recoveredMessage.peakV.toFixed(3)} / {cr.stats.recoveredMessage.rmsV.toFixed(3)} V
+            </div>
+          </div>
+          <div className="rounded border border-slate-200 bg-slate-50/70 p-2.5">
+            <div className="text-[10px] font-sans text-slate-500">MSE / RMSE / Delay</div>
+            <div className="mt-0.5 font-semibold text-slate-900">
+              {cr.metrics.mseV2.toExponential(1)} / {cr.metrics.rmseV.toFixed(3)}V · {cr.metrics.recoveryDelayMs.toFixed(2)}ms
+            </div>
+          </div>
+          <div className="rounded border border-slate-200 bg-slate-50/70 p-2.5">
+            <div className="text-[10px] font-sans text-slate-500">Recovered ρ / Output SNR</div>
             <div className="mt-0.5 font-semibold text-emerald-700">
               {cr.metrics.correlation.toFixed(4)} / {cr.metrics.outputSnrDb.toFixed(1)} dB
             </div>
@@ -1754,17 +2060,85 @@ export function SsbCarrierRecoveryPanel({
           key={`cr2-${expandBlocks}`}
           defaultExpanded={expandBlocks}
           stepLabel="CR-2"
-          title="Synchronized Coherent Demodulator & LPF"
-          subtitle="Mixes r(t) with recovered NCO carrier and filters to baseband"
+          title="Phase / Frequency Error Detector (PD / FLL)"
+          subtitle={`Compares acquisition reference against NCO quadrature arm (Kd = ${(params.crPhaseDetectorGain ?? 1).toFixed(1)}×)`}
           tSec={cr.t}
-          inputWave={cr.syncMultiplierOut}
+          inputWave={cr.acquisitionStageOut}
+          outputWave={cr.phaseDetectorOut}
+          inputLabel={cr.mode === 'pilot-pll' ? 'Pilot BPF' : 'H{r(t)}'}
+          outputLabel="e_PD(t)"
+          inputSpectrum={cr.spectrumAcquisition}
+          outputSpectrum={cr.spectrumPhaseDetector}
+          spectrumMaxHz={Math.min(fs * 0.48, sim.metrics.carrierFrequencyHz + W * 2)}
+          inputStats={cr.stats.acquisitionStage}
+          outputStats={cr.stats.phaseDetector}
+        />
+        <ExpandableDspBlock
+          key={`cr3-${expandBlocks}`}
+          defaultExpanded={expandBlocks}
+          stepLabel="CR-3"
+          title="PI Loop Filter & Frequency Control"
+          subtitle={`Proportional-Integral loop filter (Kp=${diag.kpUsed.toFixed(1)}, Ki=${diag.kiUsed.toFixed(0)}, fn=${diag.fnHz.toFixed(1)} Hz)`}
+          tSec={cr.t}
+          inputWave={cr.phaseDetectorOut}
+          outputWave={cr.loopFilterOutHz}
+          inputLabel="e_PD(t)"
+          outputLabel="Δf_ctrl(t) [Hz]"
+          inputSpectrum={cr.spectrumPhaseDetector}
+          outputSpectrum={cr.spectrumLoopFilter}
+          spectrumMaxHz={specBbMax}
+          inputStats={cr.stats.phaseDetector}
+          outputStats={cr.stats.loopFilter}
+        />
+        <ExpandableDspBlock
+          key={`cr4-${expandBlocks}`}
+          defaultExpanded={expandBlocks}
+          stepLabel="CR-4"
+          title="VCO / NCO Recovered Carrier Oscillator"
+          subtitle={`Synthesizes phase-tracked carrier f̂=${diag.estimatedFreqHz.toFixed(2)} Hz vs. target ${diag.targetRxCarrierFreqHz.toFixed(2)} Hz`}
+          tSec={cr.t}
+          inputWave={cr.trueRxCarrier}
+          outputWave={cr.recoveredCarrier}
+          inputLabel="True RX Carrier"
+          outputLabel="Recovered cos(θ_NCO)"
+          inputSpectrum={cr.spectrumReceived}
+          outputSpectrum={cr.spectrumRecoveredCarrier}
+          spectrumMaxHz={Math.min(fs * 0.48, sim.metrics.carrierFrequencyHz + W * 2)}
+          inputStats={cr.stats.received}
+          outputStats={cr.stats.recoveredCarrier}
+        />
+        <ExpandableDspBlock
+          key={`cr5-${expandBlocks}`}
+          defaultExpanded={expandBlocks}
+          stepLabel="CR-5"
+          title="Synchronized Coherent Mixer"
+          subtitle="Multiplies received SSB signal r(t) by NCO recovered carrier 2·cos(θ_NCO)"
+          tSec={cr.t}
+          inputWave={cr.receivedInput}
+          outputWave={cr.syncMultiplierOut}
+          inputLabel="r(t)"
+          outputLabel="v_sync(t)"
+          inputSpectrum={cr.spectrumReceived}
+          outputSpectrum={cr.spectrumSyncMultiplier}
+          spectrumMaxHz={Math.min(fs * 0.48, sim.metrics.carrierFrequencyHz * 2.2 + W * 2)}
+          inputStats={cr.stats.received}
+          outputStats={cr.stats.syncMultiplier}
+        />
+        <ExpandableDspBlock
+          key={`cr6-${expandBlocks}`}
+          defaultExpanded={expandBlocks}
+          stepLabel="CR-6"
+          title="Baseband Low-Pass Filter & Output Gain"
+          subtitle="Rejects 2fc image component and restores baseband amplitude via AGC/output scaling"
+          tSec={cr.t}
+          inputWave={cr.syncLpfOut}
           outputWave={cr.recoveredMessage}
-          inputLabel="Sync Mixer"
+          inputLabel="LPF Out"
           outputLabel="m̂_CR(t)"
-          inputSpectrum={cr.spectrumSyncMultiplier}
+          inputSpectrum={cr.spectrumSyncLpf}
           outputSpectrum={cr.spectrumRecoveredMessage}
           spectrumMaxHz={specBbMax}
-          inputStats={cr.stats.syncMultiplier}
+          inputStats={cr.stats.syncLpf}
           outputStats={cr.stats.recoveredMessage}
         />
       </div>
@@ -1850,10 +2224,16 @@ export function SsbUsbLsbComparisonPanel({
                 <td className="py-2">{(2 * W).toFixed(1)} Hz (2× SSB)</td>
               </tr>
               <tr>
-                <td className="py-2 pr-4 font-sans text-slate-600">Sideband Suppression</td>
-                <td className="py-2 pr-4">{cmp.usb.sidebandSuppressionDb.toFixed(2)} dB</td>
-                <td className="py-2 pr-4">{cmp.lsb.sidebandSuppressionDb.toFixed(2)} dB</td>
-                <td className="py-2">0.00 dB (Both present)</td>
+                <td className="py-2 pr-4 font-sans text-slate-600">Desired / Image Level</td>
+                <td className="py-2 pr-4">{cmp.usb.desiredSidebandPeakV.toFixed(3)} / {cmp.usb.suppressedSidebandPeakV.toFixed(4)} V</td>
+                <td className="py-2 pr-4">{cmp.lsb.desiredSidebandPeakV.toFixed(3)} / {cmp.lsb.suppressedSidebandPeakV.toFixed(4)} V</td>
+                <td className="py-2">Symmetric USB &amp; LSB</td>
+              </tr>
+              <tr>
+                <td className="py-2 pr-4 font-sans text-slate-600">Sideband / Carrier Suppression</td>
+                <td className="py-2 pr-4">{cmp.usb.sidebandSuppressionDb.toFixed(2)} dB / {sim.metrics.carrierSuppressionDb.toFixed(1)} dB</td>
+                <td className="py-2 pr-4">{cmp.lsb.sidebandSuppressionDb.toFixed(2)} dB / {sim.metrics.carrierSuppressionDb.toFixed(1)} dB</td>
+                <td className="py-2">0.00 dB / {sim.metrics.carrierSuppressionDb.toFixed(1)} dB</td>
               </tr>
               <tr>
                 <td className="py-2 pr-4 font-sans text-slate-600">Transmitted Mean Power</td>
@@ -1874,9 +2254,9 @@ export function SsbUsbLsbComparisonPanel({
                 <td className="py-2">—</td>
               </tr>
               <tr>
-                <td className="py-2 pr-4 font-sans text-slate-600">Recovered Output SNR</td>
-                <td className="py-2 pr-4">{cmp.usb.outputSnrDb.toFixed(2)} dB</td>
-                <td className="py-2 pr-4">{cmp.lsb.outputSnrDb.toFixed(2)} dB</td>
+                <td className="py-2 pr-4 font-sans text-slate-600">Recovered SNR / Delay</td>
+                <td className="py-2 pr-4">{cmp.usb.outputSnrDb.toFixed(2)} dB · {cmp.usb.recoveryDelayMs.toFixed(2)} ms</td>
+                <td className="py-2 pr-4">{cmp.lsb.outputSnrDb.toFixed(2)} dB · {cmp.lsb.recoveryDelayMs.toFixed(2)} ms</td>
                 <td className="py-2">—</td>
               </tr>
               <tr>

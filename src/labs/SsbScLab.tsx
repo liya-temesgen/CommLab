@@ -51,10 +51,12 @@ import {
 import {
   simulateSsbSc,
   type SsbBpfType,
+  type SsbBpfWindowType,
   type SsbCarrierRecoveryMode,
   type SsbCarrierRecoveryParamMode,
   type SsbGenerationMethod,
   type SsbHilbertMode,
+  type SsbHilbertWindowType,
   type SsbMessageWaveform,
   type SsbReceiverMode,
   type SsbScParams,
@@ -104,9 +106,12 @@ export const DEFAULT_SSB_PARAMS: SsbScParams = {
   bpfTransitionHz: 350,
   bpfType: 'fir-blackman',
   bpfOrder: 6,
+  bpfRippleDb: 0.5,
+  bpfWindowType: 'blackman',
   phaseShiftErrorDeg: 0,
   hilbertMode: 'analytic-fft',
   hilbertOrder: 255,
+  hilbertWindowType: 'kaiser',
   channelMode: 'impaired',
   channelGain: 1.0,
   noiseEnabled: false,
@@ -838,8 +843,19 @@ export function SsbScLab() {
   const isAudio = inputSource === 'audio';
   const fc = effectiveParams.carrierFrequency;
   const W = metrics.messageBandwidthHz;
-  const channelGainDb = 20 * Math.log10(Math.max(0.05, params.channelGain));
   const loFreqActual = (params.loFrequencyHz ?? fc) + params.loFreqOffsetHz;
+  const alignedBpfLowHz = Math.round(
+    params.sideband === 'USB'
+      ? fc + Math.min(40, params.bpfBandwidthHz * 0.05)
+      : Math.max(80, fc - params.bpfBandwidthHz)
+  );
+  const alignedBpfHighHz = Math.round(
+    params.sideband === 'USB'
+      ? fc + params.bpfBandwidthHz
+      : Math.max(120, fc - Math.min(40, params.bpfBandwidthHz * 0.05))
+  );
+  const displayedBpfLowHz = params.autoAlignFilter ? alignedBpfLowHz : params.bpfLowHz;
+  const displayedBpfHighHz = params.autoAlignFilter ? alignedBpfHighHz : params.bpfHighHz;
 
   return (
     <div className="space-y-6">
@@ -1237,6 +1253,16 @@ export function SsbScLab() {
                     onChange={(v) => updateParam('carrierPhaseDeg', v)}
                   />
                   <ControlSlider
+                    label="Carrier Input Gain (G_c)"
+                    value={params.carrierInputGain ?? 1.0}
+                    min={0.2}
+                    max={3.0}
+                    step={0.05}
+                    unit="×"
+                    decimals={2}
+                    onChange={(v) => updateParam('carrierInputGain', v)}
+                  />
+                  <ControlSlider
                     label="Message Input Gain (G_m)"
                     value={params.messageInputGain ?? 1.0}
                     min={0.2}
@@ -1278,7 +1304,16 @@ export function SsbScLab() {
                         <input
                           type="checkbox"
                           checked={params.autoAlignFilter}
-                          onChange={(e) => updateParam('autoAlignFilter', e.target.checked)}
+                          onChange={(e) => {
+                            const nextAuto = e.target.checked;
+                            setParams((prev) => ({
+                              ...prev,
+                              autoAlignFilter: nextAuto,
+                              ...(nextAuto
+                                ? {}
+                                : { bpfLowHz: alignedBpfLowHz, bpfHighHz: alignedBpfHighHz }),
+                            }));
+                          }}
                           className="rounded border-slate-300 text-blue-600"
                         />
                         <span>Auto-align fc</span>
@@ -1294,7 +1329,7 @@ export function SsbScLab() {
                           onChange={(e) => updateParam('bpfType', e.target.value as SsbBpfType)}
                           className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900"
                         >
-                          <option value="fir-blackman">Blackman FIR</option>
+                          <option value="fir-blackman">Windowed FIR</option>
                           <option value="butterworth">Butterworth IIR</option>
                           <option value="chebyshev">Chebyshev IIR</option>
                         </select>
@@ -1306,8 +1341,7 @@ export function SsbScLab() {
                         <select
                           value={params.bpfOrder ?? 6}
                           onChange={(e) => updateParam('bpfOrder', Number(e.target.value))}
-                          disabled={(params.bpfType ?? 'fir-blackman') === 'fir-blackman'}
-                          className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900 disabled:opacity-50"
+                          className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900"
                         >
                           <option value={2}>2nd Order</option>
                           <option value={4}>4th Order</option>
@@ -1316,51 +1350,94 @@ export function SsbScLab() {
                         </select>
                       </div>
                     </div>
-                    {params.autoAlignFilter ? (
+                    {params.autoAlignFilter && (
                       <ControlSlider
                         label="Passband Width"
                         value={params.bpfBandwidthHz}
-                        min={300}
+                        min={200}
                         max={5000}
                         step={50}
                         unit="Hz"
                         decimals={0}
                         onChange={(v) => updateParam('bpfBandwidthHz', v)}
                       />
-                    ) : (
+                    )}
+                    <ControlSlider
+                      label="Lower Cutoff Frequency"
+                      value={displayedBpfLowHz}
+                      min={50}
+                      max={Math.max(24000, Math.round(fc + 5000))}
+                      step={50}
+                      unit="Hz"
+                      decimals={0}
+                      helperText={params.autoAlignFilter ? 'Auto-aligned to fc (drag to customize)' : undefined}
+                      onChange={(v) =>
+                        setParams((prev) => ({
+                          ...prev,
+                          autoAlignFilter: false,
+                          bpfLowHz: v,
+                          bpfHighHz: prev.autoAlignFilter ? alignedBpfHighHz : Math.max(v + 50, prev.bpfHighHz),
+                        }))
+                      }
+                    />
+                    <ControlSlider
+                      label="Upper Cutoff Frequency"
+                      value={displayedBpfHighHz}
+                      min={100}
+                      max={Math.max(26000, Math.round(fc + 6000))}
+                      step={50}
+                      unit="Hz"
+                      decimals={0}
+                      helperText={params.autoAlignFilter ? 'Auto-aligned to fc (drag to customize)' : undefined}
+                      onChange={(v) =>
+                        setParams((prev) => ({
+                          ...prev,
+                          autoAlignFilter: false,
+                          bpfLowHz: prev.autoAlignFilter ? alignedBpfLowHz : Math.min(prev.bpfLowHz, v - 50),
+                          bpfHighHz: v,
+                        }))
+                      }
+                    />
+                    {(params.bpfType ?? 'fir-blackman') === 'fir-blackman' && (
                       <>
+                        <div>
+                          <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                            FIR Window Function
+                          </label>
+                          <select
+                            value={params.bpfWindowType ?? 'blackman'}
+                            onChange={(e) =>
+                              updateParam('bpfWindowType', e.target.value as SsbBpfWindowType)
+                            }
+                            className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900"
+                          >
+                            <option value="blackman">Blackman (High Rejection)</option>
+                            <option value="hamming">Hamming</option>
+                            <option value="hann">Hann</option>
+                          </select>
+                        </div>
                         <ControlSlider
-                          label="BPF Low Cutoff"
-                          value={params.bpfLowHz}
-                          min={200}
-                          max={24000}
-                          step={50}
+                          label="FIR Transition Width"
+                          value={params.bpfTransitionHz}
+                          min={50}
+                          max={1200}
+                          step={25}
                           unit="Hz"
                           decimals={0}
-                          onChange={(v) => updateParam('bpfLowHz', v)}
-                        />
-                        <ControlSlider
-                          label="BPF High Cutoff"
-                          value={params.bpfHighHz}
-                          min={400}
-                          max={26000}
-                          step={50}
-                          unit="Hz"
-                          decimals={0}
-                          onChange={(v) => updateParam('bpfHighHz', v)}
+                          onChange={(v) => updateParam('bpfTransitionHz', v)}
                         />
                       </>
                     )}
-                    {(params.bpfType ?? 'fir-blackman') === 'fir-blackman' && (
+                    {(params.bpfType ?? 'fir-blackman') === 'chebyshev' && (
                       <ControlSlider
-                        label="FIR Transition Width"
-                        value={params.bpfTransitionHz}
-                        min={50}
-                        max={1200}
-                        step={25}
-                        unit="Hz"
-                        decimals={0}
-                        onChange={(v) => updateParam('bpfTransitionHz', v)}
+                        label="Chebyshev Passband Ripple"
+                        value={params.bpfRippleDb ?? 0.5}
+                        min={0.05}
+                        max={3.0}
+                        step={0.05}
+                        unit="dB"
+                        decimals={2}
+                        onChange={(v) => updateParam('bpfRippleDb', v)}
                       />
                     )}
                   </div>
@@ -1404,6 +1481,24 @@ export function SsbScLab() {
                         </select>
                       </div>
                     </div>
+                    {(params.hilbertMode ?? 'analytic-fft') === 'fir-hilbert' && (
+                      <div>
+                        <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                          Hilbert FIR Window
+                        </label>
+                        <select
+                          value={params.hilbertWindowType ?? 'kaiser'}
+                          onChange={(e) =>
+                            updateParam('hilbertWindowType', e.target.value as SsbHilbertWindowType)
+                          }
+                          className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900"
+                        >
+                          <option value="kaiser">Kaiser (β=5.5)</option>
+                          <option value="blackman">Blackman</option>
+                          <option value="hamming">Hamming</option>
+                        </select>
+                      </div>
+                    )}
                     <ControlSlider
                       label="Quadrature Phase Error (δ)"
                       value={params.phaseShiftErrorDeg}
@@ -1476,28 +1571,10 @@ export function SsbScLab() {
                 </button>
               </div>
 
-              {params.channelMode !== 'ideal' && (
-                <ControlSlider
-                  label="Path Gain / Attenuation (dB)"
-                  value={Number(channelGainDb.toFixed(1))}
-                  min={-26}
-                  max={6}
-                  step={0.5}
-                  unit="dB"
-                  decimals={1}
-                  helperText={`Linear g = ${params.channelGain.toFixed(2)}×`}
-                  onChange={(db) =>
-                    updateParam(
-                      'channelGain',
-                      Number(Math.max(0.05, Math.min(2.0, Math.pow(10, db / 20))).toFixed(3))
-                    )
-                  }
-                />
-              )}
-
               <ChannelControlsCard
                 showMultiNoise
                 showFreqOffset
+                showGainDbControl
                 freqOffsetMaxHz={80}
                 channelMode={params.channelMode ?? 'impaired'}
                 onChannelModeChange={(mode) => updateParam('channelMode', mode)}
@@ -1558,6 +1635,21 @@ export function SsbScLab() {
                   updateParam('channelFreqSelectiveNotchDepthDb', v)
                 }
               />
+
+              {params.channelMode !== 'ideal' && Boolean(params.thermalNoiseEnabled) && (
+                <div className="rounded-md border border-slate-200 bg-slate-50 p-3">
+                  <ControlSlider
+                    label="Thermal Load Resistance (R_L)"
+                    value={params.thermalLoadOhms ?? 50}
+                    min={25}
+                    max={300}
+                    step={5}
+                    unit="Ω"
+                    decimals={0}
+                    onChange={(v) => updateParam('thermalLoadOhms', v)}
+                  />
+                </div>
+              )}
             </div>
           )}
 
@@ -1628,6 +1720,17 @@ export function SsbScLab() {
                       unit="V"
                       decimals={2}
                       onChange={(v) => updateParam('loAmplitude', v)}
+                    />
+                    <ControlSlider
+                      label="Initial LO Phase (φ_LO)"
+                      value={params.loPhaseDeg ?? 0}
+                      min={-180}
+                      max={180}
+                      step={5}
+                      unit="deg"
+                      decimals={0}
+                      helperText={`Total LO phase = ${((params.loPhaseDeg ?? 0) + params.loPhaseErrorDeg).toFixed(0)}°`}
+                      onChange={(v) => updateParam('loPhaseDeg', v)}
                     />
                     <ControlSlider
                       label="LO Phase Error (Δφ)"
@@ -1767,6 +1870,18 @@ export function SsbScLab() {
                             className="rounded border-slate-300 text-blue-600"
                           />
                         </label>
+                        {params.pilotEnabled && (
+                          <ControlSlider
+                            label="Pilot Carrier Amplitude"
+                            value={params.pilotAmplitude ?? 0.35}
+                            min={0.05}
+                            max={1.5}
+                            step={0.05}
+                            unit="V"
+                            decimals={2}
+                            onChange={(v) => updateParam('pilotAmplitude', v)}
+                          />
+                        )}
                         <ControlSlider
                           label="Pilot Extraction BPF BW"
                           value={params.crPilotBpfBandwidthHz ?? 120}
@@ -1803,6 +1918,7 @@ export function SsbScLab() {
                       step={2}
                       unit="Hz"
                       decimals={0}
+                      helperText={`Init f_NCO = ${(fc + (params.crInitFreqOffsetHz ?? 0)).toFixed(1)} Hz`}
                       onChange={(v) => updateParam('crInitFreqOffsetHz', v)}
                     />
                     <ControlSlider
@@ -1913,7 +2029,7 @@ export function SsbScLab() {
                       decimals={0}
                       onChange={(v) => updateParam('crOutputCutoffHz', v)}
                     />
-                    {inputSource === 'math' && (
+                    {inputSource === 'math' ? (
                       <ControlSlider
                         label="PLL Simulation Duration"
                         value={params.crSimulationDurationSec ?? params.durationSec}
@@ -1924,6 +2040,10 @@ export function SsbScLab() {
                         decimals={2}
                         onChange={(v) => updateParam('crSimulationDurationSec', v)}
                       />
+                    ) : (
+                      <div className="text-[11px] text-slate-600 font-mono">
+                        Acquisition Window = {(effectiveParams.crSimulationDurationSec ?? effectiveParams.durationSec).toFixed(2)} s ({inputSource} frame)
+                      </div>
                     )}
                   </div>
                 </div>
@@ -2189,28 +2309,31 @@ export function SsbScLab() {
                     <Activity className="h-3.5 w-3.5 text-emerald-600" />
                     3. Pilot-Assisted PLL / Coherent RX
                   </div>
-                  <svg viewBox="0 0 420 130" className="w-full h-auto" role="img" aria-label="SSB Coherent Receiver">
-                    <rect x="8" y="25" width="76" height="40" rx="5" fill="#fff" stroke="#cbd5e1" />
-                    <text x="46" y="43" textAnchor="middle" fill="#0f172a" fontWeight="600" fontSize="10.5">Rx r(t)</text>
-                    <text x="46" y="57" textAnchor="middle" fill="#64748b" fontSize="8.5">g·s_SSB+n</text>
-                    <line x1="84" y1="45" x2="112" y2="45" stroke="#475569" strokeWidth="1.5" />
-                    <polygon points="112,41 119,45 112,49" fill="#475569" />
-                    <circle cx="139" cy="45" r="18" fill="#ecfdf5" stroke="#059669" strokeWidth="1.7" />
-                    <text x="139" y="50" textAnchor="middle" fill="#047857" fontWeight="700" fontSize="14">×</text>
-                    <rect x="74" y="84" width="130" height="28" rx="5" fill="#fff" stroke="#cbd5e1" />
-                    <text x="139" y="102" textAnchor="middle" fill="#0f172a" fontWeight="600" fontSize="9">LO / Pilot-PLL NCO</text>
-                    <line x1="139" y1="84" x2="139" y2="66" stroke="#475569" strokeWidth="1.5" />
-                    <polygon points="135,69 139,63 143,69" fill="#475569" />
-                    <line x1="157" y1="45" x2="195" y2="45" stroke="#475569" strokeWidth="1.5" />
-                    <polygon points="195,41 202,45 195,49" fill="#475569" />
-                    <rect x="204" y="23" width="90" height="44" rx="5" fill="#fff" stroke="#cbd5e1" />
-                    <text x="249" y="42" textAnchor="middle" fill="#0f172a" fontWeight="600" fontSize="10.5">Low-Pass Filter</text>
-                    <text x="249" y="57" textAnchor="middle" fill="#64748b" fontSize="8.5">Removes 2fc</text>
-                    <line x1="294" y1="45" x2="322" y2="45" stroke="#475569" strokeWidth="1.5" />
-                    <polygon points="322,41 329,45 322,49" fill="#475569" />
-                    <rect x="331" y="23" width="82" height="44" rx="5" fill="#fff" stroke="#059669" />
-                    <text x="372" y="42" textAnchor="middle" fill="#0f172a" fontWeight="600" fontSize="10">m̂(t)</text>
-                    <text x="372" y="57" textAnchor="middle" fill="#047857" fontSize="8.5">Recovered</text>
+                  <svg viewBox="0 0 420 145" className="w-full h-auto" role="img" aria-label="SSB Coherent Receiver">
+                    <rect x="8" y="20" width="76" height="40" rx="5" fill="#fff" stroke="#cbd5e1" />
+                    <text x="46" y="38" textAnchor="middle" fill="#0f172a" fontWeight="600" fontSize="10.5">Rx r(t)</text>
+                    <text x="46" y="52" textAnchor="middle" fill="#64748b" fontSize="8.5">g·s_SSB+n</text>
+                    <line x1="84" y1="40" x2="112" y2="40" stroke="#475569" strokeWidth="1.5" />
+                    <polygon points="112,36 119,40 112,44" fill="#475569" />
+                    <line x1="96" y1="40" x2="96" y2="104" stroke="#475569" strokeWidth="1.4" />
+                    <line x1="96" y1="104" x2="116" y2="104" stroke="#475569" strokeWidth="1.4" />
+                    <circle cx="139" cy="40" r="18" fill="#ecfdf5" stroke="#059669" strokeWidth="1.7" />
+                    <text x="139" y="45" textAnchor="middle" fill="#047857" fontWeight="700" fontSize="14">×</text>
+                    <rect x="118" y="88" width="160" height="32" rx="5" fill="#f0fdfa" stroke="#0d9488" />
+                    <text x="198" y="102" textAnchor="middle" fill="#115e59" fontWeight="600" fontSize="8.8">Pilot BPF → PD → PI → NCO</text>
+                    <text x="198" y="114" textAnchor="middle" fill="#0f766e" fontSize="8">Closed-Loop Carrier Sync</text>
+                    <path d="M 139 88 L 139 61" stroke="#0d9488" strokeWidth="1.5" />
+                    <polygon points="135,64 139,58 143,64" fill="#0d9488" />
+                    <line x1="157" y1="40" x2="195" y2="40" stroke="#475569" strokeWidth="1.5" />
+                    <polygon points="195,36 202,40 195,44" fill="#475569" />
+                    <rect x="204" y="18" width="90" height="44" rx="5" fill="#fff" stroke="#cbd5e1" />
+                    <text x="249" y="37" textAnchor="middle" fill="#0f172a" fontWeight="600" fontSize="10.5">Low-Pass Filter</text>
+                    <text x="249" y="52" textAnchor="middle" fill="#64748b" fontSize="8.5">Removes 2fc</text>
+                    <line x1="294" y1="40" x2="322" y2="40" stroke="#475569" strokeWidth="1.5" />
+                    <polygon points="322,36 329,40 322,44" fill="#475569" />
+                    <rect x="331" y="18" width="82" height="44" rx="5" fill="#fff" stroke="#059669" />
+                    <text x="372" y="37" textAnchor="middle" fill="#0f172a" fontWeight="600" fontSize="10">m̂(t)</text>
+                    <text x="372" y="52" textAnchor="middle" fill="#047857" fontSize="8.5">Recovered</text>
                   </svg>
                 </div>
               </div>
