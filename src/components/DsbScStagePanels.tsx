@@ -315,16 +315,16 @@ export function DsbTransmitterStagePanel({
   return (
     <div className="space-y-5">
       {/* Overview Summary Card */}
-      <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-3">
-        <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 pb-3">
+      <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-4 space-y-3 shadow-[var(--card-shadow)]">
+        <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 dark:border-slate-700/50 pb-3">
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
-              <Radio className="h-4 w-4 text-blue-600 shrink-0" />
-              <h2 className="text-sm font-semibold text-slate-900">
+              <Radio className="h-4 w-4 text-blue-600 dark:text-sky-400 shrink-0" />
+              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                 Stage 1: DSB-SC Balanced (Product) Modulator Transmitter
               </h2>
             </div>
-            <p className="mt-0.5 text-xs text-slate-500 leading-relaxed">
+            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
               s_tx(t) = k_scale · G_mod · [G_m · m(t)] · [G_c · A_c cos(2πf_c t + φ_c)] — Double
               sidebands at f_c ± f_m with carrier suppressed at f_c.
               {inputSource === 'audio' && ` · Active source: Audio (${audioChannel})`}
@@ -332,41 +332,41 @@ export function DsbTransmitterStagePanel({
                 ` · Active source: Video (${extractionMode}, ${videoComponent})`}
             </p>
           </div>
-          <span className="shrink-0 whitespace-nowrap rounded border border-emerald-200 bg-emerald-50 px-2.5 py-1 font-mono text-[11px] font-semibold text-emerald-800">
+          <span className="shrink-0 whitespace-nowrap rounded border border-emerald-200 dark:border-emerald-400/30 bg-emerald-50 dark:bg-emerald-500/12 px-2.5 py-1 font-mono text-[11px] font-semibold text-emerald-800 dark:text-emerald-300">
             Carrier Supp: {sim.metrics.carrierSuppressionDb.toFixed(1)} dB
           </span>
         </div>
 
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 xl:grid-cols-6 font-mono text-xs tabular-nums">
-          <div className="rounded border border-slate-200 bg-slate-50/70 p-2.5">
-            <div className="text-[10px] font-sans text-slate-500">Carrier Freq (fc)</div>
-            <div className="mt-0.5 font-semibold text-slate-900">{fc.toFixed(0)} Hz</div>
+          <div className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 p-2.5">
+            <div className="text-[10px] font-sans text-slate-500 dark:text-slate-400">Carrier Freq (fc)</div>
+            <div className="mt-0.5 font-semibold text-slate-900 dark:text-slate-100">{fc.toFixed(0)} Hz</div>
           </div>
-          <div className="rounded border border-slate-200 bg-slate-50/70 p-2.5">
-            <div className="text-[10px] font-sans text-slate-500">Message / TX BW</div>
-            <div className="mt-0.5 font-semibold text-slate-900">
+          <div className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 p-2.5">
+            <div className="text-[10px] font-sans text-slate-500 dark:text-slate-400">Message / TX BW</div>
+            <div className="mt-0.5 font-semibold text-slate-900 dark:text-slate-100">
               {W.toFixed(0)} / {(2 * W).toFixed(0)} Hz
             </div>
           </div>
-          <div className="rounded border border-slate-200 bg-slate-50/70 p-2.5">
-            <div className="text-[10px] font-sans text-slate-500">Total TX Gain (K_tx)</div>
-            <div className="mt-0.5 font-semibold text-blue-700">{kTxTotal.toFixed(2)}×</div>
+          <div className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 p-2.5">
+            <div className="text-[10px] font-sans text-slate-500 dark:text-slate-400">Total TX Gain (K_tx)</div>
+            <div className="mt-0.5 font-semibold text-blue-700 dark:text-sky-300">{kTxTotal.toFixed(2)}×</div>
           </div>
-          <div className="rounded border border-slate-200 bg-slate-50/70 p-2.5">
-            <div className="text-[10px] font-sans text-slate-500">TX Peak / RMS</div>
-            <div className="mt-0.5 font-semibold text-slate-900">
+          <div className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 p-2.5">
+            <div className="text-[10px] font-sans text-slate-500 dark:text-slate-400">TX Peak / RMS</div>
+            <div className="mt-0.5 font-semibold text-slate-900 dark:text-slate-100">
               {sim.txStats.transmitted.peakV.toFixed(2)} / {sim.txStats.transmitted.rmsV.toFixed(2)} V
             </div>
           </div>
-          <div className="rounded border border-slate-200 bg-slate-50/70 p-2.5">
-            <div className="text-[10px] font-sans text-slate-500">TX Mean Power (Ps)</div>
-            <div className="mt-0.5 font-semibold text-slate-900">
+          <div className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 p-2.5">
+            <div className="text-[10px] font-sans text-slate-500 dark:text-slate-400">TX Mean Power (Ps)</div>
+            <div className="mt-0.5 font-semibold text-slate-900 dark:text-slate-100">
               {fmtPower(sim.metrics.measuredTxPowerW)}
             </div>
           </div>
-          <div className="rounded border border-slate-200 bg-slate-50/70 p-2.5">
-            <div className="text-[10px] font-sans text-slate-500">LSB / USB Peaks</div>
-            <div className="mt-0.5 font-semibold text-slate-900">
+          <div className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 p-2.5">
+            <div className="text-[10px] font-sans text-slate-500 dark:text-slate-400">LSB / USB Peaks</div>
+            <div className="mt-0.5 font-semibold text-slate-900 dark:text-slate-100">
               {sim.metrics.measuredLsbPeakV.toFixed(2)} / {sim.metrics.measuredUsbPeakV.toFixed(2)} V
             </div>
           </div>
@@ -375,18 +375,18 @@ export function DsbTransmitterStagePanel({
 
       {/* Main TX Waveform & Suppressed-Carrier Spectrum */}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-        <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-2">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 space-y-2 shadow-[var(--card-shadow)]">
           <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-            <span className="text-xs font-semibold text-slate-800">
+            <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
               Transmitted DSB-SC Waveform &amp; Envelope Phase Reversals
             </span>
-            <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-600">
+            <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-600 dark:text-slate-400">
               <label className="flex items-center gap-1 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={showEnvelope}
                   onChange={(e) => setShowEnvelope(e.target.checked)}
-                  className="rounded border-slate-300 text-blue-600"
+                  className="rounded border-slate-300 dark:border-slate-600/70 text-blue-600 dark:text-sky-400"
                 />
                 <span>Envelope</span>
               </label>
@@ -395,7 +395,7 @@ export function DsbTransmitterStagePanel({
                   type="checkbox"
                   checked={showCarrier}
                   onChange={(e) => setShowCarrier(e.target.checked)}
-                  className="rounded border-slate-300 text-blue-600"
+                  className="rounded border-slate-300 dark:border-slate-600/70 text-blue-600 dark:text-sky-400"
                 />
                 <span>Carrier</span>
               </label>
@@ -405,7 +405,7 @@ export function DsbTransmitterStagePanel({
                     type="checkbox"
                     checked={zoomRf}
                     onChange={(e) => setZoomRf(e.target.checked)}
-                    className="rounded border-slate-300 text-blue-600"
+                    className="rounded border-slate-300 dark:border-slate-600/70 text-blue-600 dark:text-sky-400"
                   />
                   <span>RF Zoom (4ms)</span>
                 </label>
@@ -422,20 +422,20 @@ export function DsbTransmitterStagePanel({
           />
         </div>
 
-        <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-2">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 space-y-2 shadow-[var(--card-shadow)]">
           <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-            <span className="text-xs font-semibold text-slate-800">
+            <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
               Suppressed-Carrier Spectrum S_tx(f) vs. Baseband M(f)
             </span>
             <div className="flex flex-wrap items-center gap-1.5">
-              <div className="inline-flex rounded border border-slate-200 bg-slate-50 p-0.5 text-[11px]">
+              <div className="inline-flex rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-0.5 text-[11px]">
                 <button
                   type="button"
                   onClick={() => setSpectrumDomain('double')}
                   className={`rounded px-2 py-0.5 font-medium ${
                     spectrumDomain === 'double'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600'
+                      ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400'
                   }`}
                 >
                   Double-Sided
@@ -445,21 +445,21 @@ export function DsbTransmitterStagePanel({
                   onClick={() => setSpectrumDomain('single')}
                   className={`rounded px-2 py-0.5 font-medium ${
                     spectrumDomain === 'single'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600'
+                      ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400'
                   }`}
                 >
                   Single-Sided
                 </button>
               </div>
-              <div className="inline-flex rounded border border-slate-200 bg-slate-50 p-0.5 text-[11px]">
+              <div className="inline-flex rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-0.5 text-[11px]">
                 <button
                   type="button"
                   onClick={() => setSpecScale('linear')}
                   className={`rounded px-2 py-0.5 font-medium ${
                     specScale === 'linear'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600'
+                      ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400'
                   }`}
                 >
                   Linear
@@ -468,7 +468,7 @@ export function DsbTransmitterStagePanel({
                   type="button"
                   onClick={() => setSpecScale('db')}
                   className={`rounded px-2 py-0.5 font-medium ${
-                    specScale === 'db' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                    specScale === 'db' ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs' : 'text-slate-600 dark:text-slate-400'
                   }`}
                 >
                   dB
@@ -497,14 +497,14 @@ export function DsbTransmitterStagePanel({
       {/* Block-by-Block Transmitter Signal Chain (All 6 Blocks) */}
       <div className="space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-600">
-            <Layers className="h-3.5 w-3.5 text-blue-600" />
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">
+            <Layers className="h-3.5 w-3.5 text-blue-600 dark:text-sky-400" />
             <span>Transmitter Block-by-Block Signals &amp; Spectra (6 Stages)</span>
           </div>
           <button
             type="button"
             onClick={() => setExpandAllBlocks((v) => !v)}
-            className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+            className="inline-flex items-center gap-1 rounded border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] px-2.5 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#1B263B]"
           >
             {expandAllBlocks ? (
               <>
@@ -735,14 +735,14 @@ export function DsbChannelStagePanel({
 
       <div className="space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-600">
-            <Layers className="h-3.5 w-3.5 text-blue-600" />
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">
+            <Layers className="h-3.5 w-3.5 text-blue-600 dark:text-sky-400" />
             <span>Sequential Channel Stage Waveforms &amp; Spectra</span>
           </div>
           <button
             type="button"
             onClick={() => setExpandAllSteps((v) => !v)}
-            className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+            className="inline-flex items-center gap-1 rounded border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] px-2.5 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#1B263B]"
           >
             {expandAllSteps ? (
               <>
@@ -1089,13 +1089,13 @@ export function DsbCoherentReceiverPanel({
       )}
 
       {/* Coherent Receiver Summary */}
-      <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-3">
-        <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 pb-3">
+      <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-4 space-y-3 shadow-[var(--card-shadow)]">
+        <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 dark:border-slate-700/50 pb-3">
           <div>
-            <h2 className="text-sm font-semibold text-slate-900">
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
               Receiver 1: Coherent (Synchronous Product) Detector
             </h2>
-            <p className="mt-0.5 text-xs text-slate-500">
+            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
               c_LO(t) = A&apos;_c cos(2π·{loFreq.toFixed(1)}t + {loPhaseTot.toFixed(1)}°) → v_mix(t)
               = 2·G_mult·r(t)·c_LO(t) → LPF ({params.lpfType}, fc={params.lpfCutoffHz} Hz, order{' '}
               {params.lpfOrder}) → {params.agcEnabled === false ? 'Manual Gain' : 'AGC Normalized'}.
@@ -1104,10 +1104,10 @@ export function DsbCoherentReceiverPanel({
           <span
             className={`shrink-0 rounded border px-2.5 py-1 font-mono text-xs font-semibold ${
               metrics.correlation > 0.96
-                ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                ? 'border-emerald-200 dark:border-emerald-400/30 bg-emerald-50 dark:bg-emerald-500/12 text-emerald-800 dark:text-emerald-300'
                 : metrics.correlation > 0.7
-                  ? 'border-amber-200 bg-amber-50 text-amber-800'
-                  : 'border-rose-200 bg-rose-50 text-rose-800'
+                  ? 'border-amber-200 dark:border-amber-400/30 bg-amber-50 dark:bg-amber-500/12 text-amber-800 dark:text-amber-300'
+                  : 'border-rose-200 dark:border-rose-400/30 bg-rose-50 dark:bg-rose-500/12 text-rose-800 dark:text-rose-300'
             }`}
           >
             ρ = {metrics.correlation.toFixed(4)}
@@ -1115,39 +1115,39 @@ export function DsbCoherentReceiverPanel({
         </div>
 
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-6 font-mono text-xs tabular-nums">
-          <div className="rounded border border-slate-200 bg-slate-50/70 p-2.5">
-            <div className="text-[10px] font-sans text-slate-500">LO Freq / Phase Err</div>
-            <div className="mt-0.5 font-semibold text-slate-900">
+          <div className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 p-2.5">
+            <div className="text-[10px] font-sans text-slate-500 dark:text-slate-400">LO Freq / Phase Err</div>
+            <div className="mt-0.5 font-semibold text-slate-900 dark:text-slate-100">
               {loFreq.toFixed(1)} Hz · {loPhaseTot.toFixed(0)}°
             </div>
           </div>
-          <div className="rounded border border-slate-200 bg-slate-50/70 p-2.5">
-            <div className="text-[10px] font-sans text-slate-500">Phase Scale cos(φ)</div>
-            <div className="mt-0.5 font-semibold text-slate-900">
+          <div className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 p-2.5">
+            <div className="text-[10px] font-sans text-slate-500 dark:text-slate-400">Phase Scale cos(φ)</div>
+            <div className="mt-0.5 font-semibold text-slate-900 dark:text-slate-100">
               {Math.cos((loPhaseTot * Math.PI) / 180).toFixed(4)}
             </div>
           </div>
-          <div className="rounded border border-slate-200 bg-slate-50/70 p-2.5">
-            <div className="text-[10px] font-sans text-slate-500">Recovered SNR</div>
-            <div className="mt-0.5 font-semibold text-emerald-700">
+          <div className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 p-2.5">
+            <div className="text-[10px] font-sans text-slate-500 dark:text-slate-400">Recovered SNR</div>
+            <div className="mt-0.5 font-semibold text-emerald-700 dark:text-emerald-300">
               {metrics.recoveredSnrDb.toFixed(2)} dB
             </div>
           </div>
-          <div className="rounded border border-slate-200 bg-slate-50/70 p-2.5">
-            <div className="text-[10px] font-sans text-slate-500">RMSE / MSE</div>
-            <div className="mt-0.5 font-semibold text-slate-900">
+          <div className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 p-2.5">
+            <div className="text-[10px] font-sans text-slate-500 dark:text-slate-400">RMSE / MSE</div>
+            <div className="mt-0.5 font-semibold text-slate-900 dark:text-slate-100">
               {metrics.rmseV.toFixed(4)} V / {metrics.mseV2.toFixed(4)}
             </div>
           </div>
-          <div className="rounded border border-slate-200 bg-slate-50/70 p-2.5">
-            <div className="text-[10px] font-sans text-slate-500">Amp Error</div>
-            <div className="mt-0.5 font-semibold text-slate-900">
+          <div className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 p-2.5">
+            <div className="text-[10px] font-sans text-slate-500 dark:text-slate-400">Amp Error</div>
+            <div className="mt-0.5 font-semibold text-slate-900 dark:text-slate-100">
               {metrics.recoveryAmplitudeErrorPct.toFixed(2)}%
             </div>
           </div>
-          <div className="rounded border border-slate-200 bg-slate-50/70 p-2.5">
-            <div className="text-[10px] font-sans text-slate-500">RX Gains / AGC</div>
-            <div className="mt-0.5 font-semibold text-slate-900">
+          <div className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 p-2.5">
+            <div className="text-[10px] font-sans text-slate-500 dark:text-slate-400">RX Gains / AGC</div>
+            <div className="mt-0.5 font-semibold text-slate-900 dark:text-slate-100">
               {rxMultGain.toFixed(1)}× / {rxOutGain.toFixed(1)}× ·{' '}
               {params.agcEnabled === false ? 'Off' : 'On'}
             </div>
@@ -1157,7 +1157,7 @@ export function DsbCoherentReceiverPanel({
 
       {/* Stage Plots */}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-        <div className="rounded-lg border border-slate-200 bg-white p-3">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
           <PlotlyChart
             height={265}
             data={[
@@ -1178,7 +1178,7 @@ export function DsbCoherentReceiverPanel({
           />
         </div>
 
-        <div className="rounded-lg border border-slate-200 bg-white p-3">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
           <PlotlyChart
             height={265}
             data={[
@@ -1199,7 +1199,7 @@ export function DsbCoherentReceiverPanel({
           />
         </div>
 
-        <div className="rounded-lg border border-slate-200 bg-white p-3">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
           <PlotlyChart
             height={265}
             data={[
@@ -1220,7 +1220,7 @@ export function DsbCoherentReceiverPanel({
           />
         </div>
 
-        <div className="rounded-lg border border-slate-200 bg-white p-3">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
           <PlotlyChart
             height={265}
             data={[
@@ -1249,7 +1249,7 @@ export function DsbCoherentReceiverPanel({
           />
         </div>
 
-        <div className="rounded-lg border border-slate-200 bg-white p-3">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
           <PlotlyChart
             height={275}
             data={[
@@ -1270,7 +1270,7 @@ export function DsbCoherentReceiverPanel({
           />
         </div>
 
-        <div className="rounded-lg border border-slate-200 bg-white p-3">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
           <PlotlyChart
             height={275}
             data={[
@@ -1303,7 +1303,7 @@ export function DsbCoherentReceiverPanel({
       </div>
 
       {/* Baseband Spectrum Verification & Stage Expandable Cards */}
-      <div className="rounded-lg border border-slate-200 bg-white p-3">
+      <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
         <PlotlyChart
           height={250}
           data={[
@@ -1341,8 +1341,8 @@ export function DsbCoherentReceiverPanel({
       </div>
 
       <div className="space-y-2.5">
-        <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-600">
-          <Layers className="h-3.5 w-3.5 text-blue-600" />
+        <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">
+          <Layers className="h-3.5 w-3.5 text-blue-600 dark:text-sky-400" />
           <span>Coherent Detector Stage Inspection</span>
         </div>
         <ExpandableDspBlock
@@ -1402,10 +1402,10 @@ export function DsbCostasLoopPanel({
 
   const lockBadgeClass =
     diag.lockStatus === 'LOCKED'
-      ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+      ? 'border-emerald-200 dark:border-emerald-400/30 bg-emerald-50 dark:bg-emerald-500/12 text-emerald-800 dark:text-emerald-300'
       : diag.lockStatus === 'ACQUIRING'
-        ? 'border-amber-200 bg-amber-50 text-amber-800'
-        : 'border-rose-200 bg-rose-50 text-rose-800';
+        ? 'border-amber-200 dark:border-amber-400/30 bg-amber-50 dark:bg-amber-500/12 text-amber-800 dark:text-amber-300'
+        : 'border-rose-200 dark:border-rose-400/30 bg-rose-50 dark:bg-rose-500/12 text-rose-800 dark:text-rose-300';
 
   const fullView = useMemo(
     () =>
@@ -1495,13 +1495,13 @@ export function DsbCostasLoopPanel({
   return (
     <div className="space-y-5">
       {/* Costas Loop Lock Diagnostics Header */}
-      <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-3">
-        <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 pb-3">
+      <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-4 space-y-3 shadow-[var(--card-shadow)]">
+        <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 dark:border-slate-700/50 pb-3">
           <div>
-            <h2 className="text-sm font-semibold text-slate-900">
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
               Receiver 2: Costas Loop (Closed-Loop I/Q Carrier Recovery)
             </h2>
-            <p className="mt-0.5 text-xs text-slate-500">
+            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
               Feedback phase-locked carrier synchronization tracking received carrier frequency &amp;
               channel phase automatically (e[n] = I_LPF[n]·Q_LPF[n] → PI Filter → NCO).
             </p>
@@ -1517,47 +1517,47 @@ export function DsbCostasLoopPanel({
               )}
               {diag.lockStatus}
             </span>
-            <span className="rounded border border-slate-200 bg-slate-50 px-2.5 py-1 font-mono text-[11px] font-medium text-slate-700">
+            <span className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] px-2.5 py-1 font-mono text-[11px] font-medium text-slate-700 dark:text-slate-300">
               Polarity: {diag.phasePolarityDeg === 0 ? '0° (Normal)' : '180° (Inverted Sign)'}
             </span>
           </div>
         </div>
 
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-6 font-mono text-xs tabular-nums">
-          <div className="rounded border border-slate-200 bg-slate-50/70 p-2.5">
-            <div className="text-[10px] font-sans text-slate-500">Est. / Target Carrier</div>
-            <div className="mt-0.5 font-semibold text-slate-900">
+          <div className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 p-2.5">
+            <div className="text-[10px] font-sans text-slate-500 dark:text-slate-400">Est. / Target Carrier</div>
+            <div className="mt-0.5 font-semibold text-slate-900 dark:text-slate-100">
               {diag.estimatedFreqHz.toFixed(2)} / {diag.targetRxCarrierFreqHz.toFixed(1)} Hz
             </div>
           </div>
-          <div className="rounded border border-slate-200 bg-slate-50/70 p-2.5">
-            <div className="text-[10px] font-sans text-slate-500">Residual Freq Err</div>
-            <div className="mt-0.5 font-semibold text-slate-900">
+          <div className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 p-2.5">
+            <div className="text-[10px] font-sans text-slate-500 dark:text-slate-400">Residual Freq Err</div>
+            <div className="mt-0.5 font-semibold text-slate-900 dark:text-slate-100">
               {diag.residualFreqErrHz >= 0 ? '+' : ''}
               {diag.residualFreqErrHz.toFixed(3)} Hz
             </div>
           </div>
-          <div className="rounded border border-slate-200 bg-slate-50/70 p-2.5">
-            <div className="text-[10px] font-sans text-slate-500">Phase Err (mod 180°)</div>
-            <div className="mt-0.5 font-semibold text-emerald-700">
+          <div className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 p-2.5">
+            <div className="text-[10px] font-sans text-slate-500 dark:text-slate-400">Phase Err (mod 180°)</div>
+            <div className="mt-0.5 font-semibold text-emerald-700 dark:text-emerald-300">
               {diag.phaseErrMod180Deg.toFixed(2)}° (Raw {diag.finalPhaseErrDeg.toFixed(1)}°)
             </div>
           </div>
-          <div className="rounded border border-slate-200 bg-slate-50/70 p-2.5">
-            <div className="text-[10px] font-sans text-slate-500">Lock Acquisition Time</div>
-            <div className="mt-0.5 font-semibold text-slate-900">
+          <div className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 p-2.5">
+            <div className="text-[10px] font-sans text-slate-500 dark:text-slate-400">Lock Acquisition Time</div>
+            <div className="mt-0.5 font-semibold text-slate-900 dark:text-slate-100">
               {diag.lockTimeMs !== null ? `${diag.lockTimeMs.toFixed(1)} ms` : 'Not Settled'}
             </div>
           </div>
-          <div className="rounded border border-slate-200 bg-slate-50/70 p-2.5">
-            <div className="text-[10px] font-sans text-slate-500">Steady-State Jitter</div>
-            <div className="mt-0.5 font-semibold text-slate-900">
+          <div className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 p-2.5">
+            <div className="text-[10px] font-sans text-slate-500 dark:text-slate-400">Steady-State Jitter</div>
+            <div className="mt-0.5 font-semibold text-slate-900 dark:text-slate-100">
               σ = {diag.steadyStatePhaseStdDeg.toFixed(2)}°
             </div>
           </div>
-          <div className="rounded border border-slate-200 bg-slate-50/70 p-2.5">
-            <div className="text-[10px] font-sans text-slate-500">PI Gains (Kp / Ki)</div>
-            <div className="mt-0.5 font-semibold text-slate-900">
+          <div className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 p-2.5">
+            <div className="text-[10px] font-sans text-slate-500 dark:text-slate-400">PI Gains (Kp / Ki)</div>
+            <div className="mt-0.5 font-semibold text-slate-900 dark:text-slate-100">
               {diag.kpUsed.toFixed(1)} / {diag.kiUsed.toFixed(0)}
             </div>
           </div>
@@ -1567,7 +1567,7 @@ export function DsbCostasLoopPanel({
       {/* All Requested Costas Loop Stage Plots */}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
         {/* 1. Received DSB-SC Input */}
-        <div className="rounded-lg border border-slate-200 bg-white p-3">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
           <PlotlyChart
             height={245}
             data={[
@@ -1589,7 +1589,7 @@ export function DsbCostasLoopPanel({
         </div>
 
         {/* 2 & 3. In-phase & Quadrature Local Carriers */}
-        <div className="rounded-lg border border-slate-200 bg-white p-3">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
           <PlotlyChart
             height={245}
             data={[
@@ -1619,7 +1619,7 @@ export function DsbCostasLoopPanel({
         </div>
 
         {/* 4. I-Multiplier Output */}
-        <div className="rounded-lg border border-slate-200 bg-white p-3">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
           <PlotlyChart
             height={245}
             data={[
@@ -1641,7 +1641,7 @@ export function DsbCostasLoopPanel({
         </div>
 
         {/* 5. Q-Multiplier Output */}
-        <div className="rounded-lg border border-slate-200 bg-white p-3">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
           <PlotlyChart
             height={245}
             data={[
@@ -1663,7 +1663,7 @@ export function DsbCostasLoopPanel({
         </div>
 
         {/* 6. Filtered I-Channel Output */}
-        <div className="rounded-lg border border-slate-200 bg-white p-3">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
           <PlotlyChart
             height={245}
             data={[
@@ -1685,7 +1685,7 @@ export function DsbCostasLoopPanel({
         </div>
 
         {/* 7. Filtered Q-Channel Output */}
-        <div className="rounded-lg border border-slate-200 bg-white p-3">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
           <PlotlyChart
             height={245}
             data={[
@@ -1707,7 +1707,7 @@ export function DsbCostasLoopPanel({
         </div>
 
         {/* 8. Phase Detector Output */}
-        <div className="rounded-lg border border-slate-200 bg-white p-3">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
           <PlotlyChart
             height={245}
             data={[
@@ -1729,7 +1729,7 @@ export function DsbCostasLoopPanel({
         </div>
 
         {/* 9. Loop Filter Output */}
-        <div className="rounded-lg border border-slate-200 bg-white p-3">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
           <PlotlyChart
             height={245}
             data={[
@@ -1751,7 +1751,7 @@ export function DsbCostasLoopPanel({
         </div>
 
         {/* 10. NCO Frequency vs Time */}
-        <div className="rounded-lg border border-slate-200 bg-white p-3">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
           <PlotlyChart
             height={255}
             data={[
@@ -1781,7 +1781,7 @@ export function DsbCostasLoopPanel({
         </div>
 
         {/* Phase Error Convergence Trajectory */}
-        <div className="rounded-lg border border-slate-200 bg-white p-3">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
           <PlotlyChart
             height={255}
             data={[
@@ -1803,7 +1803,7 @@ export function DsbCostasLoopPanel({
         </div>
 
         {/* 12. Recovered Carrier Signal (Steady-State Tail Comparison) */}
-        <div className="rounded-lg border border-slate-200 bg-white p-3">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
           <PlotlyChart
             height={265}
             data={[
@@ -1833,7 +1833,7 @@ export function DsbCostasLoopPanel({
         </div>
 
         {/* 13. Final Recovered Message vs Original */}
-        <div className="rounded-lg border border-slate-200 bg-white p-3">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
           <PlotlyChart
             height={265}
             data={[
@@ -1864,7 +1864,7 @@ export function DsbCostasLoopPanel({
       </div>
 
       {/* Costas Baseband Output Spectrum */}
-      <div className="rounded-lg border border-slate-200 bg-white p-3">
+      <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
         <PlotlyChart
           height={240}
           data={[
@@ -1894,24 +1894,24 @@ export function DsbCostasLoopPanel({
       </div>
 
       {/* Optional Squaring-Loop Diagnostic Expander */}
-      <div className="rounded-lg border border-slate-200 bg-white overflow-hidden">
+      <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] overflow-hidden shadow-[var(--card-shadow)]">
         <button
           type="button"
           onClick={() => setShowSquaringDiag((v) => !v)}
-          className="w-full flex items-center justify-between px-4 py-3 text-left text-xs font-semibold text-slate-800 hover:bg-slate-50"
+          className="w-full flex items-center justify-between px-4 py-3 text-left text-xs font-semibold text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#1B263B]"
         >
           <span>
             Reference Comparison: Non-Linear Squaring Loop r²(t) → BPF(2fc) → ÷2 (Recovered f ={' '}
             {sim.metrics.squaringRecoveredFreqHz.toFixed(2)} Hz)
           </span>
           {showSquaringDiag ? (
-            <ChevronUp className="h-4 w-4 text-slate-500" />
+            <ChevronUp className="h-4 w-4 text-slate-500 dark:text-slate-400" />
           ) : (
-            <ChevronDown className="h-4 w-4 text-slate-500" />
+            <ChevronDown className="h-4 w-4 text-slate-500 dark:text-slate-400" />
           )}
         </button>
         {showSquaringDiag && (
-          <div className="border-t border-slate-100 p-3 grid grid-cols-1 gap-4 xl:grid-cols-2">
+          <div className="border-t border-slate-100 dark:border-slate-700/50 p-3 grid grid-cols-1 gap-4 xl:grid-cols-2">
             <PlotlyChart
               height={240}
               data={[
@@ -1995,15 +1995,15 @@ export function DsbReceiverComparisonPanel({ sim }: { sim: DsbScResult }) {
 
   return (
     <div className="space-y-5">
-      <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+      <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-4 space-y-4 shadow-[var(--card-shadow)]">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-700/50 pb-3">
           <div className="flex items-center gap-2">
-            <GitCompare className="h-4 w-4 text-blue-600" />
+            <GitCompare className="h-4 w-4 text-blue-600 dark:text-sky-400" />
             <div>
-              <h2 className="text-sm font-semibold text-slate-900">
+              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                 Parallel DSB-SC Receiver Comparison: Coherent Detector vs. Costas Loop
               </h2>
-              <p className="text-[11px] text-slate-500">
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
                 Both receivers process the identical channel output r(t) simultaneously under the
                 same impairments and noise realization.
               </p>
@@ -2011,14 +2011,14 @@ export function DsbReceiverComparisonPanel({ sim }: { sim: DsbScResult }) {
           </div>
 
           <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] tabular-nums">
-            <span className="rounded border border-blue-200 bg-blue-50 px-2 py-0.5 text-blue-800">
+            <span className="rounded border border-blue-200 dark:border-sky-400/30 bg-blue-50 dark:bg-sky-500/12 px-2 py-0.5 text-blue-800 dark:text-sky-300">
               Coherent ρ = {coh.correlation.toFixed(4)}
             </span>
-            <span className="rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-800">
+            <span className="rounded border border-emerald-200 dark:border-emerald-400/30 bg-emerald-50 dark:bg-emerald-500/12 px-2 py-0.5 font-semibold text-emerald-800 dark:text-emerald-300">
               Costas ρ = {cos.correlation.toFixed(4)}
             </span>
-            <span className="inline-flex items-center gap-1 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-slate-700">
-              <CheckCircle2 className="h-3 w-3 text-emerald-600" />
+            <span className="inline-flex items-center gap-1 rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] px-2 py-0.5 text-slate-700 dark:text-slate-300">
+              <CheckCircle2 className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
               {winnerLabel}
             </span>
           </div>
@@ -2028,90 +2028,90 @@ export function DsbReceiverComparisonPanel({ sim }: { sim: DsbScResult }) {
         <div className="overflow-x-auto">
           <table className="w-full text-left font-mono text-xs">
             <thead>
-              <tr className="border-b border-slate-200 bg-slate-50 text-[11px] text-slate-600">
+              <tr className="border-b border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] text-[11px] text-slate-600 dark:text-slate-400">
                 <th className="p-2.5 font-semibold">Performance Metric</th>
-                <th className="p-2.5 font-semibold text-blue-800">Coherent Product Detector</th>
-                <th className="p-2.5 font-semibold text-emerald-800">
+                <th className="p-2.5 font-semibold text-blue-800 dark:text-sky-300">Coherent Product Detector</th>
+                <th className="p-2.5 font-semibold text-emerald-800 dark:text-emerald-300">
                   Costas Loop ({sim.metrics.costasLockStatus})
                 </th>
-                <th className="p-2.5 font-semibold text-slate-700">Delta / Notes</th>
+                <th className="p-2.5 font-semibold text-slate-700 dark:text-slate-300">Delta / Notes</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 text-slate-800 tabular-nums">
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-700/50 text-slate-800 dark:text-slate-200 tabular-nums">
               <tr>
-                <td className="p-2.5 font-sans font-medium text-slate-700">
+                <td className="p-2.5 font-sans font-medium text-slate-700 dark:text-slate-300">
                   Mean Squared Error (MSE)
                 </td>
-                <td className="p-2.5 text-blue-900">{coh.mseV2.toFixed(5)} V²</td>
-                <td className="p-2.5 font-semibold text-emerald-900">{cos.mseV2.toFixed(5)} V²</td>
-                <td className="p-2.5 text-slate-600">
+                <td className="p-2.5 text-blue-900 dark:text-sky-200">{coh.mseV2.toFixed(5)} V²</td>
+                <td className="p-2.5 font-semibold text-emerald-900 dark:text-emerald-200">{cos.mseV2.toFixed(5)} V²</td>
+                <td className="p-2.5 text-slate-600 dark:text-slate-400">
                   {cos.mseV2 < coh.mseV2 ? 'Costas lower MSE' : 'Coherent lower MSE'}
                 </td>
               </tr>
               <tr>
-                <td className="p-2.5 font-sans font-medium text-slate-700">
+                <td className="p-2.5 font-sans font-medium text-slate-700 dark:text-slate-300">
                   Root Mean Square Error (RMSE)
                 </td>
-                <td className="p-2.5 text-blue-900">{coh.rmseV.toFixed(4)} V</td>
-                <td className="p-2.5 font-semibold text-emerald-900">{cos.rmseV.toFixed(4)} V</td>
-                <td className="p-2.5 text-slate-600">
+                <td className="p-2.5 text-blue-900 dark:text-sky-200">{coh.rmseV.toFixed(4)} V</td>
+                <td className="p-2.5 font-semibold text-emerald-900 dark:text-emerald-200">{cos.rmseV.toFixed(4)} V</td>
+                <td className="p-2.5 text-slate-600 dark:text-slate-400">
                   Δ = {(cos.rmseV - coh.rmseV >= 0 ? '+' : '') + (cos.rmseV - coh.rmseV).toFixed(4)} V
                 </td>
               </tr>
               <tr>
-                <td className="p-2.5 font-sans font-medium text-slate-700">
+                <td className="p-2.5 font-sans font-medium text-slate-700 dark:text-slate-300">
                   Waveform Correlation (ρ)
                 </td>
-                <td className="p-2.5 text-blue-900">{coh.correlation.toFixed(4)}</td>
-                <td className="p-2.5 font-semibold text-emerald-900">
+                <td className="p-2.5 text-blue-900 dark:text-sky-200">{coh.correlation.toFixed(4)}</td>
+                <td className="p-2.5 font-semibold text-emerald-900 dark:text-emerald-200">
                   {cos.correlation.toFixed(4)}
                 </td>
-                <td className="p-2.5 text-slate-600">
+                <td className="p-2.5 text-slate-600 dark:text-slate-400">
                   Δρ = {(cos.correlation - coh.correlation >= 0 ? '+' : '') + (cos.correlation - coh.correlation).toFixed(4)}
                 </td>
               </tr>
               <tr>
-                <td className="p-2.5 font-sans font-medium text-slate-700">Output SNR (dB)</td>
-                <td className="p-2.5 text-blue-900">{coh.outputSnrDb.toFixed(2)} dB</td>
-                <td className="p-2.5 font-semibold text-emerald-900">
+                <td className="p-2.5 font-sans font-medium text-slate-700 dark:text-slate-300">Output SNR (dB)</td>
+                <td className="p-2.5 text-blue-900 dark:text-sky-200">{coh.outputSnrDb.toFixed(2)} dB</td>
+                <td className="p-2.5 font-semibold text-emerald-900 dark:text-emerald-200">
                   {cos.outputSnrDb.toFixed(2)} dB
                 </td>
-                <td className="p-2.5 text-slate-600">
+                <td className="p-2.5 text-slate-600 dark:text-slate-400">
                   Δ = {(cos.outputSnrDb - coh.outputSnrDb >= 0 ? '+' : '') + (cos.outputSnrDb - coh.outputSnrDb).toFixed(2)} dB
                 </td>
               </tr>
               <tr>
-                <td className="p-2.5 font-sans font-medium text-slate-700">
+                <td className="p-2.5 font-sans font-medium text-slate-700 dark:text-slate-300">
                   Peak Absolute Error
                 </td>
-                <td className="p-2.5 text-blue-900">{coh.peakAbsErrorV.toFixed(4)} V</td>
-                <td className="p-2.5 font-semibold text-emerald-900">
+                <td className="p-2.5 text-blue-900 dark:text-sky-200">{coh.peakAbsErrorV.toFixed(4)} V</td>
+                <td className="p-2.5 font-semibold text-emerald-900 dark:text-emerald-200">
                   {cos.peakAbsErrorV.toFixed(4)} V
                 </td>
-                <td className="p-2.5 text-slate-600">Post-transient steady window</td>
+                <td className="p-2.5 text-slate-600 dark:text-slate-400">Post-transient steady window</td>
               </tr>
               <tr>
-                <td className="p-2.5 font-sans font-medium text-slate-700">
+                <td className="p-2.5 font-sans font-medium text-slate-700 dark:text-slate-300">
                   Recovery Delay / Lock Acquisition
                 </td>
-                <td className="p-2.5 text-blue-900">{coh.recoveryDelayMs.toFixed(2)} ms lag</td>
-                <td className="p-2.5 font-semibold text-emerald-900">
+                <td className="p-2.5 text-blue-900 dark:text-sky-200">{coh.recoveryDelayMs.toFixed(2)} ms lag</td>
+                <td className="p-2.5 font-semibold text-emerald-900 dark:text-emerald-200">
                   {cos.recoveryDelayMs.toFixed(2)} ms lag ·{' '}
                   {sim.metrics.costasLockTimeMs !== null
                     ? `${sim.metrics.costasLockTimeMs.toFixed(1)} ms lock`
                     : 'acquiring'}
                 </td>
-                <td className="p-2.5 text-slate-600">
+                <td className="p-2.5 text-slate-600 dark:text-slate-400">
                   Polarity: {sim.metrics.costasPhasePolarityDeg}°
                 </td>
               </tr>
               <tr>
-                <td className="p-2.5 font-sans font-medium text-slate-700">
+                <td className="p-2.5 font-sans font-medium text-slate-700 dark:text-slate-300">
                   DSP Processing Time
                 </td>
-                <td className="p-2.5 text-blue-900">{coh.processingDurationMs.toFixed(2)} ms</td>
-                <td className="p-2.5 text-emerald-900">{cos.processingDurationMs.toFixed(2)} ms</td>
-                <td className="p-2.5 text-slate-500">Closed-loop PI tracking vs fixed LO</td>
+                <td className="p-2.5 text-blue-900 dark:text-sky-200">{coh.processingDurationMs.toFixed(2)} ms</td>
+                <td className="p-2.5 text-emerald-900 dark:text-emerald-200">{cos.processingDurationMs.toFixed(2)} ms</td>
+                <td className="p-2.5 text-slate-500 dark:text-slate-400">Closed-loop PI tracking vs fixed LO</td>
               </tr>
             </tbody>
           </table>
@@ -2119,7 +2119,7 @@ export function DsbReceiverComparisonPanel({ sim }: { sim: DsbScResult }) {
 
         {/* Comparison Waveforms */}
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-          <div className="rounded-md border border-slate-200 bg-white p-2.5">
+          <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-2.5">
             <PlotlyChart
               height={295}
               data={[
@@ -2156,7 +2156,7 @@ export function DsbReceiverComparisonPanel({ sim }: { sim: DsbScResult }) {
             />
           </div>
 
-          <div className="rounded-md border border-slate-200 bg-white p-2.5">
+          <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-2.5">
             <PlotlyChart
               height={295}
               data={[
@@ -2187,10 +2187,10 @@ export function DsbReceiverComparisonPanel({ sim }: { sim: DsbScResult }) {
         </div>
       </div>
 
-      <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3.5 text-xs text-slate-700 leading-relaxed flex items-start gap-2.5">
-        <Activity className="h-4 w-4 text-blue-600 shrink-0 mt-0.5" />
+      <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 p-3.5 text-xs text-slate-700 dark:text-slate-300 leading-relaxed flex items-start gap-2.5">
+        <Activity className="h-4 w-4 text-blue-600 dark:text-sky-400 shrink-0 mt-0.5" />
         <div>
-          <strong className="text-slate-900">Key Insight:</strong> Under fixed LO mismatch or channel
+          <strong className="text-slate-900 dark:text-slate-100">Key Insight:</strong> Under fixed LO mismatch or channel
           phase distortion (Δθ_ch ≠ 0°) / carrier frequency drift (Δf_ch ≠ 0 Hz), the open-loop{' '}
           <span className="font-semibold">Coherent Detector</span> suffers cos(φ) attenuation or
           beating distortion, whereas the closed-loop{' '}

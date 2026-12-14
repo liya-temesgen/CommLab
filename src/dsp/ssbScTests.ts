@@ -296,19 +296,19 @@ export function createNotTestedSsbReport(): LabTestReportRow[] {
     },
     {
       id: 'SSB-30',
-      name: 'Pilot-Assisted PLL Carrier Recovery under Phase & Frequency Drift',
+      name: 'Blind Suppressed-Carrier Recovery under Drift (USB & LSB)',
       category: 'Receiver · Carrier Recovery',
-      inputParams: 'Pilot A=0.4 V, Δθ_ch=45°, Δf_ch=18 Hz, crInitPhaseDeg=35°, fn=24 Hz',
-      theoretical: 'Pilot PLL locks to fc+18 Hz, tracks phase, and recovers m(t) with ρ > 0.95',
-      acceptanceCriteria: 'LOCKED status, |Δf_res| < 5 Hz, pilotDetected=true, ρ > 0.95',
+      inputParams: 'Square SSB USB & LSB, Δθ_ch=−20°, Δf_ch=15 Hz, crInitPhase=20°, fn=22 Hz (no pilot)',
+      theoretical: 'Blind FLL + 4th-order HOS achieves LOCKED on both USB & LSB with suppressed carrier',
+      acceptanceCriteria: 'USB & LSB both LOCKED, |Δf_res| < 5 Hz, |φ_ss| < 12°, ρ > 0.95, fc_supp > 45 dB',
     },
     {
       id: 'SSB-31',
-      name: 'Suppressed-Carrier SSB Recovery Behavior & Limitation Diagnostics',
+      name: '4-State Sync Distinction (LOCKED/TRACKING/ACQUIRING/UNLOCKED) & Blind Ambiguities',
       category: 'Receiver · Carrier Recovery',
-      inputParams: 'pilotEnabled=false, carrierRecoveryMode=suppressed-carrier',
-      theoretical: 'Reports pilotDetected=false, non-LOCKED status & explicit ambiguity note',
-      acceptanceCriteria: 'Finite traces, pilotDetected=false & diagnostic limitation populated',
+      inputParams: 'Sinusoid (unobservable), Square 165° (polarity), Square 15ms transient, Δf=350Hz out-of-range',
+      theoretical: 'Reports UNLOCKED/TRACKING/ACQUIRING honestly with explicit limitation notes instead of forcing lock',
+      acceptanceCriteria: 'Sinusoid=UNLOCKED, 165°=TRACKING, 15ms=ACQUIRING, out-of-range=UNLOCKED',
     },
     {
       id: 'SSB-32',
@@ -1397,69 +1397,129 @@ export function runSsbScTestSuite(): LabTestReportRow[] {
     });
   }
 
-  // SSB-30: Pilot-Assisted PLL Carrier Recovery under Phase & Frequency Drift
+  // SSB-30: Blind Suppressed-Carrier Recovery under Drift (USB & LSB Independently)
   {
-    const pllSim = simulateSsbSc({
+    const usbBlindSim = simulateSsbSc({
       ...BASE_SSB_TEST_PARAMS,
-      durationSec: 0.12,
-      crSimulationDurationSec: 0.12,
-      pilotEnabled: true,
-      pilotAmplitude: 0.45,
-      carrierRecoveryMode: 'pilot-pll',
+      messageWaveform: 'square',
+      sideband: 'USB',
+      durationSec: 0.14,
+      crSimulationDurationSec: 0.14,
+      carrierRecoveryMode: 'blind-analytic-hos',
       channelMode: 'impaired',
-      channelPhaseDisturbanceDeg: 45,
-      channelFreqOffsetHz: 18,
-      crInitPhaseDeg: 30,
-      crLoopBandwidthHz: 24,
+      channelPhaseDisturbanceDeg: -20,
+      channelFreqOffsetHz: 15,
+      crInitPhaseDeg: 20,
+      crLoopBandwidthHz: 22,
       crDampingFactor: 0.85,
-      crPilotBpfBandwidthHz: 140,
     });
-    const cr = pllSim.carrierRecoveryStage;
+    const lsbBlindSim = simulateSsbSc({
+      ...BASE_SSB_TEST_PARAMS,
+      messageWaveform: 'square',
+      sideband: 'LSB',
+      durationSec: 0.14,
+      crSimulationDurationSec: 0.14,
+      carrierRecoveryMode: 'blind-analytic-hos',
+      channelMode: 'impaired',
+      channelPhaseDisturbanceDeg: -20,
+      channelFreqOffsetHz: 15,
+      crInitPhaseDeg: 20,
+      crLoopBandwidthHz: 22,
+      crDampingFactor: 0.85,
+    });
+    const crU = usbBlindSim.carrierRecoveryStage;
+    const crL = lsbBlindSim.carrierRecoveryStage;
     const passed =
-      cr.diagnostics.pilotDetected &&
-      cr.diagnostics.lockStatus === 'LOCKED' &&
-      Math.abs(cr.diagnostics.residualFreqErrHz) < 5.0 &&
-      cr.metrics.correlation > 0.95;
+      usbBlindSim.metrics.carrierSuppressionDb > 45 &&
+      lsbBlindSim.metrics.carrierSuppressionDb > 45 &&
+      crU.diagnostics.lockStatus === 'LOCKED' &&
+      crL.diagnostics.lockStatus === 'LOCKED' &&
+      Math.abs(crU.diagnostics.residualFreqErrHz) < 5.0 &&
+      Math.abs(crL.diagnostics.residualFreqErrHz) < 5.0 &&
+      Math.abs(crU.diagnostics.steadyStatePhaseErrDeg) < 12.0 &&
+      Math.abs(crL.diagnostics.steadyStatePhaseErrDeg) < 12.0 &&
+      crU.metrics.correlation > 0.95 &&
+      crL.metrics.correlation > 0.95;
     results.push({
       id: 'SSB-30',
-      name: 'Pilot-Assisted PLL Carrier Recovery under Phase & Frequency Drift',
+      name: 'Blind Suppressed-Carrier Recovery under Drift (USB & LSB)',
       category: 'Receiver · Carrier Recovery',
-      inputParams: 'Pilot A=0.45 V, Δθ_ch=45°, Δf_ch=18 Hz, crInitPhaseDeg=30°, fn=24 Hz',
-      theoretical: 'Pilot PLL locks to fc+18 Hz, tracks phase, and recovers m(t) with ρ > 0.95',
-      measured: `Status=${cr.diagnostics.lockStatus}, f_NCO=${cr.diagnostics.estimatedFreqHz.toFixed(1)} Hz (Δf=${cr.diagnostics.residualFreqErrHz.toFixed(2)} Hz), ρ=${cr.metrics.correlation.toFixed(4)}`,
-      errorDesc: `φ_ss=${cr.diagnostics.steadyStatePhaseErrDeg.toFixed(1)}°`,
-      acceptanceCriteria: 'LOCKED status, |Δf_res| < 5 Hz, pilotDetected=true, ρ > 0.95',
+      inputParams: 'Square SSB USB & LSB, Δθ_ch=−20°, Δf_ch=15 Hz, crInitPhase=20°, fn=22 Hz (no pilot)',
+      theoretical: 'Blind FLL + 4th-order HOS achieves LOCKED on both USB & LSB with suppressed carrier',
+      measured: `USB=${crU.diagnostics.lockStatus} (Δf=${crU.diagnostics.residualFreqErrHz.toFixed(2)}Hz, φ=${crU.diagnostics.steadyStatePhaseErrDeg.toFixed(1)}°, ρ=${crU.metrics.correlation.toFixed(3)}) | LSB=${crL.diagnostics.lockStatus} (φ=${crL.diagnostics.steadyStatePhaseErrDeg.toFixed(1)}°, ρ=${crL.metrics.correlation.toFixed(3)})`,
+      errorDesc: `fc_supp=${usbBlindSim.metrics.carrierSuppressionDb.toFixed(1)}/${lsbBlindSim.metrics.carrierSuppressionDb.toFixed(1)} dB`,
+      acceptanceCriteria: 'USB & LSB both LOCKED, |Δf_res| < 5 Hz, |φ_ss| < 12°, ρ > 0.95, fc_supp > 45 dB',
       status: passed ? 'PASS' : 'FAIL',
       passed,
     });
   }
 
-  // SSB-31: Suppressed-Carrier Recovery Diagnostics & Limitation Notice
+  // SSB-31: 4-State Sync Distinction & Blind Carrier Ambiguity Diagnostics
   {
-    const scSim = simulateSsbSc({
+    const toneSim = simulateSsbSc({
       ...BASE_SSB_TEST_PARAMS,
-      durationSec: 0.08,
-      crSimulationDurationSec: 0.08,
-      pilotEnabled: false,
-      carrierRecoveryMode: 'suppressed-carrier',
+      messageWaveform: 'sinusoid',
+      durationSec: 0.1,
+      crSimulationDurationSec: 0.1,
+      carrierRecoveryMode: 'blind-analytic-hos',
       channelFreqOffsetHz: 12,
     });
-    const cr = scSim.carrierRecoveryStage;
+    const invSim = simulateSsbSc({
+      ...BASE_SSB_TEST_PARAMS,
+      messageWaveform: 'square',
+      durationSec: 0.14,
+      crSimulationDurationSec: 0.14,
+      carrierRecoveryMode: 'blind-analytic-hos',
+      channelFreqOffsetHz: 15,
+      crInitPhaseDeg: 165,
+      crLoopBandwidthHz: 22,
+    });
+    const acqSim = simulateSsbSc({
+      ...BASE_SSB_TEST_PARAMS,
+      messageWaveform: 'square',
+      durationSec: 0.015,
+      crSimulationDurationSec: 0.015,
+      carrierRecoveryMode: 'blind-analytic-hos',
+      crInitFreqOffsetHz: 55,
+      channelFreqOffsetHz: 25,
+      crLoopBandwidthHz: 6,
+    });
+    const oorSim = simulateSsbSc({
+      ...BASE_SSB_TEST_PARAMS,
+      messageWaveform: 'square',
+      durationSec: 0.1,
+      crSimulationDurationSec: 0.1,
+      carrierRecoveryMode: 'blind-analytic-hos',
+      channelFreqOffsetHz: 350,
+      crFreqRangeHz: 120,
+    });
+
+    const dTone = toneSim.carrierRecoveryStage.diagnostics;
+    const dInv = invSim.carrierRecoveryStage.diagnostics;
+    const dAcq = acqSim.carrierRecoveryStage.diagnostics;
+    const dOor = oorSim.carrierRecoveryStage.diagnostics;
+
     const passed =
-      !cr.diagnostics.pilotDetected &&
-      cr.diagnostics.lockStatus !== 'LOCKED' &&
-      cr.diagnostics.limitationNote.length > 40 &&
-      Number.isFinite(cr.diagnostics.estimatedFreqHz) &&
-      Number.isFinite(cr.metrics.rmseV);
+      dTone.lockStatus === 'UNLOCKED' &&
+      !dTone.blindObservable &&
+      dTone.limitationNote.length > 40 &&
+      dInv.lockStatus === 'TRACKING' &&
+      Math.abs(dInv.residualFreqErrHz) < 5 &&
+      Math.abs(dInv.steadyStatePhaseErrDeg) > 15 &&
+      dAcq.lockStatus === 'ACQUIRING' &&
+      dOor.lockStatus === 'UNLOCKED' &&
+      Number.isFinite(dTone.estimatedFreqHz) &&
+      Number.isFinite(dOor.estimatedFreqHz);
+
     results.push({
       id: 'SSB-31',
-      name: 'Suppressed-Carrier SSB Recovery Behavior & Limitation Diagnostics',
+      name: '4-State Sync Distinction (LOCKED/TRACKING/ACQUIRING/UNLOCKED) & Blind Ambiguities',
       category: 'Receiver · Carrier Recovery',
-      inputParams: 'pilotEnabled=false, carrierRecoveryMode=suppressed-carrier',
-      theoretical: 'Reports pilotDetected=false, non-LOCKED status & explicit ambiguity note',
-      measured: `Status=${cr.diagnostics.lockStatus}, f_NCO=${cr.diagnostics.estimatedFreqHz.toFixed(1)} Hz, pilot=${cr.diagnostics.pilotDetected}`,
-      errorDesc: `φ_std=${cr.diagnostics.steadyStatePhaseStdDeg.toFixed(1)}°`,
-      acceptanceCriteria: 'Finite traces, pilotDetected=false & diagnostic limitation populated',
+      inputParams: 'Sinusoid (unobservable), Square 165° (polarity), Square 15ms transient, Δf=350Hz out-of-range',
+      theoretical: 'Reports UNLOCKED/TRACKING/ACQUIRING honestly with explicit limitation notes instead of forcing lock',
+      measured: `Tone=${dTone.lockStatus}, 165°=${dInv.lockStatus} (φ=${dInv.steadyStatePhaseErrDeg.toFixed(0)}°), 15ms=${dAcq.lockStatus}, OOR=${dOor.lockStatus}`,
+      errorDesc: `BlindObs(tone)=${dTone.blindObservable}, Δf(165°)=${dInv.residualFreqErrHz.toFixed(2)} Hz`,
+      acceptanceCriteria: 'Sinusoid=UNLOCKED, 165°=TRACKING, 15ms=ACQUIRING, out-of-range=UNLOCKED',
       status: passed ? 'PASS' : 'FAIL',
       passed,
     });

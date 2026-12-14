@@ -403,16 +403,16 @@ export function ExperimentComparisonLab() {
   return (
     <div className="space-y-6">
       {/* Lab Header & Presets */}
-      <section className="rounded-lg border border-slate-200 bg-white p-5">
+      <section className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-5 shadow-[var(--card-shadow)]">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1">
-            <div className="text-xs font-medium text-slate-500">
+            <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
               End-to-End Analog Communication Systems Experiment · Single Continuous Workspace
             </div>
-            <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
+            <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100 sm:text-2xl">
               End-to-End Modulation &amp; Performance Comparison Lab
             </h1>
-            <p className="max-w-3xl text-xs leading-relaxed text-slate-600">
+            <p className="max-w-3xl text-xs leading-relaxed text-slate-600 dark:text-slate-400">
               Configure one shared message signal, modulate it simultaneously across Conventional AM,
               DSB-SC, SSB-SC, FM, and PM, pass all waveforms through identical AWGN channel conditions,
               demodulate automatically at each receiver, and compare quantitative fidelity, bandwidth,
@@ -424,42 +424,42 @@ export function ExperimentComparisonLab() {
             <button
               type="button"
               onClick={() => applyPreset('all5')}
-              className="rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+              className="rounded border border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#1B263B] whitespace-nowrap"
             >
               All 5 at 15 dB
             </button>
             <button
               type="button"
               onClick={() => applyPreset('fm-gain')}
-              className="rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+              className="rounded border border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#1B263B] whitespace-nowrap"
             >
               FM Wideband Gain
             </button>
             <button
               type="button"
               onClick={() => applyPreset('am-overmod')}
-              className="rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+              className="rounded border border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#1B263B] whitespace-nowrap"
             >
               AM Over-Modulation
             </button>
             <button
               type="button"
               onClick={() => applyPreset('ssb-bw')}
-              className="rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+              className="rounded border border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#1B263B] whitespace-nowrap"
             >
               SSB vs DSB BW
             </button>
             <button
               type="button"
               onClick={() => applyPreset('custom-math')}
-              className="rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+              className="rounded border border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#1B263B] whitespace-nowrap"
             >
               Custom Math Signal
             </button>
             <button
               type="button"
               onClick={handleResetAll}
-              className="inline-flex items-center gap-1.5 rounded bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 rounded bg-slate-900 dark:bg-sky-600 dark:shadow-[0_0_12px_rgba(56,189,248,0.3)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 dark:hover:bg-sky-500 whitespace-nowrap"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               Reset
@@ -468,50 +468,50 @@ export function ExperimentComparisonLab() {
         </div>
 
         {/* Continuous 5-Stage Experiment Pipeline Strip */}
-        <div className="mt-4 grid grid-cols-1 gap-2 border-t border-slate-100 pt-4 sm:grid-cols-2 lg:grid-cols-5">
-          <div className="rounded border border-slate-200 bg-slate-50/70 px-3 py-2">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+        <div className="mt-4 grid grid-cols-1 gap-2 border-t border-slate-100 dark:border-slate-700/50 pt-4 sm:grid-cols-2 lg:grid-cols-5">
+          <div className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 px-3 py-2">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               1. Message m(t)
             </div>
-            <div className="mt-0.5 font-mono text-xs font-semibold text-slate-900 tabular-nums truncate">
+            <div className="mt-0.5 font-mono text-xs font-semibold text-slate-900 dark:text-slate-100 tabular-nums truncate">
               {MESSAGE_TYPE_OPTIONS.find((o) => o.id === messageConfig.type)?.label} · W ={' '}
               {sharedMessage.bandwidthHz.toFixed(0)} Hz
             </div>
           </div>
 
-          <div className="rounded border border-slate-200 bg-slate-50/70 px-3 py-2">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+          <div className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 px-3 py-2">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               2. Modulators
             </div>
-            <div className="mt-0.5 font-mono text-xs font-semibold text-slate-900 tabular-nums truncate">
+            <div className="mt-0.5 font-mono text-xs font-semibold text-slate-900 dark:text-slate-100 tabular-nums truncate">
               {results.map((r) => r.id.toUpperCase()).join(' · ')} ({results.length})
             </div>
           </div>
 
-          <div className="rounded border border-slate-200 bg-slate-50/70 px-3 py-2">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+          <div className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 px-3 py-2">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               3. AWGN Channel
             </div>
-            <div className="mt-0.5 font-mono text-xs font-semibold text-slate-900 tabular-nums truncate">
+            <div className="mt-0.5 font-mono text-xs font-semibold text-slate-900 dark:text-slate-100 tabular-nums truncate">
               {channel.noiseEnabled ? `SNR ${channel.snrDb.toFixed(1)} dB` : 'Noise Off (Clean)'} · g ={' '}
               {channel.channelGain.toFixed(2)}
             </div>
           </div>
 
-          <div className="rounded border border-slate-200 bg-slate-50/70 px-3 py-2">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+          <div className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 px-3 py-2">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               4. Auto Receivers
             </div>
-            <div className="mt-0.5 font-mono text-xs font-semibold text-slate-900 tabular-nums truncate">
+            <div className="mt-0.5 font-mono text-xs font-semibold text-slate-900 dark:text-slate-100 tabular-nums truncate">
               {results.length} Matched Demodulator{results.length > 1 ? 's' : ''}
             </div>
           </div>
 
-          <div className="rounded border border-slate-200 bg-slate-50/70 px-3 py-2">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+          <div className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 px-3 py-2">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               5. Best Output SNR
             </div>
-            <div className="mt-0.5 font-mono text-xs font-semibold text-emerald-700 tabular-nums truncate">
+            <div className="mt-0.5 font-mono text-xs font-semibold text-emerald-700 dark:text-emerald-300 tabular-nums truncate">
               {summaryStats
                 ? `${summaryStats.bestSnr.shortName}: ${summaryStats.bestSnr.metrics.outputSnrDb.toFixed(1)} dB`
                 : '—'}
@@ -525,13 +525,13 @@ export function ExperimentComparisonLab() {
         {/* LEFT: Unified Control Deck */}
         <aside className="space-y-4 lg:col-span-4">
           {/* Control Block 1: Message Signal */}
-          <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+          <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-4 space-y-4 shadow-[var(--card-shadow)]">
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-700/50 pb-2.5">
               <div className="flex items-center gap-2">
-                <Sliders className="h-4 w-4 text-blue-600" />
-                <h2 className="text-sm font-semibold text-slate-900">1. Message Signal m(t)</h2>
+                <Sliders className="h-4 w-4 text-blue-600 dark:text-sky-400" />
+                <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">1. Message Signal m(t)</h2>
               </div>
-              <span className="font-mono text-[11px] text-slate-500 tabular-nums">
+              <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
                 fs = {(sharedMessage.fs / 1000).toFixed(0)} kHz
               </span>
             </div>
@@ -546,8 +546,8 @@ export function ExperimentComparisonLab() {
                     onClick={() => setMessageConfig((prev) => ({ ...prev, type: opt.id }))}
                     className={`rounded border px-2 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
                       active
-                        ? 'border-blue-600 bg-blue-600 text-white'
-                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                        ? 'border-blue-600 dark:border-sky-400 bg-blue-600 text-white'
+                        : 'border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
                     }`}
                   >
                     {opt.label}
@@ -556,16 +556,16 @@ export function ExperimentComparisonLab() {
               })}
             </div>
 
-            <div className="rounded border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-[11px] text-slate-800 break-all">
+            <div className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] px-3 py-2 font-mono text-[11px] text-slate-800 dark:text-slate-200 break-all">
               {sharedMessage.equationText}
             </div>
 
             {messageConfig.type === 'custom' && (
-              <div className="space-y-3 rounded border border-slate-200 bg-slate-50/70 p-3">
+              <div className="space-y-3 rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 p-3">
                 <div className="space-y-1">
                   <label
                     htmlFor="custom-math-expr"
-                    className="block text-xs font-medium text-slate-700"
+                    className="block text-xs font-medium text-slate-700 dark:text-slate-300"
                   >
                     Mathematical Formula m(t)
                   </label>
@@ -577,22 +577,22 @@ export function ExperimentComparisonLab() {
                       setMessageConfig((prev) => ({ ...prev, customExpression: e.target.value }))
                     }
                     placeholder="Am * cos(2 * pi * fm * t)"
-                    className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
+                    className="w-full rounded border border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] px-2.5 py-1.5 font-mono text-xs text-slate-900 dark:text-slate-100 focus:border-blue-600 dark:focus:border-sky-400 focus:outline-none"
                   />
-                  <div className="text-[11px] text-slate-500">
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
                     Variables: <span className="font-mono">t, Am, fm, pi, e</span> · Functions:{' '}
                     <span className="font-mono">sin, cos, exp, sinc, tri, saw, rect, step, abs</span>
                   </div>
                 </div>
 
                 {sharedMessage.parseError && (
-                  <div className="rounded border border-rose-300 bg-rose-50 px-2.5 py-1.5 text-xs text-rose-800">
+                  <div className="rounded border border-rose-300 dark:border-rose-400/40 bg-rose-50 dark:bg-rose-500/12 px-2.5 py-1.5 text-xs text-rose-800 dark:text-rose-300">
                     Formula error: {sharedMessage.parseError} (falling back to cosine)
                   </div>
                 )}
 
                 <div className="space-y-1">
-                  <div className="text-[11px] font-medium text-slate-600">Formula Presets</div>
+                  <div className="text-[11px] font-medium text-slate-600 dark:text-slate-400">Formula Presets</div>
                   <div className="flex flex-wrap gap-1.5">
                     {CUSTOM_MATH_PRESETS.map((preset) => (
                       <button
@@ -605,7 +605,7 @@ export function ExperimentComparisonLab() {
                             customBandwidthHz: preset.bandwidthHz,
                           }))
                         }
-                        className="rounded border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+                        className="rounded border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] px-2 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
                       >
                         {preset.label}
                       </button>
@@ -664,8 +664,8 @@ export function ExperimentComparisonLab() {
             )}
 
             {messageConfig.type === 'composite' && (
-              <div className="space-y-3 border-t border-slate-100 pt-3">
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              <div className="space-y-3 border-t border-slate-100 dark:border-slate-700/50 pt-3">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                   Second Composite Tone
                 </div>
                 <ControlSlider
@@ -717,7 +717,7 @@ export function ExperimentComparisonLab() {
             />
 
             {sharedMessage.dcRemovedV !== 0 && (
-              <div className="rounded border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900">
+              <div className="rounded border border-amber-200 dark:border-amber-400/30 bg-amber-50 dark:bg-amber-500/12 px-2.5 py-1.5 text-[11px] text-amber-900 dark:text-amber-200">
                 DC offset ({sharedMessage.dcRemovedV.toFixed(3)} V) was removed for AC-coupled
                 modulation comparison.
               </div>
@@ -725,22 +725,22 @@ export function ExperimentComparisonLab() {
           </div>
 
           {/* Control Block 2: Modulation Selection & Shared Carrier */}
-          <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
-              <h2 className="text-sm font-semibold text-slate-900">2. Modulation &amp; Carrier</h2>
+          <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-4 space-y-4 shadow-[var(--card-shadow)]">
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-700/50 pb-2.5">
+              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">2. Modulation &amp; Carrier</h2>
               <div className="flex items-center gap-2 text-[11px]">
                 <button
                   type="button"
                   onClick={() => setSelectedSchemes(ALL_SCHEMES)}
-                  className="font-medium text-blue-700 hover:underline"
+                  className="font-medium text-blue-700 dark:text-sky-300 hover:underline"
                 >
                   All 5
                 </button>
-                <span className="text-slate-300">|</span>
+                <span className="text-slate-300 dark:text-slate-500">|</span>
                 <button
                   type="button"
                   onClick={() => setSelectedSchemes(['am', 'ssb', 'fm'])}
-                  className="font-medium text-blue-700 hover:underline"
+                  className="font-medium text-blue-700 dark:text-sky-300 hover:underline"
                 >
                   AM / SSB / FM
                 </button>
@@ -769,8 +769,8 @@ export function ExperimentComparisonLab() {
               onChange={(v) => setCarrier((prev) => ({ ...prev, carrierAmplitude: v }))}
             />
 
-            <div className="space-y-2 border-t border-slate-100 pt-3">
-              <div className="text-xs font-medium text-slate-700">
+            <div className="space-y-2 border-t border-slate-100 dark:border-slate-700/50 pt-3">
+              <div className="text-xs font-medium text-slate-700 dark:text-slate-300">
                 Select One or More Modulation Techniques
               </div>
               <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-1">
@@ -784,8 +784,8 @@ export function ExperimentComparisonLab() {
                       onClick={() => toggleScheme(id)}
                       className={`flex items-center justify-between rounded border px-3 py-2 text-left text-xs transition-colors ${
                         active
-                          ? 'border-slate-800 bg-slate-900 text-white'
-                          : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                          ? 'border-slate-800 dark:border-sky-400/60 bg-slate-900 dark:bg-sky-600 dark:shadow-[0_0_12px_rgba(56,189,248,0.3)] text-white'
+                          : 'border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
                       }`}
                     >
                       <span className="flex items-center gap-2 font-medium">
@@ -805,10 +805,10 @@ export function ExperimentComparisonLab() {
             </div>
 
             {/* Per-selected scheme parameters */}
-            <div className="space-y-3 border-t border-slate-100 pt-3">
+            <div className="space-y-3 border-t border-slate-100 dark:border-slate-700/50 pt-3">
               {selectedSchemes.includes('am') && (
-                <div className="space-y-2 rounded border border-slate-200 bg-slate-50/70 p-3">
-                  <div className="text-xs font-semibold text-slate-800">
+                <div className="space-y-2 rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 p-3">
+                  <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">
                     Conventional AM Parameters
                   </div>
                   <ControlSlider
@@ -827,7 +827,7 @@ export function ExperimentComparisonLab() {
                     }
                   />
                   <div className="flex items-center justify-between gap-2 pt-1">
-                    <span className="text-[11px] font-medium text-slate-600">AM Receiver</span>
+                    <span className="text-[11px] font-medium text-slate-600 dark:text-slate-400">AM Receiver</span>
                     <div className="flex gap-1">
                       {(['auto', 'coherent'] as const).map((mode) => (
                         <button
@@ -841,8 +841,8 @@ export function ExperimentComparisonLab() {
                           }
                           className={`rounded border px-2 py-0.5 text-[11px] font-medium ${
                             schemeParams.am.demodulator === mode
-                              ? 'border-blue-600 bg-blue-600 text-white'
-                              : 'border-slate-200 bg-white text-slate-700'
+                              ? 'border-blue-600 dark:border-sky-400 bg-blue-600 text-white'
+                              : 'border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] text-slate-700 dark:text-slate-300'
                           }`}
                         >
                           {mode === 'auto' ? 'Auto (Envelope)' : 'Coherent'}
@@ -854,8 +854,8 @@ export function ExperimentComparisonLab() {
               )}
 
               {selectedSchemes.includes('dsb') && (
-                <div className="space-y-2 rounded border border-slate-200 bg-slate-50/70 p-3">
-                  <div className="text-xs font-semibold text-slate-800">DSB-SC Parameters</div>
+                <div className="space-y-2 rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 p-3">
+                  <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">DSB-SC Parameters</div>
                   <ControlSlider
                     label="Receiver LO Phase Error Δφ"
                     value={schemeParams.dsb.loPhaseErrorDeg}
@@ -875,10 +875,10 @@ export function ExperimentComparisonLab() {
               )}
 
               {selectedSchemes.includes('ssb') && (
-                <div className="space-y-2 rounded border border-slate-200 bg-slate-50/70 p-3">
-                  <div className="text-xs font-semibold text-slate-800">SSB-SC Parameters</div>
+                <div className="space-y-2 rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 p-3">
+                  <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">SSB-SC Parameters</div>
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-medium text-slate-600">Sideband</span>
+                    <span className="text-[11px] font-medium text-slate-600 dark:text-slate-400">Sideband</span>
                     <div className="flex gap-1">
                       {(['USB', 'LSB'] as SsbSideband[]).map((sb) => (
                         <button
@@ -892,8 +892,8 @@ export function ExperimentComparisonLab() {
                           }
                           className={`rounded border px-2.5 py-0.5 text-[11px] font-medium ${
                             schemeParams.ssb.sideband === sb
-                              ? 'border-teal-600 bg-teal-600 text-white'
-                              : 'border-slate-200 bg-white text-slate-700'
+                              ? 'border-teal-600 dark:border-teal-400 bg-teal-600 text-white'
+                              : 'border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] text-slate-700 dark:text-slate-300'
                           }`}
                         >
                           {sb}
@@ -902,7 +902,7 @@ export function ExperimentComparisonLab() {
                     </div>
                   </div>
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-medium text-slate-600">TX Method</span>
+                    <span className="text-[11px] font-medium text-slate-600 dark:text-slate-400">TX Method</span>
                     <div className="flex gap-1">
                       {(
                         [
@@ -921,8 +921,8 @@ export function ExperimentComparisonLab() {
                           }
                           className={`rounded border px-2 py-0.5 text-[11px] font-medium ${
                             schemeParams.ssb.method === m.id
-                              ? 'border-teal-600 bg-teal-600 text-white'
-                              : 'border-slate-200 bg-white text-slate-700'
+                              ? 'border-teal-600 dark:border-teal-400 bg-teal-600 text-white'
+                              : 'border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] text-slate-700 dark:text-slate-300'
                           }`}
                         >
                           {m.label}
@@ -934,8 +934,8 @@ export function ExperimentComparisonLab() {
               )}
 
               {selectedSchemes.includes('fm') && (
-                <div className="space-y-2 rounded border border-slate-200 bg-slate-50/70 p-3">
-                  <div className="text-xs font-semibold text-slate-800">FM Parameters</div>
+                <div className="space-y-2 rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 p-3">
+                  <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">FM Parameters</div>
                   <ControlSlider
                     label="Freq Sensitivity kf"
                     value={schemeParams.fm.kf}
@@ -949,7 +949,7 @@ export function ExperimentComparisonLab() {
                     }
                   />
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-medium text-slate-600">FM Detector</span>
+                    <span className="text-[11px] font-medium text-slate-600 dark:text-slate-400">FM Detector</span>
                     <select
                       aria-label="FM detector method"
                       value={schemeParams.fm.detector}
@@ -959,7 +959,7 @@ export function ExperimentComparisonLab() {
                           fm: { ...prev.fm, detector: e.target.value as FmDetectorType },
                         }))
                       }
-                      className="rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-slate-800"
+                      className="rounded border border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] px-2 py-1 text-[11px] font-medium text-slate-800 dark:text-slate-200"
                     >
                       <option value="pll">PLL (Auto Recommended)</option>
                       <option value="balanced">Balanced Discriminator</option>
@@ -971,8 +971,8 @@ export function ExperimentComparisonLab() {
               )}
 
               {selectedSchemes.includes('pm') && (
-                <div className="space-y-2 rounded border border-slate-200 bg-slate-50/70 p-3">
-                  <div className="text-xs font-semibold text-slate-800">PM Parameters</div>
+                <div className="space-y-2 rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 p-3">
+                  <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">PM Parameters</div>
                   <ControlSlider
                     label="Phase Sensitivity kp"
                     value={schemeParams.pm.kp}
@@ -986,7 +986,7 @@ export function ExperimentComparisonLab() {
                     }
                   />
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-medium text-slate-600">PM Receiver</span>
+                    <span className="text-[11px] font-medium text-slate-600 dark:text-slate-400">PM Receiver</span>
                     <div className="flex gap-1">
                       {(
                         [
@@ -1005,8 +1005,8 @@ export function ExperimentComparisonLab() {
                           }
                           className={`rounded border px-2 py-0.5 text-[11px] font-medium ${
                             schemeParams.pm.demodulator === d.id
-                              ? 'border-amber-600 bg-amber-600 text-white'
-                              : 'border-slate-200 bg-white text-slate-700'
+                              ? 'border-amber-600 dark:border-amber-400 bg-amber-600 text-white'
+                              : 'border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] text-slate-700 dark:text-slate-300'
                           }`}
                         >
                           {d.label}
@@ -1020,22 +1020,22 @@ export function ExperimentComparisonLab() {
           </div>
 
           {/* Control Block 3: AWGN Channel */}
-          <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-3.5">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
-              <h2 className="text-sm font-semibold text-slate-900">3. Noisy Channel (AWGN)</h2>
+          <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-4 space-y-3.5 shadow-[var(--card-shadow)]">
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-700/50 pb-2.5">
+              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">3. Noisy Channel (AWGN)</h2>
               <button
                 type="button"
                 onClick={() =>
                   setChannel((prev) => ({ ...prev, noiseSeed: prev.noiseSeed + 17 }))
                 }
-                className="inline-flex items-center gap-1 rounded border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+                className="inline-flex items-center gap-1 rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] px-2 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
               >
                 <RefreshCw className="h-3 w-3" />
                 New Noise
               </button>
             </div>
 
-            <label className="flex items-center justify-between rounded border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs font-medium text-slate-800 cursor-pointer">
+            <label className="flex items-center justify-between rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 px-3 py-2 text-xs font-medium text-slate-800 dark:text-slate-200 cursor-pointer">
               <span>Enable AWGN Noise</span>
               <input
                 type="checkbox"
@@ -1043,7 +1043,7 @@ export function ExperimentComparisonLab() {
                 onChange={(e) =>
                   setChannel((prev) => ({ ...prev, noiseEnabled: e.target.checked }))
                 }
-                className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                className="h-4 w-4 rounded border-slate-300 dark:border-slate-600/70 text-blue-600 dark:text-sky-400 focus:ring-blue-500"
               />
             </label>
 
@@ -1072,30 +1072,30 @@ export function ExperimentComparisonLab() {
           </div>
 
           {/* Control Block 4: Automatic Receivers */}
-          <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-2.5">
-            <h2 className="text-sm font-semibold text-slate-900 border-b border-slate-100 pb-2">
+          <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-4 space-y-2.5 shadow-[var(--card-shadow)]">
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 border-b border-slate-100 dark:border-slate-700/50 pb-2">
               4. Automatic Receiver Mapping
             </h2>
             <div className="space-y-2">
               {results.map((res) => (
                 <div
                   key={res.id}
-                  className="rounded border border-slate-200 bg-slate-50/60 px-3 py-2 text-xs"
+                  className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50/60 dark:bg-[#162033]/70 px-3 py-2 text-xs"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="flex items-center gap-1.5 font-semibold text-slate-900">
+                    <span className="flex items-center gap-1.5 font-semibold text-slate-900 dark:text-slate-100">
                       <span
                         className="h-2 w-2 rounded-full shrink-0"
                         style={{ backgroundColor: res.color }}
                       />
                       {res.shortName}
                     </span>
-                    <span className="font-mono text-[11px] text-slate-600">
+                    <span className="font-mono text-[11px] text-slate-600 dark:text-slate-400">
                       {res.modulationDetail}
                     </span>
                   </div>
-                  <div className="mt-0.5 text-[11px] text-slate-700">{res.demodulatorUsed}</div>
-                  <div className="mt-0.5 text-[11px] text-slate-500">{res.statusNote}</div>
+                  <div className="mt-0.5 text-[11px] text-slate-700 dark:text-slate-300">{res.demodulatorUsed}</div>
+                  <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">{res.statusNote}</div>
                 </div>
               ))}
             </div>
@@ -1105,23 +1105,23 @@ export function ExperimentComparisonLab() {
         {/* RIGHT: Signal Visualization Stage */}
         <section className="space-y-5 lg:col-span-8">
           {nyquistWarning && (
-            <div className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+            <div className="rounded-lg border border-amber-300 dark:border-amber-400/40 bg-amber-50 dark:bg-amber-500/12 px-4 py-3 text-xs text-amber-900 dark:text-amber-200">
               {nyquistWarning}
             </div>
           )}
 
           {/* Stage 1 Always Visible: Original Message Signal & Spectrum */}
-          <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+          <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-4 space-y-3 shadow-[var(--card-shadow)]">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-700/50 pb-2.5">
               <div>
-                <h2 className="text-sm font-semibold text-slate-900">
+                <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                   Original Shared Message Signal m(t) &amp; Baseband Spectrum
                 </h2>
-                <p className="text-[11px] text-slate-500">
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
                   Identical baseband waveform entering every selected modulator simultaneously
                 </p>
               </div>
-              <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] text-slate-600 tabular-nums">
+              <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] text-slate-600 dark:text-slate-400 tabular-nums">
                 <span>Peak: {sharedMessage.peakAmplitudeV.toFixed(2)} V</span>
                 <span>·</span>
                 <span>RMS: {sharedMessage.rmsAmplitudeV.toFixed(3)} V</span>
@@ -1139,16 +1139,16 @@ export function ExperimentComparisonLab() {
           </div>
 
           {/* Stages 2-4 Controls: Side-by-Side vs Unified Overlay + Zoom & Spectrum Scale */}
-          <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+          <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-4 space-y-4 shadow-[var(--card-shadow)]">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-700/50 pb-3">
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setViewMode('side-by-side')}
                   className={`rounded border px-3 py-1.5 text-xs font-semibold transition-colors ${
                     viewMode === 'side-by-side'
-                      ? 'border-slate-900 bg-slate-900 text-white'
-                      : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                      ? 'border-slate-900 dark:border-sky-400/70 bg-slate-900 dark:bg-sky-600 dark:shadow-[0_0_12px_rgba(56,189,248,0.3)] text-white'
+                      : 'border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#1B263B]'
                   }`}
                 >
                   Side-by-Side Comparison
@@ -1158,8 +1158,8 @@ export function ExperimentComparisonLab() {
                   onClick={() => setViewMode('overlay')}
                   className={`rounded border px-3 py-1.5 text-xs font-semibold transition-colors ${
                     viewMode === 'overlay'
-                      ? 'border-slate-900 bg-slate-900 text-white'
-                      : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                      ? 'border-slate-900 dark:border-sky-400/70 bg-slate-900 dark:bg-sky-600 dark:shadow-[0_0_12px_rgba(56,189,248,0.3)] text-white'
+                      : 'border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#1B263B]'
                   }`}
                 >
                   Unified Overlay Plots
@@ -1168,7 +1168,7 @@ export function ExperimentComparisonLab() {
 
               <div className="flex flex-wrap items-center gap-4">
                 <div className="flex items-center gap-2">
-                  <span className="text-[11px] font-medium text-slate-600 whitespace-nowrap">
+                  <span className="text-[11px] font-medium text-slate-600 dark:text-slate-400 whitespace-nowrap">
                     RF Zoom:
                   </span>
                   <input
@@ -1181,7 +1181,7 @@ export function ExperimentComparisonLab() {
                     onChange={(e) => setRfZoomMs(Number(e.target.value))}
                     className="w-24 cursor-pointer"
                   />
-                  <span className="font-mono text-[11px] text-slate-700 tabular-nums w-12">
+                  <span className="font-mono text-[11px] text-slate-700 dark:text-slate-300 tabular-nums w-12">
                     {effectiveZoomMs} ms
                   </span>
                 </div>
@@ -1194,8 +1194,8 @@ export function ExperimentComparisonLab() {
                       onClick={() => setSpectrumScale(sc)}
                       className={`rounded border px-2 py-1 text-[11px] font-medium ${
                         spectrumScale === sc
-                          ? 'border-blue-600 bg-blue-600 text-white'
-                          : 'border-slate-200 bg-slate-50 text-slate-700'
+                          ? 'border-blue-600 dark:border-sky-400 bg-blue-600 text-white'
+                          : 'border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] text-slate-700 dark:text-slate-300'
                       }`}
                     >
                       {sc === 'linear' ? 'Linear Mag' : 'dB Scale'}
@@ -1256,7 +1256,7 @@ export function ExperimentComparisonLab() {
                   return (
                     <div
                       key={res.id}
-                      className="rounded-lg border border-slate-200 bg-slate-50/50 p-3.5 space-y-3"
+                      className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-slate-50/50 dark:bg-[#162033]/60 p-3.5 space-y-3"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
@@ -1265,17 +1265,17 @@ export function ExperimentComparisonLab() {
                               className="h-2.5 w-2.5 rounded-full shrink-0"
                               style={{ backgroundColor: res.color }}
                             />
-                            <h3 className="text-sm font-semibold text-slate-900">{res.name}</h3>
+                            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">{res.name}</h3>
                           </div>
-                          <div className="text-[11px] text-slate-500">
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400">
                             {res.demodulatorUsed} · {res.modulationDetail}
                           </div>
                         </div>
                         <div className="text-right font-mono text-xs tabular-nums">
-                          <div className="font-semibold text-slate-900">
+                          <div className="font-semibold text-slate-900 dark:text-slate-100">
                             Out SNR: {res.metrics.outputSnrDb.toFixed(1)} dB
                           </div>
-                          <div className="text-[11px] text-slate-500">
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400">
                             ρ = {res.metrics.correlation.toFixed(3)} · RMSE ={' '}
                             {res.metrics.rmse.toFixed(3)} V
                           </div>
@@ -1310,12 +1310,12 @@ export function ExperimentComparisonLab() {
                         height={215}
                       />
 
-                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/80 pt-2 font-mono text-[11px] text-slate-600 tabular-nums">
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/80 dark:border-slate-700/60 pt-2 font-mono text-[11px] text-slate-600 dark:text-slate-400 tabular-nums">
                         <span>BW (Theory): {res.metrics.theoreticalBandwidthHz.toFixed(0)} Hz</span>
                         <span>·</span>
                         <span>P_tx: {res.metrics.transmittedPowerW.toFixed(3)} W</span>
                         <span>·</span>
-                        <span className="font-sans text-slate-700">{res.statusNote}</span>
+                        <span className="font-sans text-slate-700 dark:text-slate-300">{res.statusNote}</span>
                       </div>
                     </div>
                   );
@@ -1387,13 +1387,13 @@ export function ExperimentComparisonLab() {
       </div>
 
       {/* BOTTOM FULL-WIDTH SECTION: Stage 5 Performance Comparison & Trade-Off Analysis */}
-      <section className="rounded-lg border border-slate-200 bg-white p-5 space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-3">
+      <section className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-5 space-y-5 shadow-[var(--card-shadow)]">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-700/60 pb-3">
           <div>
-            <h2 className="text-base font-semibold text-slate-900">
+            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
               5. Quantitative Performance Comparison &amp; Trade-Off Analysis
             </h2>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               Evaluated over the steady-state observation window under identical message m(t) and{' '}
               {channel.noiseEnabled
                 ? `AWGN channel SNR = ${channel.snrDb.toFixed(0)} dB`
@@ -1406,54 +1406,54 @@ export function ExperimentComparisonLab() {
         {/* Highlight Summary Row */}
         {summaryStats && (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+            <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 p-3.5">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 Highest Output SNR
               </div>
-              <div className="mt-1 font-mono text-base font-bold text-slate-900 tabular-nums">
+              <div className="mt-1 font-mono text-base font-bold text-slate-900 dark:text-slate-100 tabular-nums">
                 {summaryStats.bestSnr.shortName} ·{' '}
                 {summaryStats.bestSnr.metrics.outputSnrDb.toFixed(1)} dB
               </div>
-              <div className="mt-0.5 text-[11px] text-slate-600">
+              <div className="mt-0.5 text-[11px] text-slate-600 dark:text-slate-400">
                 RMSE = {summaryStats.bestSnr.metrics.rmse.toFixed(4)} V
               </div>
             </div>
 
-            <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+            <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 p-3.5">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 Highest Waveform Correlation
               </div>
-              <div className="mt-1 font-mono text-base font-bold text-slate-900 tabular-nums">
+              <div className="mt-1 font-mono text-base font-bold text-slate-900 dark:text-slate-100 tabular-nums">
                 {summaryStats.bestCorr.shortName} · ρ ={' '}
                 {summaryStats.bestCorr.metrics.correlation.toFixed(4)}
               </div>
-              <div className="mt-0.5 text-[11px] text-slate-600">
+              <div className="mt-0.5 text-[11px] text-slate-600 dark:text-slate-400">
                 MSE = {summaryStats.bestCorr.metrics.mse.toExponential(2)} V²
               </div>
             </div>
 
-            <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+            <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 p-3.5">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 Narrowest Bandwidth
               </div>
-              <div className="mt-1 font-mono text-base font-bold text-slate-900 tabular-nums">
+              <div className="mt-1 font-mono text-base font-bold text-slate-900 dark:text-slate-100 tabular-nums">
                 {summaryStats.minBw.shortName} ·{' '}
                 {summaryStats.minBw.metrics.theoreticalBandwidthHz.toFixed(0)} Hz
               </div>
-              <div className="mt-0.5 text-[11px] text-slate-600">
+              <div className="mt-0.5 text-[11px] text-slate-600 dark:text-slate-400">
                 Measured: {summaryStats.minBw.metrics.measuredBandwidthHz.toFixed(0)} Hz
               </div>
             </div>
 
-            <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+            <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 p-3.5">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 Lowest TX Power
               </div>
-              <div className="mt-1 font-mono text-base font-bold text-slate-900 tabular-nums">
+              <div className="mt-1 font-mono text-base font-bold text-slate-900 dark:text-slate-100 tabular-nums">
                 {summaryStats.minPower.shortName} ·{' '}
                 {summaryStats.minPower.metrics.transmittedPowerW.toFixed(3)} W
               </div>
-              <div className="mt-0.5 text-[11px] text-slate-600">
+              <div className="mt-0.5 text-[11px] text-slate-600 dark:text-slate-400">
                 {summaryStats.minPower.metrics.powerEfficiencyNote}
               </div>
             </div>
@@ -1461,9 +1461,9 @@ export function ExperimentComparisonLab() {
         )}
 
         {/* Quantitative Metrics Table */}
-        <div className="overflow-x-auto rounded-lg border border-slate-200">
+        <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-700/60">
           <table className="w-full text-left text-xs">
-            <thead className="border-b border-slate-200 bg-slate-50 text-[11px] uppercase tracking-wider text-slate-500">
+            <thead className="border-b border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
               <tr>
                 <th className="px-4 py-3 font-semibold">Modulation</th>
                 <th className="px-3 py-3 font-semibold">Auto Demodulator</th>
@@ -1477,10 +1477,10 @@ export function ExperimentComparisonLab() {
                 <th className="px-4 py-3 font-semibold text-right">TX Power</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200">
+            <tbody className="divide-y divide-slate-200 dark:divide-slate-700/60">
               {results.map((res) => (
-                <tr key={res.id} className="hover:bg-slate-50/70">
-                  <td className="px-4 py-3 font-semibold text-slate-900 whitespace-nowrap">
+                <tr key={res.id} className="hover:bg-slate-50/70 dark:hover:bg-[#1B263B]/80">
+                  <td className="px-4 py-3 font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">
                     <span className="inline-flex items-center gap-2">
                       <span
                         className="h-2.5 w-2.5 rounded-full shrink-0"
@@ -1488,40 +1488,40 @@ export function ExperimentComparisonLab() {
                       />
                       {res.shortName}
                     </span>
-                    <div className="pl-4.5 font-mono text-[11px] font-normal text-slate-500">
+                    <div className="pl-4.5 font-mono text-[11px] font-normal text-slate-500 dark:text-slate-400">
                       {res.metrics.modulationMetricLabel}
                     </div>
                   </td>
-                  <td className="px-3 py-3 text-slate-700">{res.demodulatorUsed}</td>
-                  <td className="px-3 py-3 text-right font-mono text-slate-700 tabular-nums whitespace-nowrap">
+                  <td className="px-3 py-3 text-slate-700 dark:text-slate-300">{res.demodulatorUsed}</td>
+                  <td className="px-3 py-3 text-right font-mono text-slate-700 dark:text-slate-300 tabular-nums whitespace-nowrap">
                     {channel.noiseEnabled && Number.isFinite(res.metrics.channelSnrDb)
                       ? `${res.metrics.channelSnrDb.toFixed(1)} dB`
                       : 'Clean'}
                   </td>
-                  <td className="px-3 py-3 text-right font-mono font-semibold text-slate-900 tabular-nums whitespace-nowrap">
+                  <td className="px-3 py-3 text-right font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums whitespace-nowrap">
                     {res.metrics.outputSnrDb.toFixed(1)} dB
                   </td>
-                  <td className="px-3 py-3 text-right font-mono text-slate-700 tabular-nums whitespace-nowrap">
+                  <td className="px-3 py-3 text-right font-mono text-slate-700 dark:text-slate-300 tabular-nums whitespace-nowrap">
                     {res.metrics.snrGainDb !== null
                       ? `${res.metrics.snrGainDb >= 0 ? '+' : ''}${res.metrics.snrGainDb.toFixed(1)} dB`
                       : '—'}
                   </td>
-                  <td className="px-3 py-3 text-right font-mono text-slate-700 tabular-nums whitespace-nowrap">
+                  <td className="px-3 py-3 text-right font-mono text-slate-700 dark:text-slate-300 tabular-nums whitespace-nowrap">
                     {res.metrics.mse.toExponential(2)}
                   </td>
-                  <td className="px-3 py-3 text-right font-mono text-slate-700 tabular-nums whitespace-nowrap">
+                  <td className="px-3 py-3 text-right font-mono text-slate-700 dark:text-slate-300 tabular-nums whitespace-nowrap">
                     {res.metrics.rmse.toFixed(4)}
                   </td>
-                  <td className="px-3 py-3 text-right font-mono text-slate-900 tabular-nums whitespace-nowrap">
+                  <td className="px-3 py-3 text-right font-mono text-slate-900 dark:text-slate-100 tabular-nums whitespace-nowrap">
                     {res.metrics.correlation.toFixed(4)}
                   </td>
-                  <td className="px-3 py-3 text-right font-mono text-slate-700 tabular-nums whitespace-nowrap">
+                  <td className="px-3 py-3 text-right font-mono text-slate-700 dark:text-slate-300 tabular-nums whitespace-nowrap">
                     {res.metrics.theoreticalBandwidthHz.toFixed(0)} /{' '}
                     {res.metrics.measuredBandwidthHz.toFixed(0)} Hz
                   </td>
-                  <td className="px-4 py-3 text-right font-mono text-slate-900 tabular-nums whitespace-nowrap">
+                  <td className="px-4 py-3 text-right font-mono text-slate-900 dark:text-slate-100 tabular-nums whitespace-nowrap">
                     {res.metrics.transmittedPowerW.toFixed(3)} W
-                    <div className="font-sans text-[10px] text-slate-500">
+                    <div className="font-sans text-[10px] text-slate-500 dark:text-slate-400">
                       {res.metrics.powerEfficiencyNote}
                     </div>
                   </td>
@@ -1571,17 +1571,17 @@ export function ExperimentComparisonLab() {
         </div>
 
         {/* Educational Interpretation */}
-        <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 text-xs leading-relaxed text-slate-700 space-y-1.5">
-          <div className="font-semibold text-slate-900">Engineering Trade-Off Insights</div>
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-4 text-xs leading-relaxed text-slate-700 dark:text-slate-300 space-y-1.5">
+          <div className="font-semibold text-slate-900 dark:text-slate-100">Engineering Trade-Off Insights</div>
           <p>
-            <strong className="text-slate-900">Bandwidth vs. Noise Immunity:</strong> SSB-SC occupies
+            <strong className="text-slate-900 dark:text-slate-100">Bandwidth vs. Noise Immunity:</strong> SSB-SC occupies
             half the RF bandwidth of Conventional AM and DSB-SC (<span className="font-mono">B = W</span>{' '}
             vs. <span className="font-mono">2W</span>), while wideband FM trades expanded Carson
             bandwidth (<span className="font-mono">B = 2(Δf + W)</span>) for higher output SNR above
             threshold.
           </p>
           <p>
-            <strong className="text-slate-900">Power Efficiency &amp; Receiver Complexity:</strong>{' '}
+            <strong className="text-slate-900 dark:text-slate-100">Power Efficiency &amp; Receiver Complexity:</strong>{' '}
             Conventional AM transmits significant carrier power alongside the sidebands so an
             inexpensive diode + RC envelope detector can recover{' '}
             <span className="font-mono">m(t)</span> whenever <span className="font-mono">μ ≤ 1</span>;

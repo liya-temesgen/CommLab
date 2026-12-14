@@ -109,24 +109,24 @@ function CustomAudioDeck({
 
   const btnStyle =
     accent === 'emerald'
-      ? 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600'
-      : 'bg-purple-700 hover:bg-purple-800 text-white border-purple-700';
+      ? 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600 dark:border-emerald-400'
+      : 'bg-purple-700 hover:bg-purple-800 text-white border-purple-700 dark:border-purple-400';
 
   const rangeAccent = accent === 'emerald' ? 'accent-emerald-600' : 'accent-purple-700';
 
   return (
-    <div className="rounded-md border border-slate-200 bg-slate-50 p-3.5 space-y-2.5">
+    <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3.5 space-y-2.5">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <div className="text-xs font-semibold text-slate-900">{title}</div>
-          <div className="text-[11px] text-slate-500">{subtitle}</div>
+          <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">{title}</div>
+          <div className="text-[11px] text-slate-500 dark:text-slate-400">{subtitle}</div>
         </div>
         <div className="flex items-center gap-1.5">
           <button
             type="button"
             disabled={!srcUrl}
             onClick={() => handleSeek(0)}
-            className="rounded border border-slate-300 bg-white p-1.5 text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+            className="rounded border border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] p-1.5 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40"
             title="Rewind to start"
           >
             <SkipBack className="h-3.5 w-3.5" />
@@ -149,7 +149,7 @@ function CustomAudioDeck({
               el.muted = !el.muted;
               setMuted(el.muted);
             }}
-            className="rounded border border-slate-300 bg-white p-1.5 text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+            className="rounded border border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] p-1.5 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40"
             title={muted ? 'Unmute' : 'Mute'}
           >
             {muted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
@@ -170,7 +170,7 @@ function CustomAudioDeck({
           aria-label={`${title} seek bar`}
           className={`w-full cursor-pointer ${rangeAccent}`}
         />
-        <div className="flex items-center justify-between text-[11px] font-mono text-slate-600 tabular-nums">
+        <div className="flex items-center justify-between text-[11px] font-mono text-slate-600 dark:text-slate-400 tabular-nums">
           <span>
             {formatClockTime(currentTime)} / {formatClockTime(effectiveDur)} ({progressPct.toFixed(0)}%)
           </span>
@@ -221,13 +221,13 @@ export function FullAudioPlayersCard({
   const m = fullResult?.metrics;
 
   return (
-    <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-3">
+    <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-4 space-y-3 shadow-[var(--card-shadow)]">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-sm font-semibold text-slate-900">
+          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
             Complete End-to-End Audio Players (Original vs. Superheterodyne Recovered)
           </h2>
-          <p className="text-[11px] text-slate-500">
+          <p className="text-[11px] text-slate-500 dark:text-slate-400">
             Full recording processed sample-by-sample (N = T·f_s ={' '}
             {audioData.left.length.toLocaleString()} samples) through TX → Channel → 9-Stage
             Superheterodyne Receiver → Baseband LPF.
@@ -236,13 +236,13 @@ export function FullAudioPlayersCard({
 
         {m && (
           <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono tabular-nums">
-            <span className="rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-800">
+            <span className="rounded border border-emerald-200 dark:border-emerald-400/30 bg-emerald-50 dark:bg-emerald-500/12 px-2 py-0.5 font-semibold text-emerald-800 dark:text-emerald-300">
               {m.isStereoOutput ? 'Stereo L+R' : 'Mono'} · {m.recoveredDurationSec.toFixed(2)} s
             </span>
-            <span className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-slate-700">
+            <span className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] px-2 py-0.5 text-slate-700 dark:text-slate-300">
               ρ = {m.correlation.toFixed(4)}
             </span>
-            <span className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-slate-700">
+            <span className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] px-2 py-0.5 text-slate-700 dark:text-slate-300">
               Out SNR = {m.outputSnrDb.toFixed(1)} dB
             </span>
           </div>
@@ -250,12 +250,12 @@ export function FullAudioPlayersCard({
       </div>
 
       {progress && (
-        <div className="rounded-md border border-blue-200 bg-blue-50 px-3 py-2 space-y-1">
-          <div className="flex items-center justify-between text-[11px] font-medium text-blue-900">
+        <div className="rounded-md border border-blue-200 dark:border-sky-400/30 bg-blue-50 dark:bg-sky-500/12 px-3 py-2 space-y-1">
+          <div className="flex items-center justify-between text-[11px] font-medium text-blue-900 dark:text-sky-200">
             <span>{progress.detail}</span>
             <span className="font-mono tabular-nums">{progress.pct}%</span>
           </div>
-          <div className="h-1.5 w-full overflow-hidden rounded-full bg-blue-100">
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-blue-100 dark:bg-sky-500/20">
             <div
               className="h-full bg-blue-600 transition-all duration-150"
               style={{ width: `${progress.pct}%` }}
@@ -265,7 +265,7 @@ export function FullAudioPlayersCard({
       )}
 
       {error && (
-        <div className="rounded border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
+        <div className="rounded border border-rose-200 dark:border-rose-400/30 bg-rose-50 dark:bg-rose-500/12 px-3 py-2 text-xs text-rose-800 dark:text-rose-300">
           {error}
         </div>
       )}
@@ -301,7 +301,7 @@ export function FullAudioPlayersCard({
       </div>
 
       {recUrl && (
-        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 border-t border-slate-100 pt-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-400 border-t border-slate-100 dark:border-slate-700/50 pt-2">
           <span className="font-mono tabular-nums">
             MSE = {m ? m.mse.toExponential(2) : '—'} · RMSE = {m ? m.rmse.toFixed(4) : '—'} · Peak
             Err = {m ? m.peakAbsError.toFixed(4) : '—'}
@@ -309,7 +309,7 @@ export function FullAudioPlayersCard({
           <a
             href={recUrl}
             download={`recovered_${audioData.fileName.replace(/\.[^/.]+$/, '')}.wav`}
-            className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+            className="inline-flex items-center gap-1 rounded border border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] px-2.5 py-1 text-[11px] font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#1B263B]"
           >
             <Download className="h-3 w-3" />
             Download Recovered WAV
@@ -553,16 +553,16 @@ export function SynchronizedVideoComparisonPlayer({
   const vm = fullResult?.metrics;
 
   return (
-    <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-3">
+    <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-4 space-y-3 shadow-[var(--card-shadow)]">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="flex items-center gap-2">
-            <Film className="h-4 w-4 text-emerald-700" />
-            <h2 className="text-sm font-semibold text-slate-900">
+            <Film className="h-4 w-4 text-emerald-700 dark:text-emerald-300" />
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
               Synchronized Original &amp; Recovered Video Players (Complete Sequence)
             </h2>
           </div>
-          <p className="text-[11px] text-slate-500">
+          <p className="text-[11px] text-slate-500 dark:text-slate-400">
             Every extracted frame (0..{Math.max(0, frameCount - 1)}) is transmitted through RF,
             propagated through the channel, demodulated by the Superheterodyne RX, and reconstructed
             at matched timestamps.
@@ -575,8 +575,8 @@ export function SynchronizedVideoComparisonPlayer({
             onClick={() => setShowErrorMap((v) => !v)}
             className={`flex items-center gap-1 rounded border px-2.5 py-1 text-xs font-medium ${
               showErrorMap
-                ? 'border-rose-600 bg-rose-50 text-rose-800'
-                : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                ? 'border-rose-600 dark:border-rose-400 bg-rose-50 dark:bg-rose-500/12 text-rose-800 dark:text-rose-300'
+                : 'border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#1B263B]'
             }`}
           >
             <Eye className="h-3.5 w-3.5" />
@@ -587,7 +587,7 @@ export function SynchronizedVideoComparisonPlayer({
             type="button"
             disabled={!fullResult}
             onClick={() => void handleExportRecoveredWebM()}
-            className="flex items-center gap-1 rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+            className="flex items-center gap-1 rounded border border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] px-2.5 py-1 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#1B263B] disabled:opacity-40"
           >
             <Download className="h-3.5 w-3.5" />
             Export .webm
@@ -596,18 +596,18 @@ export function SynchronizedVideoComparisonPlayer({
       </div>
 
       {exportStatus && (
-        <div className="rounded bg-slate-100 px-3 py-1.5 text-[11px] text-slate-700">
+        <div className="rounded bg-slate-100 dark:bg-[#1E293B] px-3 py-1.5 text-[11px] text-slate-700 dark:text-slate-300">
           {exportStatus}
         </div>
       )}
 
       {progress && (
-        <div className="rounded-md border border-blue-200 bg-blue-50 px-3 py-2 space-y-1">
-          <div className="flex items-center justify-between text-[11px] font-medium text-blue-900">
+        <div className="rounded-md border border-blue-200 dark:border-sky-400/30 bg-blue-50 dark:bg-sky-500/12 px-3 py-2 space-y-1">
+          <div className="flex items-center justify-between text-[11px] font-medium text-blue-900 dark:text-sky-200">
             <span>{progress.detail}</span>
             <span className="font-mono tabular-nums">{progress.pct}%</span>
           </div>
-          <div className="h-1.5 w-full overflow-hidden rounded-full bg-blue-100">
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-blue-100 dark:bg-sky-500/20">
             <div
               className="h-full bg-blue-600 transition-all duration-150"
               style={{ width: `${progress.pct}%` }}
@@ -617,38 +617,38 @@ export function SynchronizedVideoComparisonPlayer({
       )}
 
       {error && (
-        <div className="rounded border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
+        <div className="rounded border border-rose-200 dark:border-rose-400/30 bg-rose-50 dark:bg-rose-500/12 px-3 py-2 text-xs text-rose-800 dark:text-rose-300">
           {error}
         </div>
       )}
 
       {/* Side-by-Side Synchronized Canvases */}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2">
+        <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3 space-y-2">
           <div className="flex items-center justify-between text-xs">
-            <span className="font-semibold text-purple-900">
+            <span className="font-semibold text-purple-900 dark:text-purple-200">
               Original Video (Frame #{clampedIdx + 1}/{frameCount})
             </span>
-            <span className="font-mono text-[11px] text-slate-600 tabular-nums">
+            <span className="font-mono text-[11px] text-slate-600 dark:text-slate-400 tabular-nums">
               t = {activeOrigFrame ? activeOrigFrame.timestampSec.toFixed(2) : '0.00'} s ·{' '}
               {activeOrigFrame?.width ?? 0}×{activeOrigFrame?.height ?? 0}
             </span>
           </div>
           <canvas
             ref={origCanvasRef}
-            className="w-full max-h-60 rounded border border-slate-300 bg-slate-950 object-contain"
+            className="w-full max-h-60 rounded border border-slate-300 dark:border-slate-600/70 bg-slate-950 object-contain"
             style={{ imageRendering: 'pixelated' }}
           />
         </div>
 
-        <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2">
+        <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3 space-y-2">
           <div className="flex items-center justify-between text-xs">
-            <span className="font-semibold text-emerald-800">
+            <span className="font-semibold text-emerald-800 dark:text-emerald-300">
               {showErrorMap
                 ? `Reconstruction Pixel Error |rec − orig| (#${clampedIdx + 1})`
                 : `Recovered Video (${videoComponent === 'rgb' ? 'Full RGB' : videoComponent.toUpperCase()})`}
             </span>
-            <span className="font-mono text-[11px] text-emerald-700 tabular-nums">
+            <span className="font-mono text-[11px] text-emerald-700 dark:text-emerald-300 tabular-nums">
               {activeRecFrame
                 ? `PSNR ${activeRecFrame.psnrDb.toFixed(1)} dB · SSIM ${activeRecFrame.ssim.toFixed(3)}`
                 : 'Reconstructing…'}
@@ -656,20 +656,20 @@ export function SynchronizedVideoComparisonPlayer({
           </div>
           <canvas
             ref={recCanvasRef}
-            className="w-full max-h-60 rounded border border-slate-300 bg-slate-950 object-contain"
+            className="w-full max-h-60 rounded border border-slate-300 dark:border-slate-600/70 bg-slate-950 object-contain"
             style={{ imageRendering: 'pixelated' }}
           />
         </div>
       </div>
 
       {/* Synchronized Transport Controls + Timeline Seek Bar */}
-      <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2">
+      <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3 space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => stepFrame(-1)}
-              className="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
+              className="rounded border border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] px-2 py-1 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
               title="Previous Frame"
             >
               <SkipBack className="h-3.5 w-3.5" />
@@ -677,7 +677,7 @@ export function SynchronizedVideoComparisonPlayer({
             <button
               type="button"
               onClick={() => setIsPlaying((p) => !p)}
-              className="flex items-center gap-1 rounded border border-blue-600 bg-blue-600 px-3 py-1 text-xs font-semibold text-white hover:bg-blue-700"
+              className="flex items-center gap-1 rounded border border-blue-600 dark:border-sky-400 bg-blue-600 px-3 py-1 text-xs font-semibold text-white hover:bg-blue-700"
             >
               {isPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
               {isPlaying ? 'Pause Both' : 'Play Synchronized'}
@@ -685,14 +685,14 @@ export function SynchronizedVideoComparisonPlayer({
             <button
               type="button"
               onClick={() => stepFrame(1)}
-              className="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
+              className="rounded border border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] px-2 py-1 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
               title="Next Frame"
             >
               <SkipForward className="h-3.5 w-3.5" />
             </button>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono text-slate-700 tabular-nums">
+          <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono text-slate-700 dark:text-slate-300 tabular-nums">
             <span>
               {formatClockTime(activeOrigFrame?.timestampSec ?? playTimeSec)} /{' '}
               {formatClockTime(durationSec)}
@@ -701,7 +701,7 @@ export function SynchronizedVideoComparisonPlayer({
               Frame {clampedIdx + 1}/{frameCount}
             </span>
             {vm?.hasAudioTrack && (
-              <span className="rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-emerald-800">
+              <span className="rounded border border-emerald-200 dark:border-emerald-400/30 bg-emerald-50 dark:bg-emerald-500/12 px-2 py-0.5 text-emerald-800 dark:text-emerald-300">
                 Recovered Audio Synced (Δ={Math.abs(avSyncOffsetMs).toFixed(0)} ms)
               </span>
             )}
@@ -723,7 +723,7 @@ export function SynchronizedVideoComparisonPlayer({
         />
 
         {vm && (
-          <div className="flex flex-wrap items-center gap-4 text-[11px] font-mono text-slate-600 tabular-nums">
+          <div className="flex flex-wrap items-center gap-4 text-[11px] font-mono text-slate-600 dark:text-slate-400 tabular-nums">
             <span>Processed: {vm.processedFrames}/{vm.originalFrameCount} frames</span>
             <span>Dropped: {vm.droppedFrames} · Dup: {vm.duplicatedFrames}</span>
             <span>Avg PSNR: {vm.avgPsnrDb.toFixed(2)} dB</span>
@@ -780,50 +780,50 @@ export function MultimediaPerformanceSection({
     const m = fullAudioResult.metrics;
     return (
       <div className="space-y-4">
-        <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-3">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-4 space-y-3 shadow-[var(--card-shadow)]">
           <div>
-            <h3 className="text-sm font-semibold text-slate-900">
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
               Complete Recording Audio Transmission Metrics (Full-Duration Link)
             </h3>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               Measured across all {m.recoveredSampleCount.toLocaleString()} reconstructed samples
               with zero 2-second truncation.
             </p>
           </div>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6">
-            <div className="rounded bg-slate-50 p-2.5">
-              <div className="text-[11px] text-slate-500">Orig / Rec Duration</div>
-              <div className="font-mono text-xs font-semibold text-slate-900 tabular-nums">
+            <div className="rounded bg-slate-50 dark:bg-[#162033] p-2.5">
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">Orig / Rec Duration</div>
+              <div className="font-mono text-xs font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
                 {m.originalDurationSec.toFixed(3)} / {m.recoveredDurationSec.toFixed(3)} s
               </div>
             </div>
-            <div className="rounded bg-slate-50 p-2.5">
-              <div className="text-[11px] text-slate-500">Sample Count (N)</div>
-              <div className="font-mono text-xs font-semibold text-slate-900 tabular-nums">
+            <div className="rounded bg-slate-50 dark:bg-[#162033] p-2.5">
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">Sample Count (N)</div>
+              <div className="font-mono text-xs font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
                 {m.recoveredSampleCount.toLocaleString()}
               </div>
             </div>
-            <div className="rounded bg-slate-50 p-2.5">
-              <div className="text-[11px] text-slate-500">Sample Rate (Orig/Rec)</div>
-              <div className="font-mono text-xs font-semibold text-slate-900 tabular-nums">
+            <div className="rounded bg-slate-50 dark:bg-[#162033] p-2.5">
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">Sample Rate (Orig/Rec)</div>
+              <div className="font-mono text-xs font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
                 {m.originalSampleRate} / {m.recoveredSampleRate} Hz
               </div>
             </div>
-            <div className="rounded bg-slate-50 p-2.5">
-              <div className="text-[11px] text-slate-500">Output SNR</div>
-              <div className="font-mono text-xs font-semibold text-emerald-700 tabular-nums">
+            <div className="rounded bg-slate-50 dark:bg-[#162033] p-2.5">
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">Output SNR</div>
+              <div className="font-mono text-xs font-semibold text-emerald-700 dark:text-emerald-300 tabular-nums">
                 {m.outputSnrDb.toFixed(2)} dB
               </div>
             </div>
-            <div className="rounded bg-slate-50 p-2.5">
-              <div className="text-[11px] text-slate-500">MSE / RMSE</div>
-              <div className="font-mono text-xs font-semibold text-slate-900 tabular-nums">
+            <div className="rounded bg-slate-50 dark:bg-[#162033] p-2.5">
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">MSE / RMSE</div>
+              <div className="font-mono text-xs font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
                 {m.mse.toExponential(2)} / {m.rmse.toFixed(4)}
               </div>
             </div>
-            <div className="rounded bg-slate-50 p-2.5">
-              <div className="text-[11px] text-slate-500">Correlation (ρ) / Peak Err</div>
-              <div className="font-mono text-xs font-semibold text-emerald-700 tabular-nums">
+            <div className="rounded bg-slate-50 dark:bg-[#162033] p-2.5">
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">Correlation (ρ) / Peak Err</div>
+              <div className="font-mono text-xs font-semibold text-emerald-700 dark:text-emerald-300 tabular-nums">
                 {m.correlation.toFixed(4)} / {m.peakAbsError.toFixed(3)}
               </div>
             </div>
@@ -948,50 +948,50 @@ export function MultimediaPerformanceSection({
 
     return (
       <div className="space-y-4">
-        <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-3">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-4 space-y-3 shadow-[var(--card-shadow)]">
           <div>
-            <h3 className="text-sm font-semibold text-slate-900">
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
               Complete Frame-by-Frame &amp; Aggregate Video Quality Report
             </h3>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               Evaluated across all {vm.processedFrames} frames ({vm.originalResolution}) and
               synchronized A/V streams.
             </p>
           </div>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6">
-            <div className="rounded bg-slate-50 p-2.5">
-              <div className="text-[11px] text-slate-500">Orig / Rec Duration</div>
-              <div className="font-mono text-xs font-semibold text-slate-900 tabular-nums">
+            <div className="rounded bg-slate-50 dark:bg-[#162033] p-2.5">
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">Orig / Rec Duration</div>
+              <div className="font-mono text-xs font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
                 {vm.originalDurationSec.toFixed(2)} / {vm.recoveredDurationSec.toFixed(2)} s
               </div>
             </div>
-            <div className="rounded bg-slate-50 p-2.5">
-              <div className="text-[11px] text-slate-500">Frames (Orig / Proc)</div>
-              <div className="font-mono text-xs font-semibold text-slate-900 tabular-nums">
+            <div className="rounded bg-slate-50 dark:bg-[#162033] p-2.5">
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">Frames (Orig / Proc)</div>
+              <div className="font-mono text-xs font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
                 {vm.originalFrameCount} / {vm.processedFrames} (Drop {vm.droppedFrames})
               </div>
             </div>
-            <div className="rounded bg-slate-50 p-2.5">
-              <div className="text-[11px] text-slate-500">FPS / Resolution</div>
-              <div className="font-mono text-xs font-semibold text-slate-900 tabular-nums">
+            <div className="rounded bg-slate-50 dark:bg-[#162033] p-2.5">
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">FPS / Resolution</div>
+              <div className="font-mono text-xs font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
                 {vm.recoveredFps.toFixed(1)} fps · {vm.recoveredResolution}
               </div>
             </div>
-            <div className="rounded bg-slate-50 p-2.5">
-              <div className="text-[11px] text-slate-500">Aggregate PSNR</div>
-              <div className="font-mono text-xs font-semibold text-emerald-700 tabular-nums">
+            <div className="rounded bg-slate-50 dark:bg-[#162033] p-2.5">
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">Aggregate PSNR</div>
+              <div className="font-mono text-xs font-semibold text-emerald-700 dark:text-emerald-300 tabular-nums">
                 {vm.avgPsnrDb.toFixed(2)} dB
               </div>
             </div>
-            <div className="rounded bg-slate-50 p-2.5">
-              <div className="text-[11px] text-slate-500">Aggregate SSIM / ρ</div>
-              <div className="font-mono text-xs font-semibold text-emerald-700 tabular-nums">
+            <div className="rounded bg-slate-50 dark:bg-[#162033] p-2.5">
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">Aggregate SSIM / ρ</div>
+              <div className="font-mono text-xs font-semibold text-emerald-700 dark:text-emerald-300 tabular-nums">
                 {vm.avgSsim.toFixed(4)} / {vm.avgCorrelation.toFixed(4)}
               </div>
             </div>
-            <div className="rounded bg-slate-50 p-2.5">
-              <div className="text-[11px] text-slate-500">Active Frame / A/V Sync</div>
-              <div className="font-mono text-xs font-semibold text-slate-900 tabular-nums">
+            <div className="rounded bg-slate-50 dark:bg-[#162033] p-2.5">
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">Active Frame / A/V Sync</div>
+              <div className="font-mono text-xs font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
                 {active ? `${active.psnrDb.toFixed(1)} dB` : '—'} ·{' '}
                 {vm.avDurationDiffMs !== null ? `Δ${vm.avDurationDiffMs.toFixed(0)} ms` : 'No Audio'}
               </div>

@@ -412,16 +412,16 @@ export function AmSuperhetReceiverPanel({
       case 1:
         return (
           <div className="space-y-3">
-            <label className="flex cursor-pointer items-center justify-between gap-2 text-xs font-medium text-slate-700">
+            <label className="flex cursor-pointer items-center justify-between gap-2 text-xs font-medium text-slate-700 dark:text-slate-300">
               <span>Bypass RF Preselector Filter</span>
               <input
                 type="checkbox"
                 checked={params.rfBypass}
                 onChange={(e) => patch({ rfBypass: e.target.checked })}
-                className="h-4 w-4 rounded border-slate-300 text-blue-600"
+                className="h-4 w-4 rounded border-slate-300 dark:border-slate-600/70 text-blue-600 dark:text-sky-400"
               />
             </label>
-            <div className="grid grid-cols-3 gap-1 rounded bg-slate-100 p-0.5">
+            <div className="grid grid-cols-3 gap-1 rounded bg-slate-100 dark:bg-[#1E293B] p-0.5">
               {(['butterworth', 'chebyshev', 'ideal'] as SuperhetFilterType[]).map((ft) => (
                 <button
                   key={ft}
@@ -429,8 +429,8 @@ export function AmSuperhetReceiverPanel({
                   onClick={() => patch({ rfFilterType: ft })}
                   className={`rounded px-2 py-1 text-[11px] font-medium capitalize ${
                     params.rfFilterType === ft
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                   }`}
                 >
                   {ft}
@@ -502,13 +502,13 @@ export function AmSuperhetReceiverPanel({
               decimals={1}
               onChange={(v) => patch({ lnaNoiseFigureDb: v })}
             />
-            <label className="flex cursor-pointer items-center justify-between gap-2 text-xs font-medium text-slate-700">
+            <label className="flex cursor-pointer items-center justify-between gap-2 text-xs font-medium text-slate-700 dark:text-slate-300">
               <span>Enable Soft Nonlinearity (P1dB)</span>
               <input
                 type="checkbox"
                 checked={params.lnaCompressionEnabled}
                 onChange={(e) => patch({ lnaCompressionEnabled: e.target.checked })}
-                className="h-4 w-4 rounded border-slate-300 text-blue-600"
+                className="h-4 w-4 rounded border-slate-300 dark:border-slate-600/70 text-blue-600 dark:text-sky-400"
               />
             </label>
             {params.lnaCompressionEnabled && (
@@ -528,7 +528,7 @@ export function AmSuperhetReceiverPanel({
       case 3:
         return (
           <div className="space-y-3">
-            <div className="grid grid-cols-2 gap-1 rounded bg-slate-100 p-0.5">
+            <div className="grid grid-cols-2 gap-1 rounded bg-slate-100 dark:bg-[#1E293B] p-0.5">
               {(['high-side', 'low-side'] as SuperhetInjectionMode[]).map((mode) => (
                 <button
                   key={mode}
@@ -536,8 +536,8 @@ export function AmSuperhetReceiverPanel({
                   onClick={() => patch({ injectionMode: mode })}
                   className={`rounded px-2 py-1 text-[11px] font-medium ${
                     params.injectionMode === mode
-                      ? 'bg-white text-blue-700 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-white dark:bg-[#131C2E] text-blue-700 dark:text-sky-300 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                   }`}
                 >
                   {mode === 'high-side' ? 'High-Side (f_RF + f_IF)' : 'Low-Side (f_RF − f_IF)'}
@@ -609,14 +609,14 @@ export function AmSuperhetReceiverPanel({
               decimals={1}
               onChange={(v) => patch({ mixerNoiseFigureDb: v })}
             />
-            <div className="space-y-2 border-t border-slate-100 pt-2">
-              <label className="flex cursor-pointer items-center justify-between gap-2 text-xs font-medium text-slate-700">
+            <div className="space-y-2 border-t border-slate-100 dark:border-slate-700/50 pt-2">
+              <label className="flex cursor-pointer items-center justify-between gap-2 text-xs font-medium text-slate-700 dark:text-slate-300">
                 <span>Inject Image Interferer ({m.imageFreqHz.toFixed(0)} Hz)</span>
                 <input
                   type="checkbox"
                   checked={params.imageInterfererEnabled}
                   onChange={(e) => patch({ imageInterfererEnabled: e.target.checked })}
-                  className="h-4 w-4 rounded border-slate-300 text-blue-600"
+                  className="h-4 w-4 rounded border-slate-300 dark:border-slate-600/70 text-blue-600 dark:text-sky-400"
                 />
               </label>
               {params.imageInterfererEnabled && (
@@ -631,13 +631,13 @@ export function AmSuperhetReceiverPanel({
                   onChange={(v) => patch({ imageAmplitude: v })}
                 />
               )}
-              <label className="flex cursor-pointer items-center justify-between gap-2 text-xs font-medium text-slate-700">
+              <label className="flex cursor-pointer items-center justify-between gap-2 text-xs font-medium text-slate-700 dark:text-slate-300">
                 <span>Inject Adjacent Channel Signal</span>
                 <input
                   type="checkbox"
                   checked={params.adjacentInterfererEnabled}
                   onChange={(e) => patch({ adjacentInterfererEnabled: e.target.checked })}
-                  className="h-4 w-4 rounded border-slate-300 text-blue-600"
+                  className="h-4 w-4 rounded border-slate-300 dark:border-slate-600/70 text-blue-600 dark:text-sky-400"
                 />
               </label>
               {params.adjacentInterfererEnabled && (
@@ -670,7 +670,7 @@ export function AmSuperhetReceiverPanel({
       case 5:
         return (
           <div className="space-y-3">
-            <div className="grid grid-cols-3 gap-1 rounded bg-slate-100 p-0.5">
+            <div className="grid grid-cols-3 gap-1 rounded bg-slate-100 dark:bg-[#1E293B] p-0.5">
               {(['butterworth', 'chebyshev', 'ideal'] as SuperhetFilterType[]).map((ft) => (
                 <button
                   key={ft}
@@ -678,8 +678,8 @@ export function AmSuperhetReceiverPanel({
                   onClick={() => patch({ ifFilterType: ft })}
                   className={`rounded px-2 py-1 text-[11px] font-medium capitalize ${
                     params.ifFilterType === ft
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                   }`}
                 >
                   {ft}
@@ -751,22 +751,22 @@ export function AmSuperhetReceiverPanel({
               decimals={1}
               onChange={(v) => patch({ ifAmpNoiseFigureDb: v })}
             />
-            <label className="flex cursor-pointer items-center justify-between gap-2 text-xs font-medium text-slate-700">
+            <label className="flex cursor-pointer items-center justify-between gap-2 text-xs font-medium text-slate-700 dark:text-slate-300">
               <span>Automatic Gain Control (AGC 1/g)</span>
               <input
                 type="checkbox"
                 checked={params.agcEnabled}
                 onChange={(e) => patch({ agcEnabled: e.target.checked })}
-                className="h-4 w-4 rounded border-slate-300 text-blue-600"
+                className="h-4 w-4 rounded border-slate-300 dark:border-slate-600/70 text-blue-600 dark:text-sky-400"
               />
             </label>
-            <label className="flex cursor-pointer items-center justify-between gap-2 text-xs font-medium text-slate-700">
+            <label className="flex cursor-pointer items-center justify-between gap-2 text-xs font-medium text-slate-700 dark:text-slate-300">
               <span>Enable IF Compression (P1dB)</span>
               <input
                 type="checkbox"
                 checked={params.ifAmpCompressionEnabled}
                 onChange={(e) => patch({ ifAmpCompressionEnabled: e.target.checked })}
-                className="h-4 w-4 rounded border-slate-300 text-blue-600"
+                className="h-4 w-4 rounded border-slate-300 dark:border-slate-600/70 text-blue-600 dark:text-sky-400"
               />
             </label>
             {params.ifAmpCompressionEnabled && (
@@ -786,7 +786,7 @@ export function AmSuperhetReceiverPanel({
       case 7:
         return (
           <div className="space-y-3">
-            <div className="grid grid-cols-2 gap-1 rounded bg-slate-100 p-0.5">
+            <div className="grid grid-cols-2 gap-1 rounded bg-slate-100 dark:bg-[#1E293B] p-0.5">
               {(['envelope', 'coherent'] as SuperhetAmDetectorType[]).map((det) => (
                 <button
                   key={det}
@@ -794,8 +794,8 @@ export function AmSuperhetReceiverPanel({
                   onClick={() => patch({ amDetectorType: det })}
                   className={`rounded px-2 py-1 text-[11px] font-medium capitalize ${
                     params.amDetectorType === det
-                      ? 'bg-white text-blue-700 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-white dark:bg-[#131C2E] text-blue-700 dark:text-sky-300 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                   }`}
                 >
                   {det === 'envelope' ? 'Envelope Detector' : 'Coherent Product'}
@@ -804,13 +804,13 @@ export function AmSuperhetReceiverPanel({
             </div>
             {params.amDetectorType === 'envelope' && (
               <>
-                <label className="flex cursor-pointer items-center justify-between gap-2 text-xs font-medium text-slate-700">
+                <label className="flex cursor-pointer items-center justify-between gap-2 text-xs font-medium text-slate-700 dark:text-slate-300">
                   <span>Use Diode-RC Peak Detector</span>
                   <input
                     type="checkbox"
                     checked={Boolean(params.useDiodeRcEnvelope)}
                     onChange={(e) => patch({ useDiodeRcEnvelope: e.target.checked })}
-                    className="h-4 w-4 rounded border-slate-300 text-blue-600"
+                    className="h-4 w-4 rounded border-slate-300 dark:border-slate-600/70 text-blue-600 dark:text-sky-400"
                   />
                 </label>
                 {params.useDiodeRcEnvelope && (
@@ -832,7 +832,7 @@ export function AmSuperhetReceiverPanel({
       case 8:
         return (
           <div className="space-y-3">
-            <div className="grid grid-cols-3 gap-1 rounded bg-slate-100 p-0.5">
+            <div className="grid grid-cols-3 gap-1 rounded bg-slate-100 dark:bg-[#1E293B] p-0.5">
               {(['butterworth', 'chebyshev', 'ideal'] as SuperhetFilterType[]).map((ft) => (
                 <button
                   key={ft}
@@ -840,8 +840,8 @@ export function AmSuperhetReceiverPanel({
                   onClick={() => patch({ basebandLpfType: ft })}
                   className={`rounded px-2 py-1 text-[11px] font-medium capitalize ${
                     (params.basebandLpfType ?? 'butterworth') === ft
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                   }`}
                 >
                   {ft}
@@ -885,8 +885,8 @@ export function AmSuperhetReceiverPanel({
               helperText={`${Math.pow(10, (params.audioAmpGainDb ?? 0) / 20).toFixed(2)}× linear`}
               onChange={(v) => patch({ audioAmpGainDb: v })}
             />
-            <div className="rounded border border-slate-200 bg-slate-50 p-2.5 text-xs text-slate-600 space-y-1">
-              <div className="font-semibold text-slate-800">End-to-End Receiver Readout</div>
+            <div className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-2.5 text-xs text-slate-600 dark:text-slate-400 space-y-1">
+              <div className="font-semibold text-slate-800 dark:text-slate-200">End-to-End Receiver Readout</div>
               <div className="font-mono text-[11px] tabular-nums">
                 Correlation ρ = {m.correlation.toFixed(4)} · Output SNR = {m.outputSnrDb.toFixed(2)} dB
               </div>
@@ -932,15 +932,15 @@ export function AmSuperhetReceiverPanel({
       )}
 
       {/* Interactive 9-Stage Superheterodyne Block Diagram */}
-      <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+      <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-4 space-y-4 shadow-[var(--card-shadow)]">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-700/50 pb-3">
           <div className="flex items-center gap-2">
-            <Radio className="h-4 w-4 text-blue-600" />
+            <Radio className="h-4 w-4 text-blue-600 dark:text-sky-400" />
             <div>
-              <h2 className="text-sm font-semibold text-slate-900">
+              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                 Interactive 9-Stage Superheterodyne AM Receiver
               </h2>
-              <p className="text-[11px] text-slate-500">
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
                 Click any receiver stage below to inspect its time-domain signals, frequency spectrum,
                 and stage-specific parameters.
               </p>
@@ -948,19 +948,19 @@ export function AmSuperhetReceiverPanel({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] tabular-nums">
-            <span className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-slate-700">
+            <span className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] px-2 py-0.5 text-slate-700 dark:text-slate-300">
               f_RF={m.rfFreqHz.toFixed(0)} Hz
             </span>
-            <span className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-slate-700">
+            <span className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] px-2 py-0.5 text-slate-700 dark:text-slate-300">
               f_LO={m.loActualFreqHz.toFixed(0)} Hz
             </span>
-            <span className="rounded border border-blue-200 bg-blue-50 px-2 py-0.5 font-semibold text-blue-800">
+            <span className="rounded border border-blue-200 dark:border-sky-400/30 bg-blue-50 dark:bg-sky-500/12 px-2 py-0.5 font-semibold text-blue-800 dark:text-sky-300">
               f_IF={m.ifActualFreqHz.toFixed(0)} Hz
             </span>
-            <span className="rounded border border-amber-200 bg-amber-50 px-2 py-0.5 text-amber-800">
+            <span className="rounded border border-amber-200 dark:border-amber-400/30 bg-amber-50 dark:bg-amber-500/12 px-2 py-0.5 text-amber-800 dark:text-amber-300">
               f_img={m.imageFreqHz.toFixed(0)} Hz
             </span>
-            <span className="rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-800">
+            <span className="rounded border border-emerald-200 dark:border-emerald-400/30 bg-emerald-50 dark:bg-emerald-500/12 px-2 py-0.5 font-semibold text-emerald-800 dark:text-emerald-300">
               Friis NF={m.cascadedNoiseFigureDb.toFixed(2)} dB
             </span>
           </div>
@@ -977,20 +977,20 @@ export function AmSuperhetReceiverPanel({
                 onClick={() => setSelectedStage(st.id)}
                 className={`flex flex-col items-start rounded-md border px-2.5 py-2 text-left transition ${
                   active
-                    ? 'border-blue-600 bg-blue-50 ring-1 ring-blue-600'
-                    : 'border-slate-200 bg-slate-50/70 hover:border-slate-300 hover:bg-slate-100/70'
+                    ? 'border-blue-600 dark:border-sky-400 bg-blue-50 dark:bg-sky-500/12 ring-1 ring-blue-600 dark:ring-sky-400'
+                    : 'border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 hover:border-slate-300 dark:hover:border-slate-500/70 hover:bg-slate-100/70 dark:hover:bg-slate-800/80'
                 }`}
               >
                 <span
                   className={`font-mono text-[10px] font-bold ${
-                    active ? 'text-blue-700' : 'text-slate-500'
+                    active ? 'text-blue-700 dark:text-sky-300' : 'text-slate-500 dark:text-slate-400'
                   }`}
                 >
                   STAGE {st.id}
                 </span>
                 <span
                   className={`mt-0.5 text-[11px] font-semibold leading-tight ${
-                    active ? 'text-blue-950' : 'text-slate-800'
+                    active ? 'text-blue-950 dark:text-sky-100' : 'text-slate-800 dark:text-slate-200'
                   }`}
                 >
                   {st.shortTitle}
@@ -1001,39 +1001,39 @@ export function AmSuperhetReceiverPanel({
         </div>
 
         {/* Active Stage Inspection Banner */}
-        <div className="rounded-md border border-slate-200 bg-slate-50 p-3.5 space-y-2">
+        <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3.5 space-y-2">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
-              <h3 className="text-sm font-semibold text-slate-900">{activeMeta.title}</h3>
-              <p className="text-xs text-slate-600">{activeMeta.subtitle}</p>
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">{activeMeta.title}</h3>
+              <p className="text-xs text-slate-600 dark:text-slate-400">{activeMeta.subtitle}</p>
             </div>
-            <span className="rounded border border-slate-200 bg-white px-2.5 py-1 font-mono text-[11px] text-slate-700">
+            <span className="rounded border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] px-2.5 py-1 font-mono text-[11px] text-slate-700 dark:text-slate-300">
               {activeMeta.equation}
             </span>
           </div>
 
           <div className="grid grid-cols-2 gap-2.5 pt-1 sm:grid-cols-5 font-mono text-[11px] tabular-nums">
-            <div className="rounded bg-white px-2.5 py-1.5 border border-slate-200">
-              <div className="text-[10px] text-slate-500">Conv. Gain</div>
-              <div className="font-semibold text-slate-900">{m.conversionGainDb.toFixed(1)} dB</div>
+            <div className="rounded bg-white dark:bg-[#131C2E] px-2.5 py-1.5 border border-slate-200 dark:border-slate-700/60">
+              <div className="text-[10px] text-slate-500 dark:text-slate-400">Conv. Gain</div>
+              <div className="font-semibold text-slate-900 dark:text-slate-100">{m.conversionGainDb.toFixed(1)} dB</div>
             </div>
-            <div className="rounded bg-white px-2.5 py-1.5 border border-slate-200">
-              <div className="text-[10px] text-slate-500">RF Image Rej.</div>
-              <div className="font-semibold text-slate-900">{m.rfImageRejectionDb.toFixed(1)} dB</div>
+            <div className="rounded bg-white dark:bg-[#131C2E] px-2.5 py-1.5 border border-slate-200 dark:border-slate-700/60">
+              <div className="text-[10px] text-slate-500 dark:text-slate-400">RF Image Rej.</div>
+              <div className="font-semibold text-slate-900 dark:text-slate-100">{m.rfImageRejectionDb.toFixed(1)} dB</div>
             </div>
-            <div className="rounded bg-white px-2.5 py-1.5 border border-slate-200">
-              <div className="text-[10px] text-slate-500">IF Sum / Adj Rej.</div>
-              <div className="font-semibold text-slate-900">
+            <div className="rounded bg-white dark:bg-[#131C2E] px-2.5 py-1.5 border border-slate-200 dark:border-slate-700/60">
+              <div className="text-[10px] text-slate-500 dark:text-slate-400">IF Sum / Adj Rej.</div>
+              <div className="font-semibold text-slate-900 dark:text-slate-100">
                 {m.ifSumRejectionDb.toFixed(0)} / {m.ifAdjacentRejectionDb.toFixed(1)} dB
               </div>
             </div>
-            <div className="rounded bg-white px-2.5 py-1.5 border border-slate-200">
-              <div className="text-[10px] text-slate-500">Sensitivity Floor</div>
-              <div className="font-semibold text-slate-900">{m.thermalSensitivityDbm.toFixed(1)} dBm</div>
+            <div className="rounded bg-white dark:bg-[#131C2E] px-2.5 py-1.5 border border-slate-200 dark:border-slate-700/60">
+              <div className="text-[10px] text-slate-500 dark:text-slate-400">Sensitivity Floor</div>
+              <div className="font-semibold text-slate-900 dark:text-slate-100">{m.thermalSensitivityDbm.toFixed(1)} dBm</div>
             </div>
-            <div className="rounded bg-white px-2.5 py-1.5 border border-slate-200">
-              <div className="text-[10px] text-slate-500">Output ρ / SNR</div>
-              <div className="font-semibold text-emerald-700">
+            <div className="rounded bg-white dark:bg-[#131C2E] px-2.5 py-1.5 border border-slate-200 dark:border-slate-700/60">
+              <div className="text-[10px] text-slate-500 dark:text-slate-400">Output ρ / SNR</div>
+              <div className="font-semibold text-emerald-700 dark:text-emerald-300">
                 {m.correlation.toFixed(3)} · {m.outputSnrDb.toFixed(1)} dB
               </div>
             </div>
@@ -1042,16 +1042,16 @@ export function AmSuperhetReceiverPanel({
 
         {/* Active Stage Controls + Live Stage Input/Output Plots */}
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-          <div className="rounded-md border border-slate-200 bg-slate-50/50 p-3.5 xl:col-span-4 space-y-3">
-            <div className="flex items-center gap-1.5 border-b border-slate-200 pb-2 text-xs font-semibold text-slate-800">
-              <Sliders className="h-3.5 w-3.5 text-blue-600" />
+          <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50/50 dark:bg-[#162033]/60 p-3.5 xl:col-span-4 space-y-3">
+            <div className="flex items-center gap-1.5 border-b border-slate-200 dark:border-slate-700/60 pb-2 text-xs font-semibold text-slate-800 dark:text-slate-200">
+              <Sliders className="h-3.5 w-3.5 text-blue-600 dark:text-sky-400" />
               <span>Stage {selectedStage} Parameters</span>
             </div>
             {renderStageControls()}
           </div>
 
           <div className="space-y-4 xl:col-span-8">
-            <div className="rounded-md border border-slate-200 bg-white p-2.5">
+            <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-2.5">
               <PlotlyChart
                 height={265}
                 data={timePlotData}
@@ -1064,7 +1064,7 @@ export function AmSuperhetReceiverPanel({
                 }}
               />
             </div>
-            <div className="rounded-md border border-slate-200 bg-white p-2.5">
+            <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-2.5">
               <PlotlyChart
                 height={275}
                 data={specPlotData}

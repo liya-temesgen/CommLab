@@ -906,24 +906,24 @@ export function FmLab() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-slate-200 bg-white px-5 py-4">
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] px-5 py-4 shadow-[var(--card-shadow)]">
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-blue-700">
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-blue-700 dark:text-sky-300">
             <Radio className="h-3.5 w-3.5" />
             <span>Frequency Modulation (FM) Laboratory</span>
           </div>
-          <h1 className="mt-0.5 text-xl font-bold text-slate-900">
+          <h1 className="mt-0.5 text-xl font-bold text-slate-900 dark:text-slate-100">
             End-to-End FM Simulator: Direct VCO / Armstrong Indirect TX, Impaired Channel &amp;
             Parallel PLL / FM Discriminator RX
           </h1>
-          <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
+          <p className="mt-0.5 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
             1. Message Input &amp; Analysis → 2. FM Transmitter [Direct VCO ∥ Armstrong Indirect] →
             3. Communication Channel r(t) → 4. FM Receiver [PLL ∥ FM Discriminator].
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <span className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-1.5 font-mono text-xs font-medium text-emerald-800 tabular-nums">
+          <span className="rounded-md border border-emerald-200 dark:border-emerald-400/30 bg-emerald-50 dark:bg-emerald-500/12 px-3 py-1.5 font-mono text-xs font-medium text-emerald-800 dark:text-emerald-300 tabular-nums">
             {analysis.isSingleTone
               ? `βf = ${tx.betaF.toFixed(2)}`
               : `D = ${tx.deviationRatioD.toFixed(2)}`}{' '}
@@ -937,7 +937,7 @@ export function FmLab() {
               setConfig(createDefaultFmEndToEndConfig());
               setActiveExpId(null);
             }}
-            className="flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
+            className="flex items-center gap-1.5 rounded-md border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#1B263B] whitespace-nowrap shrink-0"
           >
             <RotateCcw className="h-3.5 w-3.5" />
             Reset Defaults
@@ -946,8 +946,8 @@ export function FmLab() {
       </div>
 
       {/* Stage Navigation */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-5 py-3">
-        <div className="text-xs font-medium text-slate-600">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] px-5 py-3 shadow-[var(--card-shadow)]">
+        <div className="text-xs font-medium text-slate-600 dark:text-slate-400">
           {activeStage === 'analysis' &&
             'Stage 1: Message Input Selection & Instantaneous Frequency / Integral Phase Analysis'}
           {activeStage === 'tx' &&
@@ -959,7 +959,7 @@ export function FmLab() {
           {activeStage === 'tests' && 'Automated FM Verification Suite'}
         </div>
 
-        <div className="flex flex-wrap items-center gap-1 rounded-md bg-slate-100 p-1">
+        <div className="flex flex-wrap items-center gap-1 rounded-md bg-slate-100 dark:bg-[#1E293B] p-1">
           {(
             [
               { id: 'analysis', label: '1. Message & Analysis' },
@@ -975,8 +975,8 @@ export function FmLab() {
               onClick={() => setActiveStage(tab.id)}
               className={`rounded px-3 py-1 text-xs font-medium whitespace-nowrap transition-colors ${
                 activeStage === tab.id
-                  ? 'bg-white text-blue-700 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white dark:bg-[#131C2E] text-blue-700 dark:text-sky-300 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
               }`}
             >
               {tab.label}
@@ -988,15 +988,15 @@ export function FmLab() {
       {/* Main Split Workspace */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* Left Controls Sidebar — Strictly Stage-Scoped (Source Selected ONLY in Stage 1) */}
-        <aside className="space-y-5 rounded-lg border border-slate-200 bg-white p-5 lg:col-span-4">
+        <aside className="space-y-5 rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-5 lg:col-span-4 shadow-[var(--card-shadow)]">
           {/* STAGE 1 ONLY: Message Source Selection & Analysis Parameters */}
           {activeStage === 'analysis' && (
             <div className="space-y-4">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                   1. Message Source
                 </span>
-                <span className="rounded bg-blue-50 px-2 py-0.5 font-mono text-[10px] font-semibold text-blue-700">
+                <span className="rounded bg-blue-50 dark:bg-sky-500/12 px-2 py-0.5 font-mono text-[10px] font-semibold text-blue-700 dark:text-sky-300">
                   Stage 1 Only
                 </span>
               </div>
@@ -1006,15 +1006,15 @@ export function FmLab() {
               {inputSource === 'math' && (
                 <div className="space-y-3">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-medium text-slate-700">Waveform Set</span>
-                    <div className="flex items-center gap-1 rounded bg-slate-100 p-0.5">
+                    <span className="text-xs font-medium text-slate-700 dark:text-slate-300">Waveform Set</span>
+                    <div className="flex items-center gap-1 rounded bg-slate-100 dark:bg-[#1E293B] p-0.5">
                       <button
                         type="button"
                         onClick={() => updateMessage('sourceMode', 'classic')}
                         className={`rounded px-2 py-0.5 text-[11px] font-medium ${
                           config.message.sourceMode === 'classic'
-                            ? 'bg-white text-slate-900 shadow-xs'
-                            : 'text-slate-600'
+                            ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs'
+                            : 'text-slate-600 dark:text-slate-400'
                         }`}
                       >
                         Classic (6)
@@ -1024,8 +1024,8 @@ export function FmLab() {
                         onClick={() => updateMessage('sourceMode', 'ct')}
                         className={`rounded px-2 py-0.5 text-[11px] font-medium ${
                           config.message.sourceMode === 'ct'
-                            ? 'bg-white text-blue-700 shadow-xs'
-                            : 'text-slate-600'
+                            ? 'bg-white dark:bg-[#131C2E] text-blue-700 dark:text-sky-300 shadow-xs'
+                            : 'text-slate-600 dark:text-slate-400'
                         }`}
                       >
                         All 11 CT
@@ -1035,7 +1035,7 @@ export function FmLab() {
 
                   {config.message.sourceMode === 'classic' ? (
                     <>
-                      <div className="grid grid-cols-3 gap-1 rounded bg-slate-100 p-0.5">
+                      <div className="grid grid-cols-3 gap-1 rounded bg-slate-100 dark:bg-[#1E293B] p-0.5">
                         {(
                           [
                             { id: 'cosine', label: 'Cosine' },
@@ -1052,8 +1052,8 @@ export function FmLab() {
                             onClick={() => updateMessage('waveform', w.id)}
                             className={`rounded py-1 text-[11px] font-medium ${
                               config.message.waveform === w.id
-                                ? 'bg-white text-slate-900 shadow-xs'
-                                : 'text-slate-600 hover:text-slate-900'
+                                ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs'
+                                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                             }`}
                           >
                             {w.label}
@@ -1103,20 +1103,20 @@ export function FmLab() {
                       />
 
                       {config.message.waveform === 'square' && (
-                        <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                        <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
                           <input
                             type="checkbox"
                             checked={config.message.smoothSquare}
                             onChange={(e) => updateMessage('smoothSquare', e.target.checked)}
-                            className="rounded border-slate-300 text-blue-600"
+                            className="rounded border-slate-300 dark:border-slate-600/70 text-blue-600 dark:text-sky-400"
                           />
                           <span>Band-limit square edges (finite slope)</span>
                         </label>
                       )}
 
                       {config.message.waveform === 'composite' && (
-                        <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2.5">
-                          <div className="text-[11px] font-semibold text-slate-700">
+                        <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3 space-y-2.5">
+                          <div className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
                             2nd Composite Tone
                           </div>
                           <ControlSlider
@@ -1174,8 +1174,8 @@ export function FmLab() {
                     />
                   )}
 
-                  <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2.5">
-                    <div className="text-[11px] font-semibold text-slate-800">
+                  <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3 space-y-2.5">
+                    <div className="text-[11px] font-semibold text-slate-800 dark:text-slate-200">
                       Time Window &amp; Sampling Grid
                     </div>
                     <ControlSlider
@@ -1189,8 +1189,8 @@ export function FmLab() {
                       onChange={(v) => updateMessage('durationSec', v)}
                     />
                     <div className="flex items-center justify-between gap-2 text-[11px]">
-                      <span className="font-medium text-slate-700">Sampling Frequency (fs)</span>
-                      <div className="flex items-center gap-1 rounded bg-white border border-slate-200 p-0.5">
+                      <span className="font-medium text-slate-700 dark:text-slate-300">Sampling Frequency (fs)</span>
+                      <div className="flex items-center gap-1 rounded bg-white dark:bg-[#131C2E] border border-slate-200 dark:border-slate-700/60 p-0.5">
                         {(['auto', 'custom'] as const).map((sm) => (
                           <button
                             key={sm}
@@ -1199,7 +1199,7 @@ export function FmLab() {
                             className={`rounded px-2 py-0.5 font-medium capitalize ${
                               config.message.samplingMode === sm
                                 ? 'bg-blue-600 text-white'
-                                : 'text-slate-600'
+                                : 'text-slate-600 dark:text-slate-400'
                             }`}
                           >
                             {sm}
@@ -1219,7 +1219,7 @@ export function FmLab() {
                         onChange={(v) => updateMessage('customSampleRateHz', v)}
                       />
                     ) : (
-                      <div className="font-mono text-[11px] text-slate-500 tabular-nums">
+                      <div className="font-mono text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
                         Auto oversampling: fs = {analysis.fs.toLocaleString()} Hz (N ={' '}
                         {analysis.t.length})
                       </div>
@@ -1248,13 +1248,13 @@ export function FmLab() {
                     messageBandwidthHz={audioBandwidthHz}
                     onMessageBandwidthChange={setAudioBandwidthHz}
                   />
-                  <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2">
-                    <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                  <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3 space-y-2">
+                    <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
                       <input
                         type="checkbox"
                         checked={audioNormalize}
                         onChange={(e) => setAudioNormalize(e.target.checked)}
-                        className="rounded border-slate-300 text-blue-600"
+                        className="rounded border-slate-300 dark:border-slate-600/70 text-blue-600 dark:text-sky-400"
                       />
                       <span>Normalize peak audio amplitude before FM</span>
                     </label>
@@ -1302,20 +1302,20 @@ export function FmLab() {
               )}
 
               {/* Read-only TX Coupling Context in Stage 1 */}
-              <div className="rounded-md border border-blue-200 bg-blue-50/60 p-3 text-xs space-y-1.5">
+              <div className="rounded-md border border-blue-200 dark:border-sky-400/30 bg-blue-50/60 dark:bg-sky-500/12 p-3 text-xs space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold text-blue-950">
+                  <span className="font-semibold text-blue-950 dark:text-sky-100">
                     Active Stage 2 TX Parameters
                   </span>
                   <button
                     type="button"
                     onClick={() => setActiveStage('tx')}
-                    className="text-[11px] font-semibold text-blue-700 hover:underline"
+                    className="text-[11px] font-semibold text-blue-700 dark:text-sky-300 hover:underline"
                   >
                     Configure TX →
                   </button>
                 </div>
-                <div className="font-mono text-[11px] text-blue-900 tabular-nums">
+                <div className="font-mono text-[11px] text-blue-900 dark:text-sky-200 tabular-nums">
                   fc = {fc} Hz · φc = {config.tx.carrierPhaseDeg}° · kf ={' '}
                   {config.tx.kfHzPerV.toFixed(1)} Hz/V ·{' '}
                   {analysis.isSingleTone
@@ -1329,20 +1329,20 @@ export function FmLab() {
           {/* STAGE 2: FM Transmitter (Fed Automatically by Stage 1) */}
           {activeStage === 'tx' && (
             <div className="space-y-4">
-              <div className="rounded-md border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700 space-y-1">
+              <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3 text-xs text-slate-700 dark:text-slate-300 space-y-1">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold text-slate-900">
+                  <span className="font-semibold text-slate-900 dark:text-slate-100">
                     Connected Input: Stage 1 Message m(t)
                   </span>
                   <button
                     type="button"
                     onClick={() => setActiveStage('analysis')}
-                    className="text-[11px] font-semibold text-blue-700 hover:underline"
+                    className="text-[11px] font-semibold text-blue-700 dark:text-sky-300 hover:underline"
                   >
                     Edit Source
                   </button>
                 </div>
-                <div className="font-mono text-[11px] text-slate-600 tabular-nums">
+                <div className="font-mono text-[11px] text-slate-600 dark:text-slate-400 tabular-nums">
                   Source: {inputSource.toUpperCase()} · Am_peak ={' '}
                   {analysis.messageAmplitudeV.toFixed(2)} V · W ={' '}
                   {analysis.messageBandwidthHz.toFixed(0)} Hz · fs ={' '}
@@ -1351,15 +1351,15 @@ export function FmLab() {
               </div>
 
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                   2. FM Transmitter Method
                 </span>
-                <span className="rounded bg-blue-50 px-2 py-0.5 font-mono text-[10px] font-semibold text-blue-700">
+                <span className="rounded bg-blue-50 dark:bg-sky-500/12 px-2 py-0.5 font-mono text-[10px] font-semibold text-blue-700 dark:text-sky-300">
                   Stage 2
                 </span>
               </div>
 
-              <div className="grid grid-cols-2 gap-1 rounded-md bg-slate-100 p-1">
+              <div className="grid grid-cols-2 gap-1 rounded-md bg-slate-100 dark:bg-[#1E293B] p-1">
                 {(
                   [
                     { id: 'direct-vco', label: 'Direct FM (VCO)' },
@@ -1372,8 +1372,8 @@ export function FmLab() {
                     onClick={() => updateTx('method', m.id)}
                     className={`rounded px-2 py-1.5 text-xs font-semibold transition-colors ${
                       config.tx.method === m.id
-                        ? 'bg-white text-blue-700 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
+                        ? 'bg-white dark:bg-[#131C2E] text-blue-700 dark:text-sky-300 shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                     }`}
                   >
                     {m.label}
@@ -1381,8 +1381,8 @@ export function FmLab() {
                 ))}
               </div>
 
-              <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2.5">
-                <div className="text-[11px] font-semibold text-slate-800">
+              <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3 space-y-2.5">
+                <div className="text-[11px] font-semibold text-slate-800 dark:text-slate-200">
                   Carrier &amp; Frequency Sensitivity
                 </div>
                 <ControlSlider
@@ -1453,8 +1453,8 @@ export function FmLab() {
               </div>
 
               {config.tx.method === 'direct-vco' ? (
-                <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2.5">
-                  <div className="text-[11px] font-semibold text-slate-800">
+                <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3 space-y-2.5">
+                  <div className="text-[11px] font-semibold text-slate-800 dark:text-slate-200">
                     Direct VCO-Based FM Parameters
                   </div>
                   <ControlSlider
@@ -1467,12 +1467,12 @@ export function FmLab() {
                     decimals={2}
                     onChange={(v) => updateTx('directMessageGain', v)}
                   />
-                  <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                  <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
                     <input
                       type="checkbox"
                       checked={config.tx.linkVcoCenterToFc}
                       onChange={(e) => updateTx('linkVcoCenterToFc', e.target.checked)}
-                      className="rounded border-slate-300 text-blue-600"
+                      className="rounded border-slate-300 dark:border-slate-600/70 text-blue-600 dark:text-sky-400"
                     />
                     <span>Link VCO center freq to fc ({fc} Hz)</span>
                   </label>
@@ -1520,8 +1520,8 @@ export function FmLab() {
                   />
                 </div>
               ) : (
-                <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2.5">
-                  <div className="text-[11px] font-semibold text-slate-800">
+                <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3 space-y-2.5">
+                  <div className="text-[11px] font-semibold text-slate-800 dark:text-slate-200">
                     Indirect Armstrong FM Chain (Integrator → Quad NBFM → Multipliers → Mixer)
                   </div>
                   <ControlSlider
@@ -1564,12 +1564,12 @@ export function FmLab() {
                     decimals={2}
                     onChange={(v) => updateTx('armstrongIntegratorGain', v)}
                   />
-                  <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer pt-0.5">
+                  <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer pt-0.5">
                     <input
                       type="checkbox"
                       checked={config.tx.armstrongLinkToKf}
                       onChange={(e) => updateTx('armstrongLinkToKf', e.target.checked)}
-                      className="rounded border-slate-300 text-blue-600"
+                      className="rounded border-slate-300 dark:border-slate-600/70 text-blue-600 dark:text-sky-400"
                     />
                     <span>
                       Auto-scale NBFM β0 = β/M ({(tx.betaF / Math.max(1, armstrongCumulativeM)).toFixed(3)})
@@ -1588,12 +1588,12 @@ export function FmLab() {
                     />
                   )}
 
-                  <div className="rounded border border-slate-200 bg-white p-2.5 space-y-2">
+                  <div className="rounded border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-2.5 space-y-2">
                     <div className="flex items-center justify-between text-[11px]">
-                      <span className="font-semibold text-slate-700">
+                      <span className="font-semibold text-slate-700 dark:text-slate-300">
                         Frequency Multiplier Stages (M = {armstrongCumulativeM}×)
                       </span>
-                      <div className="inline-flex rounded border border-slate-200 bg-slate-50 p-0.5">
+                      <div className="inline-flex rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-0.5">
                         {([1, 2, 3] as const).map((n) => (
                           <button
                             key={n}
@@ -1602,7 +1602,7 @@ export function FmLab() {
                             className={`rounded px-2 py-0.5 text-[10px] font-semibold ${
                               config.tx.armstrongNumStages === n
                                 ? 'bg-blue-600 text-white'
-                                : 'text-slate-600'
+                                : 'text-slate-600 dark:text-slate-400'
                             }`}
                           >
                             {n} Stage{n > 1 ? 's' : ''}
@@ -1646,12 +1646,12 @@ export function FmLab() {
                     )}
                   </div>
 
-                  <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                  <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
                     <input
                       type="checkbox"
                       checked={config.tx.armstrongLinkFinalToFc}
                       onChange={(e) => updateTx('armstrongLinkFinalToFc', e.target.checked)}
-                      className="rounded border-slate-300 text-blue-600"
+                      className="rounded border-slate-300 dark:border-slate-600/70 text-blue-600 dark:text-sky-400"
                     />
                     <span>Link Mixer output carrier to fc ({fc} Hz)</span>
                   </label>
@@ -1681,13 +1681,13 @@ export function FmLab() {
               )}
 
               <div>
-                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                   Spectrum Window
                 </label>
                 <select
                   value={config.tx.windowType}
                   onChange={(e) => updateTx('windowType', e.target.value as WindowType)}
-                  className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900"
+                  className="w-full rounded border border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] px-2 py-1 text-xs text-slate-900 dark:text-slate-100"
                 >
                   <option value="hann">Hann</option>
                   <option value="rectangular">Rectangular</option>
@@ -1699,11 +1699,11 @@ export function FmLab() {
           {/* STAGE 3: Communication Channel (Fed Automatically by Stage 2) */}
           {activeStage === 'channel' && (
             <div className="space-y-4">
-              <div className="rounded-md border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700 space-y-1">
-                <div className="font-semibold text-slate-900">
+              <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3 text-xs text-slate-700 dark:text-slate-300 space-y-1">
+                <div className="font-semibold text-slate-900 dark:text-slate-100">
                   Connected Input: Stage 2 Transmitted Signal s_FM(t)
                 </div>
-                <div className="font-mono text-[11px] text-slate-600 tabular-nums">
+                <div className="font-mono text-[11px] text-slate-600 dark:text-slate-400 tabular-nums">
                   Method: {tx.method === 'direct-vco' ? 'Direct VCO FM' : 'Indirect Armstrong FM'} ·
                   fc = {fc} Hz · P_tx = {tx.stats.transmitted.meanPowerW.toFixed(4)} W · B_Carson ={' '}
                   {tx.carsonBandwidthHz.toFixed(1)} Hz
@@ -1711,10 +1711,10 @@ export function FmLab() {
               </div>
 
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                   3. Communication Channel
                 </span>
-                <span className="rounded bg-blue-50 px-2 py-0.5 font-mono text-[10px] font-semibold text-blue-700">
+                <span className="rounded bg-blue-50 dark:bg-sky-500/12 px-2 py-0.5 font-mono text-[10px] font-semibold text-blue-700 dark:text-sky-300">
                   Stage 3
                 </span>
               </div>
@@ -1807,11 +1807,11 @@ export function FmLab() {
           {/* STAGE 4: FM Receiver (Fed Automatically by Shared Channel Output r(t)) */}
           {activeStage === 'receiver' && (
             <div className="space-y-4">
-              <div className="rounded-md border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700 space-y-1">
-                <div className="font-semibold text-slate-900">
+              <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3 text-xs text-slate-700 dark:text-slate-300 space-y-1">
+                <div className="font-semibold text-slate-900 dark:text-slate-100">
                   Connected Input: Shared Channel Output r(t)
                 </div>
-                <div className="font-mono text-[11px] text-slate-600 tabular-nums">
+                <div className="font-mono text-[11px] text-slate-600 dark:text-slate-400 tabular-nums">
                   Channel → Parallel [PLL ∥ FM Disc] · P_rx ={' '}
                   {channel.stats.finalOutput.meanPowerW.toFixed(4)} W · SNR ={' '}
                   {Number.isFinite(channel.rawChannel.measuredSnrDb)
@@ -1821,15 +1821,15 @@ export function FmLab() {
               </div>
 
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                   4. FM Receiver Branch
                 </span>
-                <span className="rounded bg-blue-50 px-2 py-0.5 font-mono text-[10px] font-semibold text-blue-700">
+                <span className="rounded bg-blue-50 dark:bg-sky-500/12 px-2 py-0.5 font-mono text-[10px] font-semibold text-blue-700 dark:text-sky-300">
                   Stage 4
                 </span>
               </div>
 
-              <div className="grid grid-cols-3 gap-1 rounded-md bg-slate-100 p-1">
+              <div className="grid grid-cols-3 gap-1 rounded-md bg-slate-100 dark:bg-[#1E293B] p-1">
                 {(
                   [
                     { id: 'pll', label: 'PLL' },
@@ -1843,8 +1843,8 @@ export function FmLab() {
                     onClick={() => setReceiverMode(m.id)}
                     className={`rounded px-2 py-1 text-[11px] font-semibold transition-colors ${
                       receiverMode === m.id
-                        ? 'bg-white text-blue-700 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
+                        ? 'bg-white dark:bg-[#131C2E] text-blue-700 dark:text-sky-300 shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                     }`}
                   >
                     {m.label}
@@ -1854,25 +1854,25 @@ export function FmLab() {
 
               {receiverMode === 'pll' && (
                 <div className="space-y-3">
-                  <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2.5">
-                    <div className="text-[11px] font-semibold text-slate-800">
+                  <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3 space-y-2.5">
+                    <div className="text-[11px] font-semibold text-slate-800 dark:text-slate-200">
                       Front-End Limiter &amp; VCO Initialization
                     </div>
-                    <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                    <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
                       <input
                         type="checkbox"
                         checked={config.pll.limiterEnabled}
                         onChange={(e) => updatePll('limiterEnabled', e.target.checked)}
-                        className="rounded border-slate-300 text-blue-600"
+                        className="rounded border-slate-300 dark:border-slate-600/70 text-blue-600 dark:text-sky-400"
                       />
                       <span>Hard Amplitude Limiter (strip AM/noise)</span>
                     </label>
-                    <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                    <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
                       <input
                         type="checkbox"
                         checked={config.pll.linkInitFreqToFc}
                         onChange={(e) => updatePll('linkInitFreqToFc', e.target.checked)}
-                        className="rounded border-slate-300 text-blue-600"
+                        className="rounded border-slate-300 dark:border-slate-600/70 text-blue-600 dark:text-sky-400"
                       />
                       <span>Link initial NCO freq to TX fc ({fc} Hz)</span>
                     </label>
@@ -1910,12 +1910,12 @@ export function FmLab() {
                     />
                   </div>
 
-                  <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2.5">
+                  <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3 space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-semibold text-slate-800">
+                      <span className="text-[11px] font-semibold text-slate-800 dark:text-slate-200">
                         Type-2 Loop Filter Dynamics
                       </span>
-                      <div className="inline-flex rounded border border-slate-200 bg-white p-0.5 text-[10px]">
+                      <div className="inline-flex rounded border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-0.5 text-[10px]">
                         {(
                           [
                             { id: 'bw-damping', label: 'fn / ζ' },
@@ -1929,7 +1929,7 @@ export function FmLab() {
                             className={`rounded px-1.5 py-0.5 font-medium ${
                               config.pll.paramMode === pm.id
                                 ? 'bg-blue-600 text-white'
-                                : 'text-slate-600'
+                                : 'text-slate-600 dark:text-slate-400'
                             }`}
                           >
                             {pm.label}
@@ -2008,8 +2008,8 @@ export function FmLab() {
                     />
                   </div>
 
-                  <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2.5">
-                    <div className="text-[11px] font-semibold text-slate-800">
+                  <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3 space-y-2.5">
+                    <div className="text-[11px] font-semibold text-slate-800 dark:text-slate-200">
                       Baseband Filters, DC Restoration &amp; Gain
                     </div>
                     <ControlSlider
@@ -2032,12 +2032,12 @@ export function FmLab() {
                       decimals={0}
                       onChange={(v) => updatePll('outputLpfCutoffHz', v)}
                     />
-                    <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                    <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
                       <input
                         type="checkbox"
                         checked={config.pll.dcRestorationEnabled}
                         onChange={(e) => updatePll('dcRestorationEnabled', e.target.checked)}
-                        className="rounded border-slate-300 text-blue-600"
+                        className="rounded border-slate-300 dark:border-slate-600/70 text-blue-600 dark:text-sky-400"
                       />
                       <span>Center Frequency Drift Removal (DC Restore)</span>
                     </label>
@@ -2069,18 +2069,18 @@ export function FmLab() {
 
               {receiverMode === 'discriminator' && (
                 <div className="space-y-3">
-                  <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2.5">
-                    <div className="text-[11px] font-semibold text-slate-800">
+                  <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3 space-y-2.5">
+                    <div className="text-[11px] font-semibold text-slate-800 dark:text-slate-200">
                       Discriminator Architecture &amp; RF Front-End
                     </div>
                     <div>
-                      <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                      <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                         Discriminator Type
                       </label>
                       <select
                         value={config.discriminator.type}
                         onChange={(e) => updateDisc('type', e.target.value as FmDiscType)}
-                        className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900"
+                        className="w-full rounded border border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] px-2 py-1 text-xs text-slate-900 dark:text-slate-100"
                       >
                         <option value="phase-diff">Phase-Difference (Analytic dθ/dt)</option>
                         <option value="diff-envelope">
@@ -2089,12 +2089,12 @@ export function FmLab() {
                         <option value="quadrature">Quadrature Delay-Line Detector</option>
                       </select>
                     </div>
-                    <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                    <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
                       <input
                         type="checkbox"
                         checked={config.discriminator.limiterEnabled}
                         onChange={(e) => updateDisc('limiterEnabled', e.target.checked)}
-                        className="rounded border-slate-300 text-blue-600"
+                        className="rounded border-slate-300 dark:border-slate-600/70 text-blue-600 dark:text-sky-400"
                       />
                       <span>Hard Amplitude Limiter + Zonal Filter</span>
                     </label>
@@ -2132,32 +2132,32 @@ export function FmLab() {
                     />
                   </div>
 
-                  <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2.5">
-                    <div className="text-[11px] font-semibold text-slate-800">
+                  <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3 space-y-2.5">
+                    <div className="text-[11px] font-semibold text-slate-800 dark:text-slate-200">
                       Baseband LPF &amp; DC Drift Removal
                     </div>
                     <div className="grid grid-cols-2 gap-2">
                       <div>
-                        <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                        <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                           LPF Architecture
                         </label>
                         <select
                           value={config.discriminator.lpfType}
                           onChange={(e) => updateDisc('lpfType', e.target.value as FmFilterType)}
-                          className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900"
+                          className="w-full rounded border border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] px-2 py-1 text-xs text-slate-900 dark:text-slate-100"
                         >
                           <option value="fir-blackman">Zero-Phase FIR</option>
                           <option value="butterworth">Butterworth IIR</option>
                         </select>
                       </div>
                       <div>
-                        <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                        <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                           Filter Order
                         </label>
                         <select
                           value={config.discriminator.lpfOrder}
                           onChange={(e) => updateDisc('lpfOrder', Number(e.target.value))}
-                          className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900"
+                          className="w-full rounded border border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] px-2 py-1 text-xs text-slate-900 dark:text-slate-100"
                         >
                           {[2, 4, 6, 8].map((ord) => (
                             <option key={ord} value={ord}>
@@ -2177,12 +2177,12 @@ export function FmLab() {
                       decimals={0}
                       onChange={(v) => updateDisc('outputLpfCutoffHz', v)}
                     />
-                    <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                    <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
                       <input
                         type="checkbox"
                         checked={config.discriminator.dcRestorationEnabled}
                         onChange={(e) => updateDisc('dcRestorationEnabled', e.target.checked)}
-                        className="rounded border-slate-300 text-blue-600"
+                        className="rounded border-slate-300 dark:border-slate-600/70 text-blue-600 dark:text-sky-400"
                       />
                       <span>Enable Center Frequency / DC Restoration</span>
                     </label>
@@ -2214,11 +2214,11 @@ export function FmLab() {
 
               {receiverMode === 'comparison' && (
                 <div className="space-y-3">
-                  <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2.5">
-                    <div className="text-[11px] font-semibold text-slate-800">
+                  <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3 space-y-2.5">
+                    <div className="text-[11px] font-semibold text-slate-800 dark:text-slate-200">
                       PLL vs. Discriminator Quick Stress Controls
                     </div>
-                    <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                    <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
                       <input
                         type="checkbox"
                         checked={config.pll.limiterEnabled}
@@ -2230,7 +2230,7 @@ export function FmLab() {
                             discriminator: { ...prev.discriminator, limiterEnabled: v },
                           }));
                         }}
-                        className="rounded border-slate-300 text-blue-600"
+                        className="rounded border-slate-300 dark:border-slate-600/70 text-blue-600 dark:text-sky-400"
                       />
                       <span>Shared Hard Amplitude Limiter</span>
                     </label>
@@ -2255,13 +2255,13 @@ export function FmLab() {
                       onChange={(v) => updatePll('initialPhaseDeg', v)}
                     />
                     <div>
-                      <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                      <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                         Discriminator Architecture
                       </label>
                       <select
                         value={config.discriminator.type}
                         onChange={(e) => updateDisc('type', e.target.value as FmDiscType)}
-                        className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900"
+                        className="w-full rounded border border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] px-2 py-1 text-xs text-slate-900 dark:text-slate-100"
                       >
                         <option value="phase-diff">Phase-Difference (Analytic dθ/dt)</option>
                         <option value="diff-envelope">
@@ -2280,12 +2280,12 @@ export function FmLab() {
                       decimals={0}
                       onChange={(v) => updateDisc('bandpassBandwidthHz', v)}
                     />
-                    <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                    <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
                       <input
                         type="checkbox"
                         checked={config.discriminator.dcRestorationEnabled}
                         onChange={(e) => updateDisc('dcRestorationEnabled', e.target.checked)}
-                        className="rounded border-slate-300 text-blue-600"
+                        className="rounded border-slate-300 dark:border-slate-600/70 text-blue-600 dark:text-sky-400"
                       />
                       <span>Discriminator DC Restoration</span>
                     </label>
@@ -2313,8 +2313,8 @@ export function FmLab() {
 
           {/* Test Suite Sidebar */}
           {activeStage === 'tests' && (
-            <div className="space-y-3 text-xs text-slate-600 leading-relaxed">
-              <div className="font-semibold text-slate-900">FM Verification Console</div>
+            <div className="space-y-3 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+              <div className="font-semibold text-slate-900 dark:text-slate-100">FM Verification Console</div>
               <p>
                 Executes deterministic FM law, Stage 1 integral/frequency analysis, Direct VCO vs.
                 Armstrong Indirect TX equivalence, multi-stage multiplier scaling, channel
@@ -2364,11 +2364,11 @@ export function FmLab() {
           {activeStage === 'receiver' && (
             <div className="space-y-4">
               {/* Sub-mode switcher bar on main panel for rapid switching */}
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5">
-                <div className="text-xs font-medium text-slate-700">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] px-4 py-2.5 shadow-[var(--card-shadow)]">
+                <div className="text-xs font-medium text-slate-700 dark:text-slate-300">
                   Parallel FM Receiver Architecture View (Shared r(t) Input)
                 </div>
-                <div className="flex flex-wrap items-center gap-1 rounded-md bg-slate-100 p-0.5">
+                <div className="flex flex-wrap items-center gap-1 rounded-md bg-slate-100 dark:bg-[#1E293B] p-0.5">
                   {(
                     [
                       { id: 'pll', label: 'PLL FM Demodulator' },
@@ -2382,8 +2382,8 @@ export function FmLab() {
                       onClick={() => setReceiverMode(m.id)}
                       className={`rounded px-2.5 py-1 text-xs font-medium ${
                         receiverMode === m.id
-                          ? 'bg-white text-blue-700 shadow-xs'
-                          : 'text-slate-600 hover:text-slate-900'
+                          ? 'bg-white dark:bg-[#131C2E] text-blue-700 dark:text-sky-300 shadow-xs'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                       }`}
                     >
                       {m.label}
@@ -2471,7 +2471,7 @@ export function FmLab() {
           )}
 
           {activeStage === 'tests' && (
-            <div className="rounded-lg border border-slate-200 bg-white p-5">
+            <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-5 shadow-[var(--card-shadow)]">
               <TestReportPanel
                 title={`Frequency Modulation (FM) Verification Suite (${testReport.length} Test Cases)`}
                 subtitle="Executed directly against Stage 1 integral/frequency analysis, Direct VCO / Armstrong Indirect transmitters, channel impairments, Type-2 PLL, 3 FM discriminators, and full audio/video pipelines."
@@ -2485,19 +2485,19 @@ export function FmLab() {
       </div>
 
       {/* Bottom Guided Experiments, Test Suite & Theory */}
-      <section className="rounded-lg border border-slate-200 bg-white">
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 px-5 py-3">
-          <h2 className="text-sm font-semibold text-slate-900">
+      <section className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] shadow-[var(--card-shadow)]">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-700/60 px-5 py-3">
+          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
             FM Guided Experiments, Verification Suite &amp; Theory
           </h2>
-          <div className="flex items-center gap-1 rounded-md bg-slate-100 p-1">
+          <div className="flex items-center gap-1 rounded-md bg-slate-100 dark:bg-[#1E293B] p-1">
             <button
               type="button"
               onClick={() => setBottomTab('experiments')}
               className={`flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium whitespace-nowrap ${
                 bottomTab === 'experiments'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
               }`}
             >
               <FlaskConical className="h-3.5 w-3.5" />
@@ -2508,8 +2508,8 @@ export function FmLab() {
               onClick={() => setBottomTab('tests')}
               className={`flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium whitespace-nowrap ${
                 bottomTab === 'tests'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
               }`}
             >
               <ClipboardCheck className="h-3.5 w-3.5" />
@@ -2520,8 +2520,8 @@ export function FmLab() {
               onClick={() => setBottomTab('theory')}
               className={`flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium whitespace-nowrap ${
                 bottomTab === 'theory'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
               }`}
             >
               <BookOpen className="h-3.5 w-3.5" />
@@ -2538,33 +2538,33 @@ export function FmLab() {
                   key={exp.id}
                   className={`flex flex-col justify-between rounded-md border p-4 transition-colors ${
                     activeExpId === exp.id
-                      ? 'border-blue-600 bg-blue-50/40'
-                      : 'border-slate-200 bg-slate-50/70'
+                      ? 'border-blue-600 dark:border-sky-400 bg-blue-50/40 dark:bg-sky-500/10'
+                      : 'border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80'
                   }`}
                 >
                   <div className="space-y-2 text-xs leading-relaxed">
-                    <h3 className="text-sm font-semibold text-slate-900">{exp.title}</h3>
-                    <p className="text-slate-700">
-                      <span className="font-semibold text-slate-900">Objective: </span>
+                    <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">{exp.title}</h3>
+                    <p className="text-slate-700 dark:text-slate-300">
+                      <span className="font-semibold text-slate-900 dark:text-slate-100">Objective: </span>
                       {exp.objective}
                     </p>
-                    <p className="text-slate-600">
-                      <span className="font-semibold text-slate-900">Instructions: </span>
+                    <p className="text-slate-600 dark:text-slate-400">
+                      <span className="font-semibold text-slate-900 dark:text-slate-100">Instructions: </span>
                       {exp.instructions}
                     </p>
-                    <p className="text-slate-700">
-                      <span className="font-semibold text-slate-900">Expected Observation: </span>
+                    <p className="text-slate-700 dark:text-slate-300">
+                      <span className="font-semibold text-slate-900 dark:text-slate-100">Expected Observation: </span>
                       {exp.expectedObservation}
                     </p>
-                    <p className="text-slate-600">
-                      <span className="font-semibold text-slate-900">Explanation: </span>
+                    <p className="text-slate-600 dark:text-slate-400">
+                      <span className="font-semibold text-slate-900 dark:text-slate-100">Explanation: </span>
                       {exp.explanation}
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={exp.apply}
-                    className="mt-4 w-full rounded-md border border-blue-600 bg-white px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-50 transition-colors whitespace-nowrap"
+                    className="mt-4 w-full rounded-md border border-blue-600 dark:border-sky-400 bg-white dark:bg-[#131C2E] px-3 py-1.5 text-xs font-semibold text-blue-700 dark:text-sky-300 hover:bg-blue-50 dark:hover:bg-sky-500/15 transition-colors whitespace-nowrap"
                   >
                     Load Experiment
                   </button>
@@ -2586,14 +2586,14 @@ export function FmLab() {
           {bottomTab === 'theory' && (
             <div className="space-y-6">
               <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                <div className="rounded-md border border-slate-200 bg-slate-50 p-4">
-                  <div className="text-xs font-semibold text-slate-900 mb-3 flex items-center gap-1.5">
-                    <Radio className="h-3.5 w-3.5 text-blue-600" />
+                <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-4">
+                  <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 mb-3 flex items-center gap-1.5">
+                    <Radio className="h-3.5 w-3.5 text-blue-600 dark:text-sky-400" />
                     Stage 2: Direct VCO FM vs. Indirect Armstrong FM Transmitter
                   </div>
                   <svg
                     viewBox="0 0 540 120"
-                    className="w-full h-auto text-xs"
+                    className="w-full h-auto text-xs diagram-svg"
                     role="img"
                     aria-label="Direct VCO and Indirect Armstrong FM Transmitter Block Diagram"
                   >
@@ -2637,14 +2637,14 @@ export function FmLab() {
                   </svg>
                 </div>
 
-                <div className="rounded-md border border-slate-200 bg-slate-50 p-4">
-                  <div className="text-xs font-semibold text-slate-900 mb-3 flex items-center gap-1.5">
-                    <Waves className="h-3.5 w-3.5 text-emerald-600" />
+                <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-4">
+                  <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 mb-3 flex items-center gap-1.5">
+                    <Waves className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
                     Stage 4: Parallel PLL &amp; FM Discriminator Receivers
                   </div>
                   <svg
                     viewBox="0 0 540 120"
-                    className="w-full h-auto text-xs"
+                    className="w-full h-auto text-xs diagram-svg"
                     role="img"
                     aria-label="Parallel FM Receiver Block Diagram"
                   >
@@ -2691,12 +2691,12 @@ export function FmLab() {
 
               <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 text-xs leading-relaxed">
                 <div className="space-y-3 lg:col-span-7">
-                  <div className="rounded-md border border-slate-200 bg-slate-50 p-4 space-y-2">
-                    <h3 className="font-semibold text-slate-900 flex items-center gap-1.5">
-                      <Activity className="h-3.5 w-3.5 text-blue-600" />
+                  <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-4 space-y-2">
+                    <h3 className="font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                      <Activity className="h-3.5 w-3.5 text-blue-600 dark:text-sky-400" />
                       FM Signal Equations &amp; Bandwidth Rules
                     </h3>
-                    <div className="font-mono text-slate-900 space-y-1">
+                    <div className="font-mono text-slate-900 dark:text-slate-100 space-y-1">
                       <div>fi(t) = fc + kf m(t) · Δf(t) = kf m(t)</div>
                       <div>Δθ(t) = 2πkf ∫m(τ)dτ · θ_i(t) = 2πfct + φc + Δθ(t)</div>
                       <div>Sinusoid: βf = kf Am / fm = Δf / fm · Non-sinusoidal: D = Δf_max / W</div>
@@ -2705,17 +2705,17 @@ export function FmLab() {
                   </div>
                 </div>
 
-                <div className="lg:col-span-5 space-y-2 divide-y divide-slate-200 rounded-md border border-slate-200 p-4">
-                  <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                <div className="lg:col-span-5 space-y-2 divide-y divide-slate-200 dark:divide-slate-700/60 rounded-md border border-slate-200 dark:border-slate-700/60 p-4">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                     Receiver Architecture Contrast
                   </h3>
                   <div className="pt-2">
-                    <strong className="text-slate-900">PLL FM Demodulator:</strong> Tracks
+                    <strong className="text-slate-900 dark:text-slate-100">PLL FM Demodulator:</strong> Tracks
                     instantaneous carrier phase coherently; loop filter control voltage directly
                     recovers kf·m(t) while automatically rejecting static carrier frequency drift.
                   </div>
                   <div className="pt-2">
-                    <strong className="text-slate-900">FM Discriminator:</strong> Non-coherent
+                    <strong className="text-slate-900 dark:text-slate-100">FM Discriminator:</strong> Non-coherent
                     frequency-to-voltage conversion via Phase-Difference dθ/dt, RF Differentiator +
                     Envelope Detector, or Quadrature Delay-Line multiplication.
                   </div>

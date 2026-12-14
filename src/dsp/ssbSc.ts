@@ -24,9 +24,9 @@ export type SsbBpfType = 'fir-blackman' | 'butterworth' | 'chebyshev';
 export type SsbBpfWindowType = 'blackman' | 'hann' | 'hamming';
 export type SsbHilbertMode = 'analytic-fft' | 'fir-hilbert';
 export type SsbHilbertWindowType = 'kaiser' | 'blackman' | 'hamming';
-export type SsbCarrierRecoveryMode = 'pilot-pll' | 'suppressed-carrier';
+export type SsbCarrierRecoveryMode = 'blind-analytic-hos' | 'blind-spectral-fll';
 export type SsbCarrierRecoveryParamMode = 'bw-damping' | 'manual-pi';
-export type SsbLockStatus = 'LOCKED' | 'ACQUIRING' | 'UNLOCKED';
+export type SsbLockStatus = 'LOCKED' | 'TRACKING' | 'ACQUIRING' | 'UNLOCKED';
 export type SsbReceiverMode = 'coherent' | 'carrier-recovery' | 'usb-lsb-compare';
 
 export interface SsbScParams {
@@ -58,10 +58,6 @@ export interface SsbScParams {
   outputGain?: number; // Final TX output gain (default 1.0)
   method: SsbGenerationMethod;
   sideband: SsbSideband;
-
-  // Optional Low-Level Pilot Carrier (for Pilot-Assisted Carrier Recovery)
-  pilotEnabled?: boolean; // default false
-  pilotAmplitude?: number; // A_pilot (V), default 0.35
 
   // Method 1: Bandpass Filtering controls
   autoAlignFilter: boolean;
@@ -122,18 +118,17 @@ export interface SsbScParams {
   agcEnabled?: boolean;
   rxOutputGain?: number; // default 1.0
 
-  // Receiver 2 — Carrier Recovery Loop
-  carrierRecoveryMode?: SsbCarrierRecoveryMode; // default 'pilot-pll'
-  crInitFreqOffsetHz?: number; // Initial NCO offset from fc (Hz), default 0
+  // Receiver 2 — Blind Carrier Recovery Loop (Pure Suppressed Carrier)
+  carrierRecoveryMode?: SsbCarrierRecoveryMode; // default 'blind-analytic-hos'
+  crInitFreqOffsetHz?: number; // Initial NCO offset from LO center (Hz), default 0
   crInitPhaseDeg?: number; // Initial NCO phase offset (deg), default 0
   crFreqRangeHz?: number; // ±Delta f_max NCO clamp (Hz), default 400
   crPhaseDetectorGain?: number; // K_d multiplier, default 1.0
   crParamMode?: SsbCarrierRecoveryParamMode; // default 'bw-damping'
-  crLoopBandwidthHz?: number; // fn (Hz), default 18
+  crLoopBandwidthHz?: number; // fn (Hz), default 22
   crDampingFactor?: number; // zeta, default 0.85
   crKp?: number; // Manual proportional gain (rad/s)
   crKi?: number; // Manual integral gain (rad/s^2)
-  crPilotBpfBandwidthHz?: number; // Narrowband pilot extraction BPF width around fc (Hz), default 120
   crSimulationDurationSec?: number; // Dedicated carrier recovery simulation window (s)
   crAgcEnabled?: boolean; // default true
   crOutputCutoffHz?: number; // Baseband LPF cutoff in carrier recovery RX (Hz)
@@ -147,7 +142,7 @@ export interface SsbCarrierRecoveryStageResult {
   fs: number;
   referenceMessage: Float64Array;
   receivedInput: Float64Array;
-  acquisitionStageOut: Float64Array; // Pilot BPF output or Analytic baseband I-envelope
+  acquisitionStageOut: Float64Array; // Analytic Hilbert quadrature transform H{r(t)}
   phaseDetectorOut: Float64Array;
   loopFilterOutHz: Float64Array;
   ncoFreqHzTrace: Float64Array;
@@ -178,10 +173,13 @@ export interface SsbCarrierRecoveryStageResult {
   };
   diagnostics: {
     lockStatus: SsbLockStatus;
-    pilotDetected: boolean;
-    pilotRmsV: number;
+    blindObservable: boolean;
+    harmonicPeaksCount: number;
+    hosContrast: number;
     estimatedFreqHz: number;
+    estimatedPhaseDeg: number;
     targetRxCarrierFreqHz: number;
+    trueRxPhaseDeg: number;
     residualFreqErrHz: number;
     finalPhaseErrDeg: number;
     steadyStatePhaseErrDeg: number;
@@ -242,9 +240,6 @@ export interface SsbScMetrics {
   sidebandSuppressionDb: number;
   carrierSuppressionDb: number;
   residualCarrierV: number;
-  pilotEnabled: boolean;
-  pilotPowerW: number;
-  pilotToSsbRatioDb: number | null;
 
   messagePeakV: number;
   messageRmsV: number;
@@ -295,11 +290,10 @@ export interface SsbScResult {
   inPhaseBranch: Float64Array; // (Ac/2)*Gm*Gc*Gmod*m(t)*cos(...)
   quadratureBranch: Float64Array; // (Ac/2)*Gm*Gc*Gmod*m_hat(t)*sin(...)
 
-  // Transmitted signals (both USB & LSB available for comparison + active transmitted)
+  // Transmitted signals (pure suppressed carrier; both USB & LSB available for comparison)
   preOutputSsbSignal: Float64Array; // Active SSB prior to G_out scaling
   usbSignal: Float64Array;
   lsbSignal: Float64Array;
-  pilotSignal: Float64Array;
   transmittedSuppressed: Float64Array;
   transmitted: Float64Array;
 
@@ -315,7 +309,7 @@ export interface SsbScResult {
   recoveredMessage: Float64Array;
   coherentErrorWaveform: Float64Array;
 
-  // Carrier Recovery Stage (Pilot-PLL or Suppressed-Carrier)
+  // Blind Suppressed-Carrier Recovery Stage
   carrierRecoveryStage: SsbCarrierRecoveryStageResult;
 
   // USB vs LSB Comparative Result (identical TX/Channel/RX parameters)
@@ -337,7 +331,6 @@ export interface SsbScResult {
     inPhaseBranch: SignalSummaryStats;
     quadratureBranch: SignalSummaryStats;
     preOutputSsb: SignalSummaryStats;
-    pilot: SignalSummaryStats;
     transmitted: SignalSummaryStats;
   };
   channelStats: {
@@ -965,25 +958,40 @@ function runSsbCarrierRecoveryCore(args: {
   } = args;
 
   const N = received.length;
-  const mode: SsbCarrierRecoveryMode = params.carrierRecoveryMode ?? 'pilot-pll';
-  const pilotEnabled = Boolean(params.pilotEnabled);
+  const mode: SsbCarrierRecoveryMode = params.carrierRecoveryMode ?? 'blind-analytic-hos';
   const rxMultGain = params.rxMultiplierGain ?? 1.0;
   const rxOutGain = params.rxOutputGain ?? 1.0;
   const useAgc = params.crAgcEnabled ?? params.agcEnabled ?? true;
   const agcGain = useAgc ? effGain : 1;
   const normScale = 2 / Math.max(1e-6, agcGain * effTxTotalGain * Ac * rxMultGain);
 
+  // True RX values — ONLY used AFTER blind tracking finishes for error metrics & telemetry
   const targetRxCarrierFreqHz = fc + effChFreqOffsetHz;
+  const wrapPi = (rad: number) => {
+    let w = ((rad % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+    if (w > Math.PI) w -= 2 * Math.PI;
+    return w;
+  };
+  const wrapDeg = (deg: number) => {
+    let w = ((deg % 360) + 360) % 360;
+    if (w > 180) w -= 360;
+    return w;
+  };
+  const trueRxPhaseRad = wrapPi(phiC - effChPhaseRad);
+  const trueRxPhaseDeg = (trueRxPhaseRad * 180) / Math.PI;
+
+  // Strictly blind NCO starting configuration (no knowledge of channel offset or phase)
+  const nominalLoCenterHz = params.loFrequencyHz ?? fc;
   const initFreqOffset = params.crInitFreqOffsetHz ?? 0;
-  const initFreqHz = fc + initFreqOffset;
-  const initPhaseRad = ((params.crInitPhaseDeg ?? 0) * Math.PI) / 180;
-  const maxOffsetHz = Math.max(15, params.crFreqRangeHz ?? Math.max(250, fc * 0.25));
+  const initFreqHz = nominalLoCenterHz + initFreqOffset;
+  const initPhaseRad = (((params.loPhaseDeg ?? 0) + (params.crInitPhaseDeg ?? 0)) * Math.PI) / 180;
+  const maxOffsetHz = Math.max(15, params.crFreqRangeHz ?? Math.max(250, nominalLoCenterHz * 0.25));
   const maxDeltaOmega = (2 * Math.PI * maxOffsetHz) / fs;
-  const omegaNominal = (2 * Math.PI * fc) / fs;
+  const omegaNominal = (2 * Math.PI * nominalLoCenterHz) / fs;
   const pdGain = Math.max(0.1, params.crPhaseDetectorGain ?? 1.0);
 
   const paramMode: SsbCarrierRecoveryParamMode = params.crParamMode ?? 'bw-damping';
-  const fnHz = Math.max(0.5, params.crLoopBandwidthHz ?? 18);
+  const fnHz = Math.max(0.5, params.crLoopBandwidthHz ?? 22);
   const zeta = Math.max(0.1, params.crDampingFactor ?? 0.85);
   const derived = deriveSsbPllGainsFromBw(fnHz, zeta);
   const kpUsed =
@@ -993,6 +1001,155 @@ function runSsbCarrierRecoveryCore(args: {
   const effBw =
     paramMode === 'manual-pi' ? deriveSsbPllBwFromGains(kpUsed, kiUsed) : { fnHz, zeta };
 
+  // Stage 1: Blind Analytic Signal z_rx(t) = r(t) + j*H{r(t)}
+  const hilbRx = computeSymmetricPaddedHilbert(received);
+  const acquisitionStageOut = hilbRx;
+
+  // Stage 2: Blind Spectral-Structure Peak Spacing & 4th-Order HOS Contrast Scan
+  const fftN = Math.min(65536, Math.max(16384, nextPowerOfTwo(N * 4)));
+  const specRe = new Float64Array(fftN);
+  const specIm = new Float64Array(fftN);
+  const winDenom = Math.max(1, N - 1);
+  for (let i = 0; i < N; i++) {
+    const w = 0.5 * (1 - Math.cos((2 * Math.PI * i) / winDenom));
+    specRe[i] = received[i] * w;
+  }
+  fftInPlace(specRe, specIm, false);
+  const df = fs / fftN;
+  const halfFft = fftN >> 1;
+  const mag = new Float64Array(halfFft + 1);
+  for (let k = 0; k <= halfFft; k++) {
+    mag[k] = Math.hypot(specRe[k], specIm[k]);
+  }
+
+  const fSearchSpan = Math.max(4500, W * 1.5);
+  const fSearchLow =
+    params.sideband === 'USB'
+      ? Math.max(20, initFreqHz - maxOffsetHz - 300)
+      : Math.max(20, initFreqHz - maxOffsetHz - fSearchSpan);
+  const fSearchHigh =
+    params.sideband === 'USB'
+      ? Math.min(0.48 * fs, initFreqHz + maxOffsetHz + fSearchSpan)
+      : Math.min(0.48 * fs, initFreqHz + maxOffsetHz + 300);
+
+  const kLow = Math.max(2, Math.floor(fSearchLow / df));
+  const kHigh = Math.min(halfFft - 2, Math.ceil(fSearchHigh / df));
+  let maxMag = 0;
+  const bandMags: number[] = [];
+  for (let k = kLow; k <= kHigh; k++) {
+    if (mag[k] > maxMag) maxMag = mag[k];
+    bandMags.push(mag[k]);
+  }
+  bandMags.sort((a, b) => a - b);
+  const medianMag = bandMags.length > 0 ? bandMags[Math.floor(bandMags.length * 0.5)] : 0;
+  const peakThresh = Math.max(maxMag * 0.06, medianMag * 4.5);
+
+  const rawPeaks: Array<{ f: number; a: number }> = [];
+  for (let k = kLow; k <= kHigh; k++) {
+    if (mag[k] >= peakThresh && mag[k] >= mag[k - 1] && mag[k] >= mag[k + 1]) {
+      const denom = mag[k - 1] - 2 * mag[k] + mag[k + 1];
+      const delta = Math.abs(denom) > 1e-18 ? (0.5 * (mag[k - 1] - mag[k + 1])) / denom : 0;
+      const clampedDelta = Math.max(-0.5, Math.min(0.5, delta));
+      const fPeak = (k + clampedDelta) * df;
+      if (rawPeaks.length > 0 && fPeak - rawPeaks[rawPeaks.length - 1].f < 60) {
+        if (mag[k] > rawPeaks[rawPeaks.length - 1].a) {
+          rawPeaks[rawPeaks.length - 1] = { f: fPeak, a: mag[k] };
+        }
+      } else {
+        rawPeaks.push({ f: fPeak, a: mag[k] });
+      }
+    }
+  }
+  const strongPeaks = rawPeaks.filter((p) => p.a >= maxMag * 0.12);
+  const peaks = strongPeaks.length >= 2 ? strongPeaks : rawPeaks;
+  const harmonicPeaksCount = peaks.length;
+
+  let freqBlindObservable = false;
+  let fBlindEst = initFreqHz;
+  let outOfPullRange = false;
+
+  if (peaks.length >= 2) {
+    let minSp = Infinity;
+    for (let i = 1; i < peaks.length; i++) {
+      const sp = peaks[i].f - peaks[i - 1].f;
+      if (sp < minSp) minSp = sp;
+    }
+    const candidates =
+      params.sideband === 'USB'
+        ? [peaks[0].f - minSp, peaks[0].f - 0.5 * minSp]
+        : [peaks[peaks.length - 1].f + minSp, peaks[peaks.length - 1].f + 0.5 * minSp];
+    const inRange = candidates.filter((c) => Math.abs(c - initFreqHz) <= maxOffsetHz);
+    if (inRange.length > 0) {
+      inRange.sort((a, b) => Math.abs(a - initFreqHz) - Math.abs(b - initFreqHz));
+      fBlindEst = inRange[0];
+      freqBlindObservable = true;
+    } else {
+      outOfPullRange = true;
+    }
+  }
+
+  let rxPow = 0;
+  for (let i = 0; i < N; i++) rxPow += received[i] * received[i];
+  const rxMeanPow = Math.max(1e-8, rxPow / Math.max(1, N));
+  const rxRmsNorm = Math.sqrt(rxMeanPow * 2);
+
+  let hosObservable = false;
+  let hosContrast = 0;
+  let hosSign = 1;
+  let hosScale = 1;
+  let ambiguousQuadAxes = false;
+
+  if (mode === 'blind-analytic-hos' && freqBlindObservable) {
+    const startScan = Math.floor(N * 0.15);
+    const endScan = Math.floor(N * 0.85);
+    const kList: number[] = [];
+    for (let p = 0; p < 36; p++) {
+      const th = (p / 36) * Math.PI;
+      let s2 = 0;
+      let s4 = 0;
+      let cnt = 0;
+      for (let i = startScan; i < endScan; i += 4) {
+        const ang = 2 * Math.PI * fBlindEst * t[i] + th;
+        const zi = (received[i] * Math.cos(ang) + hilbRx[i] * Math.sin(ang)) / rxRmsNorm;
+        const z2 = zi * zi;
+        s2 += z2;
+        s4 += z2 * z2;
+        cnt++;
+      }
+      const m2 = s2 / Math.max(1, cnt);
+      const m4 = s4 / Math.max(1, cnt);
+      kList.push(m2 > 1e-8 ? m4 / (m2 * m2) : 0);
+    }
+    const minK = Math.min(...kList);
+    const maxK = Math.max(...kList);
+    const minIdx = kList.indexOf(minK);
+    hosContrast = maxK - minK;
+    ambiguousQuadAxes = maxK <= 3.2;
+
+    if (hosContrast >= 0.08) {
+      hosObservable = true;
+      const thMin = (minIdx / 36) * Math.PI;
+      const evalHosAt = (th: number) => {
+        let s = 0;
+        let c = 0;
+        for (let i = startScan; i < endScan; i += 4) {
+          const ang = 2 * Math.PI * fBlindEst * t[i] + th;
+          const cs = Math.cos(ang);
+          const sn = Math.sin(ang);
+          const ui = (received[i] * cs + hilbRx[i] * sn) / rxRmsNorm;
+          const uq = (hilbRx[i] * cs - received[i] * sn) / rxRmsNorm;
+          s += ui * uq * (ui * ui + uq * uq);
+          c++;
+        }
+        return s / Math.max(1, c);
+      };
+      const slopeAtEq = (evalHosAt(thMin + 0.15) - evalHosAt(thMin - 0.15)) / 0.3;
+      hosSign = slopeAtEq > 0 ? -1 : 1;
+      hosScale = Math.min(3.5, 1.0 / Math.max(0.25, Math.abs(slopeAtEq)));
+    }
+  }
+
+  // Stage 3: Closed-Loop Analytic FLL + 4th-Order HOS Phase NCO Loop
   const phaseDetectorOut = new Float64Array(N);
   const loopFilterOutHz = new Float64Array(N);
   const ncoFreqHzTrace = new Float64Array(N);
@@ -1001,147 +1158,95 @@ function runSsbCarrierRecoveryCore(args: {
   const trueRxCarrier = new Float64Array(N);
   const syncMultiplierOut = new Float64Array(N);
 
-  const wrapPi = (rad: number) => {
-    let w = ((rad % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
-    if (w > Math.PI) w -= 2 * Math.PI;
-    return w;
-  };
+  const kpStep = kpUsed / fs;
+  const kiStep = kiUsed / (fs * fs);
+  const fllScale = 180 / Math.max(1e-4, rxMeanPow);
+  const armCut = Math.min(nominalLoCenterHz * 0.4, Math.max(W * 1.4, 1500));
+  const alphaArm = Math.min(0.45, (2 * Math.PI * armCut) / fs);
+  const avgLen = Math.max(8, Math.round(0.004 * fs));
+  const hosRing = new Float64Array(avgLen);
+  let ringIdx = 0;
+  let ringSum = 0;
 
-  let acquisitionStageOut: Float64Array;
-  let pilotDetected = false;
-  let pilotRmsV = 0;
-  let limitationNote = '';
+  let vcoPhase = initPhaseRad;
+  let loopIntegrator = (2 * Math.PI * (initFreqHz - nominalLoCenterHz)) / fs;
+  loopIntegrator = Math.max(-maxDeltaOmega, Math.min(maxDeltaOmega, loopIntegrator));
+  let freqLp = initFreqHz;
+  let settledCnt = 0;
+  let handoffToHos = false;
+  let iPrev = 0;
+  let qPrev = 0;
+  let iLp = 0;
+  let qLp = 0;
 
-  if (mode === 'pilot-pll') {
-    // Narrowband pilot-extraction BPF centered at nominal carrier fc
-    const bpfBw = Math.max(30, Math.min(fc * 0.8, params.crPilotBpfBandwidthHz ?? 120));
-    const pilotSections = buildIirBandpassSections(
-      fs,
-      Math.max(5, fc - bpfBw * 0.5),
-      fc + bpfBw * 0.5,
-      4,
-      'butterworth'
-    );
-    acquisitionStageOut = applyZeroPhaseSections(received, pilotSections);
+  for (let n = 0; n < N; n++) {
+    const tn = t[n];
+    const refCarrierPhase = 2 * Math.PI * targetRxCarrierFreqHz * tn + trueRxPhaseRad;
+    trueRxCarrier[n] = Math.cos(refCarrierPhase);
 
-    const pilotStats = computeSignalStats(acquisitionStageOut);
-    pilotRmsV = pilotStats.rmsV;
-    const rxStats = computeSignalStats(received);
-    pilotDetected = pilotEnabled && pilotRmsV > Math.max(1e-4, rxStats.rmsV * 0.015);
+    // Log phase error & recovered carrier BEFORE advancing NCO phase
+    const phaseDiff = wrapPi(vcoPhase - refCarrierPhase);
+    phaseErrorDegTrace[n] = (phaseDiff * 180) / Math.PI;
+    const cRec = Math.cos(vcoPhase);
+    const sRec = Math.sin(vcoPhase);
+    recoveredCarrier[n] = cRec;
 
-    const pilotAmpEst = Math.max(1e-3, pilotRmsV * Math.SQRT2);
-    const kpStep = kpUsed / fs;
-    const kiStep = kiUsed / (fs * fs);
-    const pdLpfCutoff = Math.min(0.42 * fs, Math.max(40, effBw.fnHz * 4));
-    const alphaPd = Math.min(0.45, (2 * Math.PI * pdLpfCutoff) / fs);
+    // Complex analytic baseband rotation z_bb = (r + j*H{r}) * exp(-j*vcoPhase)
+    const zI = received[n] * cRec + hilbRx[n] * sRec;
+    const zQ = hilbRx[n] * cRec - received[n] * sRec;
+    iLp += alphaArm * (zI - iLp);
+    qLp += alphaArm * (zQ - qLp);
+    const fllRaw = Math.max(-2, Math.min(2, fllScale * (iPrev * qLp - qPrev * iLp)));
+    iPrev = iLp;
+    qPrev = qLp;
 
-    let vcoPhase = phiC - effChPhaseRad + initPhaseRad;
-    let loopIntegrator = (2 * Math.PI * (initFreqHz - fc)) / fs;
-    loopIntegrator = Math.max(-maxDeltaOmega, Math.min(maxDeltaOmega, loopIntegrator));
-    let pdSmooth = 0;
+    const uI = zI / rxRmsNorm;
+    const uQ = zQ / rxRmsNorm;
+    const eHos = hosSign * uI * uQ * (uI * uI + uQ * uQ) * hosScale;
+    ringSum -= hosRing[ringIdx];
+    hosRing[ringIdx] = eHos;
+    ringSum += eHos;
+    ringIdx = (ringIdx + 1) % avgLen;
+    const eSmooth = Math.max(-2, Math.min(2, ringSum / avgLen));
 
-    for (let n = 0; n < N; n++) {
-      const tn = t[n];
-      const refCarrierPhase = 2 * Math.PI * targetRxCarrierFreqHz * tn + phiC - effChPhaseRad;
-      trueRxCarrier[n] = Math.cos(refCarrierPhase);
-
-      const phaseDiff = wrapPi(vcoPhase - refCarrierPhase);
-      phaseErrorDegTrace[n] = (phaseDiff * 180) / Math.PI;
-
-      const cRec = Math.cos(vcoPhase);
-      recoveredCarrier[n] = cRec;
-
-      // Quadrature phase detector on extracted pilot:
-      // -2 * pilot(t) * sin(vcoPhase) ~ A_pilot * sin(theta_in - vcoPhase)
-      const pdRaw = (-2 * acquisitionStageOut[n] * Math.sin(vcoPhase)) / pilotAmpEst;
-      pdSmooth += alphaPd * (pdRaw - pdSmooth);
-      const err = pdGain * pdSmooth;
-      phaseDetectorOut[n] = err;
-
-      const nextInteg = loopIntegrator + kiStep * err;
-      loopIntegrator = Math.max(-maxDeltaOmega, Math.min(maxDeltaOmega, nextInteg));
-      const ctrlOmegaRaw = kpStep * err + loopIntegrator;
-      const ctrlOmegaClamped = Math.max(-maxDeltaOmega, Math.min(maxDeltaOmega, ctrlOmegaRaw));
-
-      const deltaTheta = omegaNominal + ctrlOmegaClamped;
-      vcoPhase += deltaTheta;
-
-      ncoFreqHzTrace[n] = (deltaTheta * fs) / (2 * Math.PI);
-      loopFilterOutHz[n] = (ctrlOmegaClamped * fs) / (2 * Math.PI);
-      syncMultiplierOut[n] = 2 * rxMultGain * received[n] * cRec;
+    let err = 0;
+    if (mode === 'blind-analytic-hos') {
+      if (freqBlindObservable) {
+        const fDiff = fBlindEst - freqLp;
+        if (!handoffToHos && Math.abs(fDiff) < 1.5) {
+          settledCnt++;
+          if (settledCnt > Math.round(0.005 * fs)) handoffToHos = true;
+        } else if (Math.abs(fDiff) > 8.0) {
+          handoffToHos = false;
+          settledCnt = 0;
+        }
+        err =
+          hosObservable && handoffToHos
+            ? pdGain * eSmooth
+            : pdGain * Math.max(-2, Math.min(2, 0.25 * fDiff));
+      } else {
+        err = 0;
+      }
+    } else {
+      // Blind Analytic Spectral-Centroid FLL (freq-only tracking toward spectral centroid)
+      err = pdGain * fllRaw * 0.25;
     }
 
-    limitationNote = pilotEnabled
-      ? 'Pilot-Assisted PLL tracks the injected low-level pilot tone around fc, resolving both carrier frequency drift and absolute phase (0° ambiguity).'
-      : 'Pilot carrier is currently OFF in Stage 1 (Transmitter). With pure suppressed-carrier SSB, no discrete carrier component exists at fc for the narrowband pilot PLL to lock onto — enable the Low-Level Pilot Carrier in Stage 1 or inspect Suppressed-Carrier mode.';
-  } else {
-    // Mode B: Blind Suppressed-Carrier SSB Frequency & Quadrature Tracking (No Pilot)
-    // Uses analytic signal z(t) = r(t) + j*H{r(t)} to track SSB spectral edge / centroid via FLL + quadrature envelope discriminator.
-    const hilbRx = computeSymmetricPaddedHilbert(received);
-    acquisitionStageOut = hilbRx;
-    const rxPower = Math.max(1e-6, computeSignalStats(received).meanPowerW);
+    phaseDetectorOut[n] = err;
 
-    const sideSign = params.sideband === 'USB' ? 1 : -1;
-    const armCutoff = Math.min(fc * 0.42, Math.max(W * 1.4, 80));
-    const alphaArm = Math.min(0.5, (2 * Math.PI * armCutoff) / fs);
-    let iPrev = 0;
-    let qPrev = 0;
-    let iLp = 0;
-    let qLp = 0;
+    const nextInteg = loopIntegrator + kiStep * err;
+    loopIntegrator = Math.max(-maxDeltaOmega, Math.min(maxDeltaOmega, nextInteg));
+    const ctrlOmegaRaw = kpStep * err + loopIntegrator;
+    const ctrlOmegaClamped = Math.max(-maxDeltaOmega, Math.min(maxDeltaOmega, ctrlOmegaRaw));
 
-    let vcoPhase = phiC - effChPhaseRad + initPhaseRad;
-    let loopIntegrator = (2 * Math.PI * (initFreqHz - fc)) / fs;
-    loopIntegrator = Math.max(-maxDeltaOmega, Math.min(maxDeltaOmega, loopIntegrator));
+    const deltaTheta = omegaNominal + ctrlOmegaClamped;
+    vcoPhase += deltaTheta;
 
-    const kpStep = (kpUsed * 0.65) / fs;
-    const kiStep = (kiUsed * 0.35) / (fs * fs);
-    const fllScale = 0.08 / Math.max(1e-4, rxPower);
-
-    for (let n = 0; n < N; n++) {
-      const tn = t[n];
-      const refCarrierPhase = 2 * Math.PI * targetRxCarrierFreqHz * tn + phiC - effChPhaseRad;
-      trueRxCarrier[n] = Math.cos(refCarrierPhase);
-
-      const phaseDiff = wrapPi(vcoPhase - refCarrierPhase);
-      phaseErrorDegTrace[n] = (phaseDiff * 180) / Math.PI;
-
-      const cRec = Math.cos(vcoPhase);
-      const sRec = -Math.sin(vcoPhase);
-      recoveredCarrier[n] = cRec;
-
-      // Complex baseband projection of analytic signal: z_bb = (r + j*H{r}) * exp(-j*vcoPhase)
-      const zI = received[n] * cRec - hilbRx[n] * sRec;
-      const zQ = received[n] * sRec + hilbRx[n] * cRec;
-      iLp += alphaArm * (zI - iLp);
-      qLp += alphaArm * (zQ - qLp);
-
-      // Cross-product FLL frequency discriminator on complex analytic baseband:
-      // proportional to instantaneous frequency offset (omega_sideband - omega_nco)
-      const crossFreqErr = iPrev * qLp - qPrev * iLp;
-      // Expected sideband centroid offset pulls NCO if biased; suppress overshoot gently
-      const normErr =
-        pdGain *
-        Math.max(-2, Math.min(2, fllScale * crossFreqErr - sideSign * 0.05 * ((iLp * qLp) / rxPower)));
-      phaseDetectorOut[n] = normErr;
-
-      iPrev = iLp;
-      qPrev = qLp;
-
-      const nextInteg = loopIntegrator + kiStep * normErr;
-      loopIntegrator = Math.max(-maxDeltaOmega, Math.min(maxDeltaOmega, nextInteg));
-      const ctrlOmegaRaw = kpStep * normErr + loopIntegrator;
-      const ctrlOmegaClamped = Math.max(-maxDeltaOmega, Math.min(maxDeltaOmega, ctrlOmegaRaw));
-
-      const deltaTheta = omegaNominal + ctrlOmegaClamped;
-      vcoPhase += deltaTheta;
-
-      ncoFreqHzTrace[n] = (deltaTheta * fs) / (2 * Math.PI);
-      loopFilterOutHz[n] = (ctrlOmegaClamped * fs) / (2 * Math.PI);
-      syncMultiplierOut[n] = 2 * rxMultGain * received[n] * cRec;
-    }
-
-    limitationNote =
-      'Theoretical Limitation (Suppressed-Carrier SSB): Unlike DSB-SC (where symmetric USB/LSB permit Costas locking onto fc), pure SSB has an asymmetric single sideband with no discrete carrier reference at fc. Blind FLL/analytic tracking drifts toward the sideband centroid (fc ± f_centroid) with unresolved carrier phase ambiguity unless a pilot tone is transmitted.';
+    const fInst = (deltaTheta * fs) / (2 * Math.PI);
+    ncoFreqHzTrace[n] = fInst;
+    freqLp += 0.02 * (fInst - freqLp);
+    loopFilterOutHz[n] = (ctrlOmegaClamped * fs) / (2 * Math.PI);
+    syncMultiplierOut[n] = 2 * rxMultGain * received[n] * cRec;
   }
 
   const outCutoff = Math.min(
@@ -1156,19 +1261,10 @@ function runSsbCarrierRecoveryCore(args: {
     params.lpfType
   );
 
-  // Remove pilot DC component in recoveredMessage when pilot is enabled
-  let pilotDcOffset = 0;
-  if (pilotEnabled) {
-    const startDc = Math.floor(N * 0.25);
-    let dcSum = 0;
-    for (let n = startDc; n < N; n++) dcSum += syncLpfOut[n];
-    pilotDcOffset = dcSum / Math.max(1, N - startDc);
-  }
-
   const recoveredMessage = new Float64Array(N);
   const errorWaveform = new Float64Array(N);
   for (let n = 0; n < N; n++) {
-    const rec = (syncLpfOut[n] - pilotDcOffset) * normScale * rxOutGain;
+    const rec = syncLpfOut[n] * normScale * rxOutGain;
     recoveredMessage[n] = rec;
     errorWaveform[n] = rec - referenceMessage[n];
   }
@@ -1184,17 +1280,44 @@ function runSsbCarrierRecoveryCore(args: {
   }
   const estimatedFreqHz = freqSum / tailCount;
   const steadyStatePhaseErrDeg = phaseSum / tailCount;
+
+  let freqVar = 0;
   let phaseVar = 0;
-  for (let n = tailStart; n < N; n++) {
-    const d = phaseErrorDegTrace[n] - steadyStatePhaseErrDeg;
-    phaseVar += d * d;
+  let estPhaseSin = 0;
+  let estPhaseCos = 0;
+  // Recover blind NCO phase offset by tracking cumulative vcoPhase relative to estimatedFreqHz
+  let blindNcoPhaseCum = initPhaseRad;
+  for (let n = 0; n < N; n++) {
+    if (n >= tailStart) {
+      const dfTail = ncoFreqHzTrace[n] - estimatedFreqHz;
+      freqVar += dfTail * dfTail;
+      const dpTail = phaseErrorDegTrace[n] - steadyStatePhaseErrDeg;
+      phaseVar += dpTail * dpTail;
+      const estPhAtN = blindNcoPhaseCum - 2 * Math.PI * estimatedFreqHz * t[n];
+      estPhaseSin += Math.sin(estPhAtN);
+      estPhaseCos += Math.cos(estPhAtN);
+    }
+    blindNcoPhaseCum += (2 * Math.PI * ncoFreqHzTrace[n]) / fs;
   }
+  const freqTailStd = Math.sqrt(freqVar / tailCount);
   const steadyStatePhaseStdDeg = Math.sqrt(phaseVar / tailCount);
+  const estimatedPhaseDeg = wrapDeg((Math.atan2(estPhaseSin, estPhaseCos) * 180) / Math.PI);
   const residualFreqErrHz = estimatedFreqHz - targetRxCarrierFreqHz;
   const finalPhaseErrDeg = N > 0 ? phaseErrorDegTrace[N - 1] : 0;
 
+  const skip = Math.max(
+    Math.floor(N * 0.35),
+    isExternal ? Math.floor(N * 0.1) : Math.round(fs / Math.max(10, params.messageFrequency))
+  );
+  const recMetrics = computeWaveformRecoveryMetrics(
+    referenceMessage,
+    recoveredMessage,
+    fs,
+    Math.min(Math.floor(N * 0.42), skip)
+  );
+
   let lockTimeMs: number | null = null;
-  const settleThreshDeg = 10.0;
+  const settleThreshDeg = 12.0;
   for (let k = 0; k < Math.floor(N * 0.85); k++) {
     let settled = true;
     const step = Math.max(1, Math.floor((N - k) / 40));
@@ -1210,34 +1333,88 @@ function runSsbCarrierRecoveryCore(args: {
     }
   }
 
+  // Strict 4-state lock classification: LOCKED, TRACKING, ACQUIRING, UNLOCKED
   let lockStatus: SsbLockStatus = 'UNLOCKED';
-  if (mode === 'pilot-pll') {
-    if (
-      pilotDetected &&
-      Math.abs(steadyStatePhaseErrDeg) < 12.0 &&
-      steadyStatePhaseStdDeg < 8.0 &&
-      Math.abs(residualFreqErrHz) < Math.max(6.0, effBw.fnHz * 0.4)
-    ) {
+  let limitationNote = '';
+  const freqSettled = freqTailStd <= 5.0 && Math.abs(residualFreqErrHz) <= 12.0;
+  const freqTight = freqTailStd <= 3.5 && Math.abs(residualFreqErrHz) <= 5.0;
+  const phaseTight =
+    Math.abs(steadyStatePhaseErrDeg) <= 12.0 &&
+    steadyStatePhaseStdDeg <= 8.0 &&
+    recMetrics.correlation > 0.7;
+
+  if (mode === 'blind-analytic-hos') {
+    if (!freqBlindObservable) {
+      lockStatus = 'UNLOCKED';
+      if (harmonicPeaksCount <= 1) {
+        limitationNote =
+          'Theoretical Limitation (Single-Tone Pure SSB-SC): A pure single-tone SSB transmission produces only a single spectral line at fc ± fm. Without harmonic structure or a pilot reference, no blind receiver can separate carrier frequency fc from message frequency fm or resolve absolute carrier phase — status remains UNLOCKED.';
+      } else if (outOfPullRange) {
+        limitationNote =
+          `Out-of-Range Carrier Drift: Spectral harmonic spacing falls outside the ±${maxOffsetHz.toFixed(0)} Hz NCO pull-in range around ${nominalLoCenterHz.toFixed(0)} Hz. Widen NCO Freq Range or re-center LO frequency.`;
+      } else {
+        limitationNote =
+          'Insufficient Spectral Structure: Blind harmonic spacing could not reliably identify the suppressed carrier edge above noise/interference.';
+      }
+    } else if (!hosObservable) {
+      if (freqSettled) {
+        lockStatus = 'TRACKING';
+        limitationNote =
+          `Frequency Tracking Only (Zero HOS Contrast = ${hosContrast.toFixed(3)}): Carrier frequency is estimated from spectral spacing, but message envelope/kurtosis lacks phase sensitivity (e.g., severe noise or Gaussian-like amplitude statistics), leaving phase unresolved.`;
+      } else {
+        lockStatus = 'UNLOCKED';
+        limitationNote =
+          `Low 4th-Order HOS Phase Contrast (${hosContrast.toFixed(3)}): Noise or signal statistics prevent blind carrier phase synchronization.`;
+      }
+    } else if (freqTight && phaseTight) {
       lockStatus = 'LOCKED';
+      limitationNote =
+        'Pure Suppressed-Carrier Blind Sync Achieved: Analytic harmonic spacing acquired carrier frequency (fc + Δf_ch) and 4th-order HOS phase tracking stabilized carrier phase with zero transmitted pilot.';
+    } else if (freqTight && steadyStatePhaseStdDeg <= 8.0 && Math.abs(steadyStatePhaseErrDeg) > 12.0) {
+      lockStatus = 'TRACKING';
+      if (Math.abs(Math.abs(steadyStatePhaseErrDeg) - 180) <= 22) {
+        limitationNote =
+          `Blind 180° Polarity Ambiguity (φ_err ≈ ${steadyStatePhaseErrDeg.toFixed(1)}°): Carrier frequency is locked and baseband waveform magnitude matches m(t), but blind suppressed-carrier HOS cannot distinguish +m(t) from −m(t) (180° carrier phase inversion).`;
+      } else if (ambiguousQuadAxes || Math.abs(Math.abs(steadyStatePhaseErrDeg) - 90) <= 28) {
+        limitationNote =
+          `Blind 90° Hilbert Quadrature Ambiguity (φ_err ≈ ${steadyStatePhaseErrDeg.toFixed(1)}°): Carrier frequency is locked, and HOS stabilized on the minimum-kurtosis axis. Because smooth sub-Gaussian m(t) and ±H{m(t)} share identical spectral magnitude, blind SSB phase recovery retains a 90°/180° quadrature ambiguity.`;
+      } else {
+        limitationNote =
+          `Frequency Tracking with Steady Phase Offset (${steadyStatePhaseErrDeg.toFixed(1)}°): Carrier frequency is locked, while finite-duration or band-folding asymmetry leaves a residual steady-state phase offset.`;
+      }
     } else if (
-      pilotDetected &&
-      (Math.abs(steadyStatePhaseErrDeg) < 35.0 ||
-        Math.abs(residualFreqErrHz) < Math.max(20.0, Math.abs(initFreqOffset) * 0.6))
+      Math.abs(fBlindEst - targetRxCarrierFreqHz) <= Math.max(15, effBw.fnHz) &&
+      (Math.abs(estimatedFreqHz - initFreqHz) > 0.8 ||
+        Math.abs(steadyStatePhaseErrDeg) < 90 ||
+        steadyStatePhaseStdDeg > 8.0)
     ) {
       lockStatus = 'ACQUIRING';
+      limitationNote =
+        `Loop Acquiring (${(N / fs * 1000).toFixed(0)} ms window, fn = ${effBw.fnHz.toFixed(1)} Hz): NCO frequency/phase is still pulling in toward the blind suppressed-carrier target — increase Simulation Duration or Loop Bandwidth (fn) for full steady-state lock.`;
+    } else {
+      lockStatus = 'UNLOCKED';
+      limitationNote =
+        'Blind Carrier Recovery Failed to Converge: Channel drift, interference, or low SNR prevented reliable carrier synchronization within the pull-in window.';
     }
-  } else if (
-    Math.abs(residualFreqErrHz) < Math.max(8.0, effBw.fnHz * 0.4) &&
-    steadyStatePhaseStdDeg < 12.0
-  ) {
-    lockStatus = 'ACQUIRING';
+  } else {
+    // blind-spectral-fll
+    if (freqSettled) {
+      lockStatus = 'TRACKING';
+      limitationNote =
+        'Blind Spectral-Centroid FLL Tracking (Frequency-Only): Complex analytic FLL pulls toward the SSB power centroid rather than the suppressed carrier edge fc, and lacks a phase detector — phase remains unresolved (no LOCKED state).';
+    } else if (
+      Math.abs(estimatedFreqHz - initFreqHz) > 2.0 &&
+      Math.abs(residualFreqErrHz) <= maxOffsetHz * 0.5
+    ) {
+      lockStatus = 'ACQUIRING';
+      limitationNote =
+        'Blind Spectral FLL Acquiring: Analytic cross-product frequency detector is slewing toward the sideband power centroid without carrier phase lock.';
+    } else {
+      lockStatus = 'UNLOCKED';
+      limitationNote =
+        'Theoretical Limitation (Blind Spectral FLL): In pure SSB-SC, power is concentrated in one asymmetric sideband around fc ± f_centroid (not centered at fc like DSB-SC), so spectral-centroid FLL pulls away from the true carrier frequency fc and cannot resolve carrier phase.';
+    }
   }
-
-  const skip = Math.max(
-    Math.floor(N * 0.35),
-    isExternal ? Math.floor(N * 0.1) : Math.round(fs / Math.max(10, params.messageFrequency))
-  );
-  const recMetrics = computeWaveformRecoveryMetrics(referenceMessage, recoveredMessage, fs, Math.min(Math.floor(N * 0.42), skip));
 
   const tEnd =
     typeof performance !== 'undefined' && typeof performance.now === 'function'
@@ -1281,10 +1458,13 @@ function runSsbCarrierRecoveryCore(args: {
     },
     diagnostics: {
       lockStatus,
-      pilotDetected,
-      pilotRmsV,
+      blindObservable: freqBlindObservable && hosObservable,
+      harmonicPeaksCount,
+      hosContrast,
       estimatedFreqHz,
+      estimatedPhaseDeg,
       targetRxCarrierFreqHz,
+      trueRxPhaseDeg,
       residualFreqErrHz,
       finalPhaseErrDeg,
       steadyStatePhaseErrDeg,
@@ -1332,8 +1512,6 @@ export function simulateSsbSc(params: SsbScParams): SsbScResult {
   const hilbertMode: SsbHilbertMode = params.hilbertMode ?? 'analytic-fft';
   const hilbertOrder = Math.max(15, Math.min(511, (params.hilbertOrder ?? 255) | 1));
   const hilbertWindowType = params.hilbertWindowType ?? 'kaiser';
-  const pilotEnabled = Boolean(params.pilotEnabled);
-  const pilotAmp = Math.max(0, params.pilotAmplitude ?? 0.35);
 
   const quadErrRad = (params.phaseShiftErrorDeg * Math.PI) / 180;
   const bwSpan = Math.max(20, params.bpfBandwidthHz);
@@ -1531,17 +1709,8 @@ export function simulateSsbSc(params: SsbScParams): SsbScResult {
           : lsbPsPre;
     const usbSig = params.method === 'filtering' ? usbFilt : usbPs;
     const lsbSig = params.method === 'filtering' ? lsbFilt : lsbPs;
-    const pilotSig = new Float64Array(numSamples);
-    if (pilotEnabled) {
-      for (let n = 0; n < numSamples; n++) {
-        pilotSig[n] = pilotAmp * carI[n];
-      }
-    }
     const txSupp = params.sideband === 'USB' ? usbSig : lsbSig;
-    const txTotal = new Float64Array(numSamples);
-    for (let n = 0; n < numSamples; n++) {
-      txTotal[n] = txSupp[n] + pilotSig[n];
-    }
+    const txTotal = txSupp;
 
     return {
       tArr,
@@ -1559,7 +1728,6 @@ export function simulateSsbSc(params: SsbScParams): SsbScResult {
       preOutputSsbSig,
       usbSig,
       lsbSig,
-      pilotSig,
       txSupp,
       txTotal,
       activeKernelForResp,
@@ -1584,7 +1752,6 @@ export function simulateSsbSc(params: SsbScParams): SsbScResult {
     preOutputSsbSig: preOutputSsbSignal,
     usbSig: usbSignal,
     lsbSig: lsbSignal,
-    pilotSig: pilotSignal,
     txSupp: transmittedSuppressed,
     txTotal: transmitted,
     activeKernelForResp,
@@ -1593,11 +1760,9 @@ export function simulateSsbSc(params: SsbScParams): SsbScResult {
 
   let sumMsgSq = 0;
   let sumSsbSq = 0;
-  let sumPilotSq = 0;
   for (let n = 0; n < N; n++) {
     sumMsgSq += message[n] * message[n];
     sumSsbSq += transmittedSuppressed[n] * transmittedSuppressed[n];
-    sumPilotSq += pilotSignal[n] * pilotSignal[n];
   }
 
   const ssbCenterHz =
@@ -1674,18 +1839,10 @@ export function simulateSsbSc(params: SsbScParams): SsbScResult {
   const agcGain = params.agcEnabled === false ? 1 : effGain;
   const normScale = 2 / Math.max(1e-6, agcGain * effTxTotalGain * Ac * loAmp * rxMultGain);
 
-  let pilotCohDc = 0;
-  if (pilotEnabled) {
-    const startDc = Math.floor(N * 0.15);
-    let sumDc = 0;
-    for (let n = startDc; n < N; n++) sumDc += lpfOutput[n];
-    pilotCohDc = sumDc / Math.max(1, N - startDc);
-  }
-
   const recoveredMessage = new Float64Array(N);
   const coherentErrorWaveform = new Float64Array(N);
   for (let n = 0; n < N; n++) {
-    const rec = (lpfOutput[n] - pilotCohDc) * normScale * rxOutGain;
+    const rec = lpfOutput[n] * normScale * rxOutGain;
     recoveredMessage[n] = rec;
     coherentErrorWaveform[n] = rec - message[n];
   }
@@ -1704,11 +1861,7 @@ export function simulateSsbSc(params: SsbScParams): SsbScResult {
   const spectrumPreOutputSsb = computeSpectrum(preOutputSsbSignal, fs, params.windowType, targetFft);
   const spectrumUsb = computeSpectrum(usbSignal, fs, params.windowType, targetFft);
   const spectrumLsb = computeSpectrum(lsbSignal, fs, params.windowType, targetFft);
-  const spectrumTransmitted = pilotEnabled
-    ? computeSpectrum(transmitted, fs, params.windowType, targetFft)
-    : params.sideband === 'USB'
-      ? spectrumUsb
-      : spectrumLsb;
+  const spectrumTransmitted = params.sideband === 'USB' ? spectrumUsb : spectrumLsb;
   const spectrumReceived = computeSpectrum(received, fs, params.windowType, targetFft);
   const spectrumLo = computeSpectrum(localOscillator, fs, params.windowType, targetFft);
   const spectrumProduct = computeSpectrum(productOutput, fs, params.windowType, targetFft);
@@ -1840,11 +1993,6 @@ export function simulateSsbSc(params: SsbScParams): SsbScResult {
 
   const measuredMessagePowerW = sumMsgSq / N;
   const measuredSsbPowerW = sumSsbSq / N;
-  const pilotPowerW = sumPilotSq / N;
-  const pilotToSsbRatioDb =
-    pilotEnabled && pilotPowerW > 1e-15 && measuredSsbPowerW > 1e-15
-      ? 10 * Math.log10(pilotPowerW / measuredSsbPowerW)
-      : null;
 
   let theoreticalMessagePowerW = measuredMessagePowerW;
   if (!isExternal) {
@@ -1947,8 +2095,7 @@ export function simulateSsbSc(params: SsbScParams): SsbScResult {
       };
     }
 
-    const oppTx = new Float64Array(N);
-    for (let n = 0; n < N; n++) oppTx[n] = sig[n] + pilotSignal[n];
+    const oppTx = sig;
     const oppCenter =
       sb === 'USB'
         ? fc + Math.max(10, W * 0.5)
@@ -1967,16 +2114,9 @@ export function simulateSsbSc(params: SsbScParams): SsbScResult {
     );
     const oppAgc = params.agcEnabled === false ? 1 : oppCh.effectiveGain;
     const oppNorm = 2 / Math.max(1e-6, oppAgc * effTxTotalGain * Ac * loAmp * rxMultGain);
-    let oppDc = 0;
-    if (pilotEnabled) {
-      const startDc = Math.floor(N * 0.15);
-      let s = 0;
-      for (let n = startDc; n < N; n++) s += oppLpf[n];
-      oppDc = s / Math.max(1, N - startDc);
-    }
     const oppRec = new Float64Array(N);
     for (let n = 0; n < N; n++) {
-      oppRec[n] = (oppLpf[n] - oppDc) * oppNorm * rxOutGain;
+      oppRec[n] = oppLpf[n] * oppNorm * rxOutGain;
     }
     const oppM = computeWaveformRecoveryMetrics(message, oppRec, fs, skip);
     return {
@@ -2024,7 +2164,6 @@ export function simulateSsbSc(params: SsbScParams): SsbScResult {
     preOutputSsbSignal,
     usbSignal,
     lsbSignal,
-    pilotSignal,
     transmittedSuppressed,
     transmitted,
     received,
@@ -2051,7 +2190,6 @@ export function simulateSsbSc(params: SsbScParams): SsbScResult {
       inPhaseBranch: computeSignalStats(inPhaseBranch),
       quadratureBranch: computeSignalStats(quadratureBranch),
       preOutputSsb: computeSignalStats(preOutputSsbSignal),
-      pilot: computeSignalStats(pilotSignal),
       transmitted: txStatsSummary,
     },
     channelStats: {
@@ -2114,9 +2252,6 @@ export function simulateSsbSc(params: SsbScParams): SsbScResult {
       sidebandSuppressionDb,
       carrierSuppressionDb,
       residualCarrierV,
-      pilotEnabled,
-      pilotPowerW,
-      pilotToSsbRatioDb,
       messagePeakV: msgStats.peakV,
       messageRmsV: msgStats.rmsV,
       txPeakV: txStatsSummary.peakV,

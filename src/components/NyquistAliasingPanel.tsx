@@ -340,16 +340,16 @@ export function NyquistAliasingPanel({
 
   const statusClasses =
     analysis.statusColor === 'green'
-      ? 'border-emerald-300 bg-emerald-50 text-emerald-950'
+      ? 'border-emerald-300 dark:border-emerald-400/40 bg-emerald-50 dark:bg-emerald-500/12 text-emerald-950 dark:text-emerald-100'
       : analysis.statusColor === 'yellow'
-        ? 'border-amber-300 bg-amber-50 text-amber-950'
-        : 'border-rose-300 bg-rose-50 text-rose-950';
+        ? 'border-amber-300 dark:border-amber-400/40 bg-amber-50 dark:bg-amber-500/12 text-amber-950 dark:text-amber-100'
+        : 'border-rose-300 dark:border-rose-400/40 bg-rose-50 dark:bg-rose-500/12 text-rose-950 dark:text-rose-100';
 
   const statusBadgeClasses =
     analysis.statusColor === 'green'
       ? 'bg-emerald-600 text-white'
       : analysis.statusColor === 'yellow'
-        ? 'bg-amber-500 text-slate-950'
+        ? 'bg-amber-500 text-slate-950 dark:text-slate-50'
         : 'bg-rose-600 text-white';
 
   const presets = [
@@ -424,14 +424,14 @@ export function NyquistAliasingPanel({
   ];
 
   return (
-    <div className="rounded-lg border border-slate-200 bg-white p-5 space-y-5">
+    <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-5 space-y-5 shadow-[var(--card-shadow)]">
       {/* Header & Experiment Presets */}
-      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 dark:border-slate-700/50 pb-4">
         <div>
-          <h2 className="text-sm font-semibold text-slate-900">
+          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
             Aliasing &amp; Nyquist Sampling Analyzer
           </h2>
-          <p className="mt-0.5 text-xs text-slate-600">
+          <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
             Inspect discrete-time sampling <span className="font-mono">m[n] = m(n·Ts)</span>, Nyquist
             condition <span className="font-mono">fs ≥ 2·fmax</span>, bandlimited reconstruction, and
             spectral replica overlap.
@@ -444,7 +444,7 @@ export function NyquistAliasingPanel({
               key={p.id}
               type="button"
               onClick={p.apply}
-              className="rounded border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:border-blue-400 hover:bg-blue-50 hover:text-blue-800 transition-colors"
+              className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] px-2.5 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-300 hover:border-blue-400 dark:hover:border-sky-400/70 hover:bg-blue-50 dark:hover:bg-sky-500/15 hover:text-blue-800 dark:hover:text-sky-200 transition-colors"
             >
               {p.label}
             </button>
@@ -457,11 +457,11 @@ export function NyquistAliasingPanel({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             {analysis.statusColor === 'green' ? (
-              <CheckCircle2 className="h-4 w-4 text-emerald-700 shrink-0" />
+              <CheckCircle2 className="h-4 w-4 text-emerald-700 dark:text-emerald-300 shrink-0" />
             ) : analysis.statusColor === 'yellow' ? (
-              <Info className="h-4 w-4 text-amber-700 shrink-0" />
+              <Info className="h-4 w-4 text-amber-700 dark:text-amber-300 shrink-0" />
             ) : (
-              <AlertTriangle className="h-4 w-4 text-rose-700 shrink-0" />
+              <AlertTriangle className="h-4 w-4 text-rose-700 dark:text-rose-300 shrink-0" />
             )}
             <span className={`rounded px-2 py-0.5 text-[11px] font-bold ${statusBadgeClasses}`}>
               {analysis.statusColor === 'green'
@@ -481,7 +481,7 @@ export function NyquistAliasingPanel({
               id="nyquist-recon-select"
               value={reconstructionMethod}
               onChange={(e) => setReconstructionMethod(e.target.value as ReconstructionMethod)}
-              className="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900"
+              className="rounded border border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] px-2 py-1 text-xs font-medium text-slate-900 dark:text-slate-100"
             >
               <option value="sinc">Ideal Bandlimited Sinc (Whittaker–Shannon)</option>
               <option value="linear">Linear Interpolation (FOH)</option>
@@ -491,61 +491,61 @@ export function NyquistAliasingPanel({
         </div>
 
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-7">
-          <div className="rounded bg-white/80 p-2 border border-black/5">
-            <div className="text-[10px] uppercase tracking-wider text-slate-500">
+          <div className="rounded bg-white/80 dark:bg-[#131C2E]/85 p-2 border border-black/5 dark:border-white/10">
+            <div className="text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
               Max Signal Freq (fmax)
             </div>
-            <div className="font-mono text-xs font-bold text-slate-900 tabular-nums">
+            <div className="font-mono text-xs font-bold text-slate-900 dark:text-slate-100 tabular-nums">
               {analysis.fmaxHz.toFixed(2)} Hz
             </div>
           </div>
-          <div className="rounded bg-white/80 p-2 border border-black/5">
-            <div className="text-[10px] uppercase tracking-wider text-slate-500">
+          <div className="rounded bg-white/80 dark:bg-[#131C2E]/85 p-2 border border-black/5 dark:border-white/10">
+            <div className="text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
               Sampling Freq (fs)
             </div>
-            <div className="font-mono text-xs font-bold text-slate-900 tabular-nums">
+            <div className="font-mono text-xs font-bold text-slate-900 dark:text-slate-100 tabular-nums">
               {analysis.fs.toFixed(1)} Hz
             </div>
           </div>
-          <div className="rounded bg-white/80 p-2 border border-black/5">
-            <div className="text-[10px] uppercase tracking-wider text-slate-500">
+          <div className="rounded bg-white/80 dark:bg-[#131C2E]/85 p-2 border border-black/5 dark:border-white/10">
+            <div className="text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
               Sampling Period (Ts)
             </div>
-            <div className="font-mono text-xs font-bold text-slate-900 tabular-nums">
+            <div className="font-mono text-xs font-bold text-slate-900 dark:text-slate-100 tabular-nums">
               {(analysis.tsSec * 1000).toFixed(2)} ms
             </div>
           </div>
-          <div className="rounded bg-white/80 p-2 border border-black/5">
-            <div className="text-[10px] uppercase tracking-wider text-slate-500">
+          <div className="rounded bg-white/80 dark:bg-[#131C2E]/85 p-2 border border-black/5 dark:border-white/10">
+            <div className="text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
               Nyquist Freq (fN = fs/2)
             </div>
-            <div className="font-mono text-xs font-bold text-slate-900 tabular-nums">
+            <div className="font-mono text-xs font-bold text-slate-900 dark:text-slate-100 tabular-nums">
               {analysis.nyquistFreqHz.toFixed(2)} Hz
             </div>
           </div>
-          <div className="rounded bg-white/80 p-2 border border-black/5">
-            <div className="text-[10px] uppercase tracking-wider text-slate-500">
+          <div className="rounded bg-white/80 dark:bg-[#131C2E]/85 p-2 border border-black/5 dark:border-white/10">
+            <div className="text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
               Nyquist Rate (2·fmax)
             </div>
-            <div className="font-mono text-xs font-bold text-slate-900 tabular-nums">
+            <div className="font-mono text-xs font-bold text-slate-900 dark:text-slate-100 tabular-nums">
               {analysis.nyquistRateHz.toFixed(2)} Hz
             </div>
           </div>
-          <div className="rounded bg-white/80 p-2 border border-black/5">
-            <div className="text-[10px] uppercase tracking-wider text-slate-500">
+          <div className="rounded bg-white/80 dark:bg-[#131C2E]/85 p-2 border border-black/5 dark:border-white/10">
+            <div className="text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
               Ratio fs / (2·fmax)
             </div>
-            <div className="font-mono text-xs font-bold text-slate-900 tabular-nums">
+            <div className="font-mono text-xs font-bold text-slate-900 dark:text-slate-100 tabular-nums">
               {analysis.samplingRatio.toFixed(2)}×
             </div>
           </div>
-          <div className="rounded bg-white/80 p-2 border border-black/5">
-            <div className="text-[10px] uppercase tracking-wider text-slate-500">
+          <div className="rounded bg-white/80 dark:bg-[#131C2E]/85 p-2 border border-black/5 dark:border-white/10">
+            <div className="text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
               {analysis.status === 'undersampling' ? 'Apparent Alias Freq' : 'Recon RMSE'}
             </div>
             <div
               className={`font-mono text-xs font-bold tabular-nums ${
-                analysis.status === 'undersampling' ? 'text-rose-700' : 'text-emerald-700'
+                analysis.status === 'undersampling' ? 'text-rose-700 dark:text-rose-300' : 'text-emerald-700 dark:text-emerald-300'
               }`}
             >
               {analysis.status === 'undersampling'
@@ -556,13 +556,13 @@ export function NyquistAliasingPanel({
         </div>
 
         {/* Dynamic Educational Explanation & Apparent Aliasing Breakdown */}
-        <div className="rounded bg-white/85 px-3 py-2 text-xs leading-relaxed text-slate-800 border border-black/5 space-y-1">
+        <div className="rounded bg-white/85 dark:bg-[#131C2E]/90 px-3 py-2 text-xs leading-relaxed text-slate-800 dark:text-slate-200 border border-black/5 dark:border-white/10 space-y-1">
           <div className="flex items-start gap-1.5">
-            <Sparkles className="h-3.5 w-3.5 text-blue-600 shrink-0 mt-0.5" />
+            <Sparkles className="h-3.5 w-3.5 text-blue-600 dark:text-sky-400 shrink-0 mt-0.5" />
             <p>{analysis.educationalExplanation}</p>
           </div>
           {analysis.aliasComponents.some((c) => c.isAliased) && (
-            <div className="flex flex-wrap gap-3 pt-1 font-mono text-[11px] text-rose-800">
+            <div className="flex flex-wrap gap-3 pt-1 font-mono text-[11px] text-rose-800 dark:text-rose-300">
               {analysis.aliasComponents
                 .filter((c) => c.isAliased)
                 .map((c, idx) => (
@@ -581,7 +581,7 @@ export function NyquistAliasingPanel({
       <div className="space-y-4">
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
           {/* 1. Original Continuous-Time Signal */}
-          <div className="rounded-md border border-slate-200 p-2">
+          <div className="rounded-md border border-slate-200 dark:border-slate-700/60 p-2">
             <PlotlyChart
               data={originalPlotData}
               layout={{
@@ -595,9 +595,9 @@ export function NyquistAliasingPanel({
           </div>
 
           {/* 2. Dedicated Sampled Time-Domain Signal Stem Plot */}
-          <div className="rounded-md border border-blue-200 bg-blue-50/20 p-2 space-y-1">
-            <div className="flex flex-wrap items-center justify-between gap-2 px-2 pt-1 text-[11px] font-mono text-slate-700">
-              <span className="font-semibold text-blue-900">
+          <div className="rounded-md border border-blue-200 dark:border-sky-400/30 bg-blue-50/20 dark:bg-sky-500/10 p-2 space-y-1">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-2 pt-1 text-[11px] font-mono text-slate-700 dark:text-slate-300">
+              <span className="font-semibold text-blue-900 dark:text-sky-200">
                 2. Sampled Time-Domain Signal m[n] = m(n·Ts)
               </span>
               <span>
@@ -626,18 +626,18 @@ export function NyquistAliasingPanel({
 
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
           {/* 3. Reconstructed Time-Domain Signal */}
-          <div className="rounded-md border border-slate-200 p-2 space-y-1">
+          <div className="rounded-md border border-slate-200 dark:border-slate-700/60 p-2 space-y-1">
             <div className="flex flex-wrap items-center justify-between gap-2 px-2 pt-1 text-[11px]">
-              <span className="font-semibold text-slate-900">
+              <span className="font-semibold text-slate-900 dark:text-slate-100">
                 3. Reconstructed Signal m̂(t) (RMSE = {analysis.reconstructionRmse.toFixed(4)} V ·
                 ρ = {analysis.reconstructionCorrelation.toFixed(3)})
               </span>
-              <label className="flex items-center gap-1.5 text-slate-600 cursor-pointer">
+              <label className="flex items-center gap-1.5 text-slate-600 dark:text-slate-400 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={showOverlayOnRecon}
                   onChange={(e) => setShowOverlayOnRecon(e.target.checked)}
-                  className="rounded border-slate-300 text-blue-600"
+                  className="rounded border-slate-300 dark:border-slate-600/70 text-blue-600 dark:text-sky-400"
                 />
                 <span>Overlay Original m(t)</span>
               </label>
@@ -650,7 +650,7 @@ export function NyquistAliasingPanel({
           </div>
 
           {/* 4. Frequency-Domain Spectrum with Replicas & Aliasing Overlap */}
-          <div className="rounded-md border border-slate-200 p-2">
+          <div className="rounded-md border border-slate-200 dark:border-slate-700/60 p-2">
             <PlotlyChart data={spectrumReplicaData} layout={spectrumLayout} height={265} />
           </div>
         </div>

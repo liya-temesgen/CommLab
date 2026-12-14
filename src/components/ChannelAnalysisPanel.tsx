@@ -270,38 +270,38 @@ export function ChannelAnalysisPanel({
 
   return (
     <div className="space-y-4">
-      <div className="rounded-lg border border-slate-200 bg-white p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+      <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-4 shadow-[var(--card-shadow)]">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-700/50 pb-3">
           <div>
-            <h3 className="text-sm font-semibold text-slate-900">{title}</h3>
-            <p className="text-xs text-slate-500">
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">{title}</h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               Physical propagation model: attenuation/gain, passband filtering, phase shift,
               frequency-selective fading, and multi-source additive noise (Thermal kTB, AWGN, Impulse, Narrowband).
             </p>
           </div>
-          <span className="rounded border border-slate-200 bg-slate-50 px-2.5 py-1 font-mono text-xs font-medium text-slate-700">
+          <span className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] px-2.5 py-1 font-mono text-xs font-medium text-slate-700 dark:text-slate-300">
             {channelMode === 'ideal' ? 'IDEAL CHANNEL' : 'IMPAIRED CHANNEL'}
           </span>
         </div>
 
         <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-          <div className="rounded border border-slate-200 bg-slate-50/60 p-2.5">
-            <div className="text-[11px] font-medium text-slate-500">Signal Power (TX / RX)</div>
-            <div className="mt-0.5 font-mono text-xs font-semibold text-slate-900 tabular-nums">
+          <div className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50/60 dark:bg-[#162033]/70 p-2.5">
+            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Signal Power (TX / RX)</div>
+            <div className="mt-0.5 font-mono text-xs font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
               {fmtPower(txPowerW)} → {fmtPower(rxPowerW)}
             </div>
           </div>
-          <div className="rounded border border-slate-200 bg-slate-50/60 p-2.5">
-            <div className="text-[11px] font-medium text-slate-500">Total Noise Power (P_n)</div>
-            <div className="mt-0.5 font-mono text-sm font-semibold text-slate-900 tabular-nums">
+          <div className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50/60 dark:bg-[#162033]/70 p-2.5">
+            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Total Noise Power (P_n)</div>
+            <div className="mt-0.5 font-mono text-sm font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
               {fmtPower(noisePowerW)}
             </div>
           </div>
-          <div className="rounded border border-slate-200 bg-slate-50/60 p-2.5">
-            <div className="text-[11px] font-medium text-slate-500">
+          <div className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50/60 dark:bg-[#162033]/70 p-2.5">
+            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
               {inputSnrDb !== undefined ? 'Channel Input SNR' : 'Channel Reference'}
             </div>
-            <div className="mt-0.5 font-mono text-sm font-semibold text-slate-900 tabular-nums">
+            <div className="mt-0.5 font-mono text-sm font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
               {inputSnrDb !== undefined
                 ? Number.isFinite(inputSnrDb)
                   ? `${inputSnrDb.toFixed(2)} dB`
@@ -309,68 +309,68 @@ export function ChannelAnalysisPanel({
                 : `${effectiveGain.toFixed(2)}×`}
             </div>
           </div>
-          <div className="rounded border border-slate-200 bg-slate-50/60 p-2.5">
-            <div className="text-[11px] font-medium text-slate-500">
+          <div className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50/60 dark:bg-[#162033]/70 p-2.5">
+            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
               {outputSnrDb !== undefined ? 'Channel Output SNR' : 'Measured Channel SNR'}
             </div>
-            <div className="mt-0.5 font-mono text-sm font-semibold text-slate-900 tabular-nums">
+            <div className="mt-0.5 font-mono text-sm font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
               {Number.isFinite(outputSnrDb ?? measuredSnrDb)
                 ? `${(outputSnrDb ?? measuredSnrDb).toFixed(2)} dB`
                 : 'Noise-Free (∞)'}
             </div>
           </div>
-          <div className="rounded border border-slate-200 bg-slate-50/60 p-2.5">
-            <div className="text-[11px] font-medium text-slate-500">Channel Bandwidth</div>
-            <div className="mt-0.5 font-mono text-sm font-semibold text-slate-900 tabular-nums">
+          <div className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50/60 dark:bg-[#162033]/70 p-2.5">
+            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Channel Bandwidth</div>
+            <div className="mt-0.5 font-mono text-sm font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
               {Number.isFinite(effectiveBandwidthHz) ? `${effectiveBandwidthHz.toFixed(1)} Hz` : 'Unlimited'}
             </div>
           </div>
-          <div className="rounded border border-slate-200 bg-slate-50/60 p-2.5">
-            <div className="text-[11px] font-medium text-slate-500">Gain / Phase / Drift</div>
-            <div className="mt-0.5 font-mono text-xs font-semibold text-slate-900 tabular-nums">
+          <div className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50/60 dark:bg-[#162033]/70 p-2.5">
+            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Gain / Phase / Drift</div>
+            <div className="mt-0.5 font-mono text-xs font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
               {effectiveGain.toFixed(2)}× · {phaseDistortionDeg.toFixed(0)}° · {freqOffsetHz.toFixed(0)} Hz
             </div>
           </div>
         </div>
 
         {hasBreakdown && (
-          <div className="mt-3 grid grid-cols-2 gap-2.5 border-t border-slate-100 pt-3 sm:grid-cols-4">
-            <div className="rounded border border-orange-100 bg-orange-50/60 p-2">
-              <div className="text-[10px] font-semibold uppercase tracking-wide text-orange-800">
+          <div className="mt-3 grid grid-cols-2 gap-2.5 border-t border-slate-100 dark:border-slate-700/50 pt-3 sm:grid-cols-4">
+            <div className="rounded border border-orange-100 dark:border-orange-400/25 bg-orange-50/60 dark:bg-orange-500/12 p-2">
+              <div className="text-[10px] font-semibold uppercase tracking-wide text-orange-800 dark:text-orange-300">
                 Thermal (N = kTB)
               </div>
-              <div className="font-mono text-xs font-semibold text-slate-900 tabular-nums">
+              <div className="font-mono text-xs font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
                 {thermalTheoreticalPowerW !== undefined
                   ? `${thermalTheoreticalPowerW.toExponential(2)} W`
                   : fmtPower(thermalNoisePowerW)}
               </div>
               {thermalNoisePowerDbm !== undefined && (
-                <div className="font-mono text-[10px] text-slate-600 tabular-nums">
+                <div className="font-mono text-[10px] text-slate-600 dark:text-slate-400 tabular-nums">
                   {thermalNoisePowerDbm.toFixed(1)} dBm · Wave: {fmtPower(thermalNoisePowerW)}
                 </div>
               )}
             </div>
-            <div className="rounded border border-slate-200 bg-slate-50/60 p-2">
-              <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-600">
+            <div className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50/60 dark:bg-[#162033]/70 p-2">
+              <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-400">
                 AWGN Power
               </div>
-              <div className="font-mono text-xs font-semibold text-slate-900 tabular-nums">
+              <div className="font-mono text-xs font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
                 {fmtPower(awgnPowerW)}
               </div>
             </div>
-            <div className="rounded border border-rose-100 bg-rose-50/60 p-2">
-              <div className="text-[10px] font-semibold uppercase tracking-wide text-rose-800">
+            <div className="rounded border border-rose-100 dark:border-rose-400/25 bg-rose-50/60 dark:bg-rose-500/12 p-2">
+              <div className="text-[10px] font-semibold uppercase tracking-wide text-rose-800 dark:text-rose-300">
                 Impulse Noise Power
               </div>
-              <div className="font-mono text-xs font-semibold text-slate-900 tabular-nums">
+              <div className="font-mono text-xs font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
                 {fmtPower(impulsePowerW)}
               </div>
             </div>
-            <div className="rounded border border-purple-100 bg-purple-50/60 p-2">
-              <div className="text-[10px] font-semibold uppercase tracking-wide text-purple-800">
+            <div className="rounded border border-purple-100 dark:border-purple-400/25 bg-purple-50/60 dark:bg-purple-500/12 p-2">
+              <div className="text-[10px] font-semibold uppercase tracking-wide text-purple-800 dark:text-purple-300">
                 Narrowband Interference
               </div>
-              <div className="font-mono text-xs font-semibold text-slate-900 tabular-nums">
+              <div className="font-mono text-xs font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
                 {fmtPower(interferencePowerW)}
               </div>
             </div>
@@ -379,7 +379,7 @@ export function ChannelAnalysisPanel({
       </div>
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-        <div className="rounded-lg border border-slate-200 bg-white p-3">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
           <PlotlyChart
             height={300}
             data={txRxData}
@@ -390,7 +390,7 @@ export function ChannelAnalysisPanel({
             }}
           />
         </div>
-        <div className="rounded-lg border border-slate-200 bg-white p-3">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
           <PlotlyChart
             height={300}
             data={noiseData}
@@ -403,7 +403,7 @@ export function ChannelAnalysisPanel({
             }}
           />
         </div>
-        <div className="rounded-lg border border-slate-200 bg-white p-3">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
           <PlotlyChart
             height={300}
             data={respData}
@@ -416,7 +416,7 @@ export function ChannelAnalysisPanel({
             }}
           />
         </div>
-        <div className="rounded-lg border border-slate-200 bg-white p-3">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
           <PlotlyChart
             height={300}
             data={specOverlayData}

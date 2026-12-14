@@ -372,16 +372,16 @@ export function SuperheterodynePanel({
   return (
     <div className="space-y-5">
       {/* Architecture Chain Header + Live Frequency Plan */}
-      <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-3">
+      <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-4 space-y-3 shadow-[var(--card-shadow)]">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
-              <Radio className="h-4 w-4 text-blue-600" />
-              <h2 className="text-sm font-semibold text-slate-900">
+              <Radio className="h-4 w-4 text-blue-600 dark:text-sky-400" />
+              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                 End-to-End Link: Message Source → Transmitter → Channel → Superheterodyne Receiver → Output
               </h2>
             </div>
-            <p className="mt-0.5 text-xs text-slate-500">
+            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
               All 9 superheterodyne receiver stages process the live channel output sequentially in-browser.
             </p>
           </div>
@@ -391,7 +391,7 @@ export function SuperheterodynePanel({
               onChange(createDefaultSuperhetParams(isAudio));
               setActiveExpNote(null);
             }}
-            className="flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            className="flex items-center gap-1 rounded-md border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#1B263B]"
           >
             <RotateCcw className="h-3.5 w-3.5" />
             Reset Link &amp; Receiver
@@ -413,7 +413,7 @@ export function SuperheterodynePanel({
           ].map((label) => (
             <span
               key={label}
-              className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-slate-700"
+              className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] px-2 py-0.5 text-slate-700 dark:text-slate-300"
             >
               {label}
             </span>
@@ -421,52 +421,52 @@ export function SuperheterodynePanel({
         </div>
 
         {/* Key Frequency Plan & Friis Readouts */}
-        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-8 border-t border-slate-100 pt-3">
-          <div className="rounded bg-slate-50 p-2">
-            <div className="text-[10px] uppercase text-slate-500">RF Carrier f_RF</div>
-            <div className="font-mono text-xs font-semibold text-blue-700 tabular-nums">
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-8 border-t border-slate-100 dark:border-slate-700/50 pt-3">
+          <div className="rounded bg-slate-50 dark:bg-[#162033] p-2">
+            <div className="text-[10px] uppercase text-slate-500 dark:text-slate-400">RF Carrier f_RF</div>
+            <div className="font-mono text-xs font-semibold text-blue-700 dark:text-sky-300 tabular-nums">
               {m.rfFreqHz.toFixed(1)} Hz
             </div>
           </div>
-          <div className="rounded bg-slate-50 p-2">
-            <div className="text-[10px] uppercase text-slate-500">LO Freq f_LO</div>
-            <div className="font-mono text-xs font-semibold text-teal-700 tabular-nums">
+          <div className="rounded bg-slate-50 dark:bg-[#162033] p-2">
+            <div className="text-[10px] uppercase text-slate-500 dark:text-slate-400">LO Freq f_LO</div>
+            <div className="font-mono text-xs font-semibold text-teal-700 dark:text-teal-300 tabular-nums">
               {m.loActualFreqHz.toFixed(1)} Hz
             </div>
           </div>
-          <div className="rounded bg-slate-50 p-2">
-            <div className="text-[10px] uppercase text-slate-500">IF Actual f_IF</div>
-            <div className="font-mono text-xs font-semibold text-cyan-800 tabular-nums">
+          <div className="rounded bg-slate-50 dark:bg-[#162033] p-2">
+            <div className="text-[10px] uppercase text-slate-500 dark:text-slate-400">IF Actual f_IF</div>
+            <div className="font-mono text-xs font-semibold text-cyan-800 dark:text-cyan-300 tabular-nums">
               {m.ifActualFreqHz.toFixed(1)} Hz
             </div>
           </div>
-          <div className="rounded bg-slate-50 p-2">
-            <div className="text-[10px] uppercase text-slate-500">Image Freq f_img</div>
-            <div className="font-mono text-xs font-semibold text-orange-700 tabular-nums">
+          <div className="rounded bg-slate-50 dark:bg-[#162033] p-2">
+            <div className="text-[10px] uppercase text-slate-500 dark:text-slate-400">Image Freq f_img</div>
+            <div className="font-mono text-xs font-semibold text-orange-700 dark:text-orange-300 tabular-nums">
               {m.imageFreqHz.toFixed(1)} Hz
             </div>
           </div>
-          <div className="rounded bg-slate-50 p-2">
-            <div className="text-[10px] uppercase text-slate-500">RF Image Rej.</div>
-            <div className="font-mono text-xs font-semibold text-slate-900 tabular-nums">
+          <div className="rounded bg-slate-50 dark:bg-[#162033] p-2">
+            <div className="text-[10px] uppercase text-slate-500 dark:text-slate-400">RF Image Rej.</div>
+            <div className="font-mono text-xs font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
               {m.rfImageRejectionDb.toFixed(1)} dB
             </div>
           </div>
-          <div className="rounded bg-slate-50 p-2">
-            <div className="text-[10px] uppercase text-slate-500">Friis NF_total</div>
-            <div className="font-mono text-xs font-semibold text-slate-900 tabular-nums">
+          <div className="rounded bg-slate-50 dark:bg-[#162033] p-2">
+            <div className="text-[10px] uppercase text-slate-500 dark:text-slate-400">Friis NF_total</div>
+            <div className="font-mono text-xs font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
               {m.cascadedNoiseFigureDb.toFixed(2)} dB
             </div>
           </div>
-          <div className="rounded bg-slate-50 p-2">
-            <div className="text-[10px] uppercase text-slate-500">Conv. Gain</div>
-            <div className="font-mono text-xs font-semibold text-slate-900 tabular-nums">
+          <div className="rounded bg-slate-50 dark:bg-[#162033] p-2">
+            <div className="text-[10px] uppercase text-slate-500 dark:text-slate-400">Conv. Gain</div>
+            <div className="font-mono text-xs font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
               {m.conversionGainDb.toFixed(1)} dB
             </div>
           </div>
-          <div className="rounded bg-slate-50 p-2">
-            <div className="text-[10px] uppercase text-slate-500">Output SNR / ρ</div>
-            <div className="font-mono text-xs font-semibold text-emerald-700 tabular-nums">
+          <div className="rounded bg-slate-50 dark:bg-[#162033] p-2">
+            <div className="text-[10px] uppercase text-slate-500 dark:text-slate-400">Output SNR / ρ</div>
+            <div className="font-mono text-xs font-semibold text-emerald-700 dark:text-emerald-300 tabular-nums">
               {m.outputSnrDb.toFixed(1)} dB / {m.correlation.toFixed(3)}
             </div>
           </div>
@@ -519,8 +519,8 @@ export function SuperheterodynePanel({
       {/* Split Layout: System Parameter Controls (Left) + Stage Visualization Console (Right) */}
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
         {/* Left Parameter Console */}
-        <div className="space-y-4 rounded-lg border border-slate-200 bg-white p-4 xl:col-span-4">
-          <div className="grid grid-cols-2 gap-1 rounded-md bg-slate-100 p-1">
+        <div className="space-y-4 rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-4 xl:col-span-4 shadow-[var(--card-shadow)]">
+          <div className="grid grid-cols-2 gap-1 rounded-md bg-slate-100 dark:bg-[#1E293B] p-1">
             {(
               [
                 ['tx', '1. Transmitter'],
@@ -535,8 +535,8 @@ export function SuperheterodynePanel({
                 onClick={() => setControlSection(id)}
                 className={`rounded px-2 py-1.5 text-[11px] font-semibold transition-colors whitespace-nowrap ${
                   controlSection === id
-                    ? 'bg-white text-blue-700 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-white dark:bg-[#131C2E] text-blue-700 dark:text-sky-300 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                 }`}
               >
                 {label}
@@ -547,7 +547,7 @@ export function SuperheterodynePanel({
           {controlSection === 'tx' && (
             <div className="space-y-3.5">
               <div className="space-y-1.5">
-                <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block">
+                <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 block">
                   Transmitter Modulation Type
                 </label>
                 <div className="grid grid-cols-3 gap-1">
@@ -567,8 +567,8 @@ export function SuperheterodynePanel({
                       onClick={() => patch({ modulationType: id })}
                       className={`rounded border px-2 py-1 text-[11px] font-semibold transition-colors ${
                         params.modulationType === id
-                          ? 'border-blue-600 bg-blue-600 text-white'
-                          : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                          ? 'border-blue-600 dark:border-sky-400 bg-blue-600 text-white'
+                          : 'border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
                       }`}
                     >
                       {label}
@@ -662,17 +662,17 @@ export function SuperheterodynePanel({
               )}
 
               {/* Multi-Signal RF Environment */}
-              <div className="space-y-2.5 border-t border-slate-200 pt-3">
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              <div className="space-y-2.5 border-t border-slate-200 dark:border-slate-700/60 pt-3">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                   RF Interference Environment
                 </div>
-                <label className="flex items-center justify-between text-xs text-slate-700 cursor-pointer">
+                <label className="flex items-center justify-between text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
                   <span>Image Frequency Interferer ({m.imageFreqHz.toFixed(0)} Hz)</span>
                   <input
                     type="checkbox"
                     checked={params.imageInterfererEnabled}
                     onChange={(e) => patch({ imageInterfererEnabled: e.target.checked })}
-                    className="rounded border-slate-300 text-blue-600"
+                    className="rounded border-slate-300 dark:border-slate-600/70 text-blue-600 dark:text-sky-400"
                   />
                 </label>
                 {params.imageInterfererEnabled && (
@@ -688,13 +688,13 @@ export function SuperheterodynePanel({
                   />
                 )}
 
-                <label className="flex items-center justify-between text-xs text-slate-700 cursor-pointer">
+                <label className="flex items-center justify-between text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
                   <span>Adjacent-Channel Signal ({m.adjacentFreqHz.toFixed(0)} Hz)</span>
                   <input
                     type="checkbox"
                     checked={params.adjacentInterfererEnabled}
                     onChange={(e) => patch({ adjacentInterfererEnabled: e.target.checked })}
-                    className="rounded border-slate-300 text-blue-600"
+                    className="rounded border-slate-300 dark:border-slate-600/70 text-blue-600 dark:text-sky-400"
                   />
                 </label>
                 {params.adjacentInterfererEnabled && (
@@ -758,17 +758,17 @@ export function SuperheterodynePanel({
           {controlSection === 'rf-lo' && (
             <div className="space-y-3.5">
               {/* Stage 1: RF Preselector */}
-              <div className="space-y-2.5 rounded-md border border-slate-200 bg-slate-50/70 p-3">
+              <div className="space-y-2.5 rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 p-3">
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-600">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">
                     1. RF Preselector Filter
                   </span>
-                  <label className="flex items-center gap-1.5 text-[11px] text-slate-700 cursor-pointer">
+                  <label className="flex items-center gap-1.5 text-[11px] text-slate-700 dark:text-slate-300 cursor-pointer">
                     <input
                       type="checkbox"
                       checked={params.rfBypass}
                       onChange={(e) => patch({ rfBypass: e.target.checked })}
-                      className="rounded border-slate-300 text-blue-600"
+                      className="rounded border-slate-300 dark:border-slate-600/70 text-blue-600 dark:text-sky-400"
                     />
                     Bypass
                   </label>
@@ -782,7 +782,7 @@ export function SuperheterodynePanel({
                         onChange={(e) =>
                           patch({ rfFilterType: e.target.value as SuperhetFilterType })
                         }
-                        className="rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+                        className="rounded border border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] px-2 py-1 text-xs"
                       >
                         <option value="butterworth">Butterworth</option>
                         <option value="chebyshev">Chebyshev</option>
@@ -791,7 +791,7 @@ export function SuperheterodynePanel({
                       <select
                         value={params.rfFilterOrder}
                         onChange={(e) => patch({ rfFilterOrder: Number(e.target.value) })}
-                        className="rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+                        className="rounded border border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] px-2 py-1 text-xs"
                       >
                         {[2, 3, 4, 5, 6, 8].map((ord) => (
                           <option key={ord} value={ord}>
@@ -821,7 +821,7 @@ export function SuperheterodynePanel({
                       helperText={`f_L=${m.rfLowerCutoffHz.toFixed(0)} Hz, f_H=${m.rfUpperCutoffHz.toFixed(0)} Hz`}
                       onChange={(v) => patch({ rfBandwidthHz: v })}
                     />
-                    <div className="grid grid-cols-1 gap-2 pt-1 border-t border-slate-200/70">
+                    <div className="grid grid-cols-1 gap-2 pt-1 border-t border-slate-200/70 dark:border-slate-700/50">
                       <ControlSlider
                         label="Lower Cutoff (f_L)"
                         value={m.rfLowerCutoffHz}
@@ -864,8 +864,8 @@ export function SuperheterodynePanel({
               </div>
 
               {/* Stage 2: LNA */}
-              <div className="space-y-2.5 rounded-md border border-slate-200 bg-slate-50/70 p-3">
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-600">
+              <div className="space-y-2.5 rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 p-3">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">
                   2. Low-Noise Amplifier (LNA)
                 </div>
                 <ControlSlider
@@ -888,13 +888,13 @@ export function SuperheterodynePanel({
                   decimals={1}
                   onChange={(v) => patch({ lnaNoiseFigureDb: v })}
                 />
-                <label className="flex items-center justify-between text-xs text-slate-700 cursor-pointer">
+                <label className="flex items-center justify-between text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
                   <span>Enable LNA Compression (P1dB)</span>
                   <input
                     type="checkbox"
                     checked={params.lnaCompressionEnabled}
                     onChange={(e) => patch({ lnaCompressionEnabled: e.target.checked })}
-                    className="rounded border-slate-300 text-blue-600"
+                    className="rounded border-slate-300 dark:border-slate-600/70 text-blue-600 dark:text-sky-400"
                   />
                 </label>
                 {params.lnaCompressionEnabled && (
@@ -912,19 +912,19 @@ export function SuperheterodynePanel({
               </div>
 
               {/* Stage 3: Local Oscillator */}
-              <div className="space-y-2.5 rounded-md border border-slate-200 bg-slate-50/70 p-3">
+              <div className="space-y-2.5 rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 p-3">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-600">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">
                     3. Local Oscillator (LO)
                   </span>
-                  <div className="inline-flex rounded border border-slate-200 bg-white p-0.5 text-[11px]">
+                  <div className="inline-flex rounded border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-0.5 text-[11px]">
                     <button
                       type="button"
                       onClick={() => patch({ injectionMode: 'high-side' as SuperhetInjectionMode })}
                       className={`rounded px-2 py-0.5 font-semibold ${
                         params.injectionMode === 'high-side'
                           ? 'bg-teal-700 text-white'
-                          : 'text-slate-600'
+                          : 'text-slate-600 dark:text-slate-400'
                       }`}
                     >
                       High-Side
@@ -935,7 +935,7 @@ export function SuperheterodynePanel({
                       className={`rounded px-2 py-0.5 font-semibold ${
                         params.injectionMode === 'low-side'
                           ? 'bg-teal-700 text-white'
-                          : 'text-slate-600'
+                          : 'text-slate-600 dark:text-slate-400'
                       }`}
                     >
                       Low-Side
@@ -1001,8 +1001,8 @@ export function SuperheterodynePanel({
           {controlSection === 'if-det' && (
             <div className="space-y-3.5">
               {/* Stage 4: Mixer */}
-              <div className="space-y-2.5 rounded-md border border-slate-200 bg-slate-50/70 p-3">
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-600">
+              <div className="space-y-2.5 rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 p-3">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">
                   4. Mixer Stage
                 </div>
                 <ControlSlider
@@ -1028,8 +1028,8 @@ export function SuperheterodynePanel({
               </div>
 
               {/* Stage 5: IF Filter */}
-              <div className="space-y-2.5 rounded-md border border-slate-200 bg-slate-50/70 p-3">
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-600">
+              <div className="space-y-2.5 rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 p-3">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">
                   5. Intermediate Frequency (IF) Filter
                 </div>
                 <div className="grid grid-cols-2 gap-2">
@@ -1038,7 +1038,7 @@ export function SuperheterodynePanel({
                     onChange={(e) =>
                       patch({ ifFilterType: e.target.value as SuperhetFilterType })
                     }
-                    className="rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+                    className="rounded border border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] px-2 py-1 text-xs"
                   >
                     <option value="butterworth">Butterworth</option>
                     <option value="chebyshev">Chebyshev</option>
@@ -1047,7 +1047,7 @@ export function SuperheterodynePanel({
                   <select
                     value={params.ifFilterOrder}
                     onChange={(e) => patch({ ifFilterOrder: Number(e.target.value) })}
-                    className="rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+                    className="rounded border border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] px-2 py-1 text-xs"
                   >
                     {[2, 3, 4, 5, 6, 8].map((ord) => (
                       <option key={ord} value={ord}>
@@ -1089,8 +1089,8 @@ export function SuperheterodynePanel({
               </div>
 
               {/* Stage 6: IF Amplifier */}
-              <div className="space-y-2.5 rounded-md border border-slate-200 bg-slate-50/70 p-3">
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-600">
+              <div className="space-y-2.5 rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 p-3">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">
                   6. IF Amplifier &amp; AGC
                 </div>
                 <ControlSlider
@@ -1113,40 +1113,40 @@ export function SuperheterodynePanel({
                   decimals={1}
                   onChange={(v) => patch({ ifAmpNoiseFigureDb: v })}
                 />
-                <label className="flex items-center justify-between text-xs text-slate-700 cursor-pointer">
+                <label className="flex items-center justify-between text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
                   <span>Enable Receiver AGC</span>
                   <input
                     type="checkbox"
                     checked={params.agcEnabled}
                     onChange={(e) => patch({ agcEnabled: e.target.checked })}
-                    className="rounded border-slate-300 text-blue-600"
+                    className="rounded border-slate-300 dark:border-slate-600/70 text-blue-600 dark:text-sky-400"
                   />
                 </label>
-                <label className="flex items-center justify-between text-xs text-slate-700 cursor-pointer">
+                <label className="flex items-center justify-between text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
                   <span>Enable IF Compression (P1dB)</span>
                   <input
                     type="checkbox"
                     checked={params.ifAmpCompressionEnabled}
                     onChange={(e) => patch({ ifAmpCompressionEnabled: e.target.checked })}
-                    className="rounded border-slate-300 text-blue-600"
+                    className="rounded border-slate-300 dark:border-slate-600/70 text-blue-600 dark:text-sky-400"
                   />
                 </label>
               </div>
 
               {/* Stage 7 & 8: Detector & Baseband LPF */}
-              <div className="space-y-2.5 rounded-md border border-slate-200 bg-slate-50/70 p-3">
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-600">
+              <div className="space-y-2.5 rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 p-3">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">
                   7–8. Detector &amp; Baseband LPF
                 </div>
                 {params.modulationType === 'am' ? (
-                  <div className="inline-flex w-full rounded border border-slate-200 bg-white p-0.5 text-[11px]">
+                  <div className="inline-flex w-full rounded border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-0.5 text-[11px]">
                     <button
                       type="button"
                       onClick={() => patch({ amDetectorType: 'coherent' as SuperhetAmDetectorType })}
                       className={`flex-1 rounded py-1 font-semibold ${
                         params.amDetectorType === 'coherent'
                           ? 'bg-blue-600 text-white'
-                          : 'text-slate-600'
+                          : 'text-slate-600 dark:text-slate-400'
                       }`}
                     >
                       Coherent Product
@@ -1157,14 +1157,14 @@ export function SuperheterodynePanel({
                       className={`flex-1 rounded py-1 font-semibold ${
                         params.amDetectorType === 'envelope'
                           ? 'bg-blue-600 text-white'
-                          : 'text-slate-600'
+                          : 'text-slate-600 dark:text-slate-400'
                       }`}
                     >
                       Envelope Detector
                     </button>
                   </div>
                 ) : (
-                  <div className="rounded border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-slate-700">
+                  <div className="rounded border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] px-2.5 py-1.5 text-[11px] font-medium text-slate-700 dark:text-slate-300">
                     Matched Detector: {m.detectorUsed}
                   </div>
                 )}
@@ -1186,7 +1186,7 @@ export function SuperheterodynePanel({
 
         {/* Right Stage Visualization Tabs */}
         <div className="space-y-4 xl:col-span-8">
-          <div className="flex flex-wrap items-center gap-1 rounded-lg border border-slate-200 bg-white p-1.5">
+          <div className="flex flex-wrap items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-1.5 shadow-[var(--card-shadow)]">
             {(
               [
                 ['overview', 'Channel & End-to-End'],
@@ -1203,8 +1203,8 @@ export function SuperheterodynePanel({
                 onClick={() => setStageTab(id)}
                 className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
                   stageTab === id
-                    ? 'bg-slate-900 text-white'
-                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                    ? 'bg-slate-900 dark:bg-sky-600 dark:shadow-[0_0_12px_rgba(56,189,248,0.3)] text-white'
+                    : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100'
                 }`}
               >
                 {label}
@@ -1213,7 +1213,7 @@ export function SuperheterodynePanel({
           </div>
 
           {activeExpNote && (
-            <div className="rounded-md border border-blue-200 bg-blue-50/70 px-4 py-2.5 text-xs text-blue-900">
+            <div className="rounded-md border border-blue-200 dark:border-sky-400/30 bg-blue-50/70 dark:bg-sky-500/15 px-4 py-2.5 text-xs text-blue-900 dark:text-sky-200">
               <span className="font-semibold">Experiment Guide: </span>
               {activeExpNote}
             </div>
@@ -1295,28 +1295,28 @@ export function SuperheterodynePanel({
 
           {stageTab === 'rf-lna' && (
             <div className="space-y-4">
-              <div className="grid grid-cols-2 gap-3 rounded-lg border border-slate-200 bg-white p-4 sm:grid-cols-4">
-                <div className="rounded bg-slate-50 p-2.5">
-                  <div className="text-[11px] text-slate-500">RF Passband [f_L, f_H]</div>
-                  <div className="font-mono text-xs font-semibold text-slate-900">
+              <div className="grid grid-cols-2 gap-3 rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-4 sm:grid-cols-4 shadow-[var(--card-shadow)]">
+                <div className="rounded bg-slate-50 dark:bg-[#162033] p-2.5">
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">RF Passband [f_L, f_H]</div>
+                  <div className="font-mono text-xs font-semibold text-slate-900 dark:text-slate-100">
                     {m.rfLowerCutoffHz.toFixed(0)}–{m.rfUpperCutoffHz.toFixed(0)} Hz
                   </div>
                 </div>
-                <div className="rounded bg-slate-50 p-2.5">
-                  <div className="text-[11px] text-slate-500">Image Rejection</div>
-                  <div className="font-mono text-xs font-semibold text-emerald-700">
+                <div className="rounded bg-slate-50 dark:bg-[#162033] p-2.5">
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">Image Rejection</div>
+                  <div className="font-mono text-xs font-semibold text-emerald-700 dark:text-emerald-300">
                     {m.rfImageRejectionDb.toFixed(1)} dB (@ {m.imageFreqHz.toFixed(0)} Hz)
                   </div>
                 </div>
-                <div className="rounded bg-slate-50 p-2.5">
-                  <div className="text-[11px] text-slate-500">LNA Input → Output Power</div>
-                  <div className="font-mono text-xs font-semibold text-slate-900">
+                <div className="rounded bg-slate-50 dark:bg-[#162033] p-2.5">
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">LNA Input → Output Power</div>
+                  <div className="font-mono text-xs font-semibold text-slate-900 dark:text-slate-100">
                     {m.lnaInputPowerW.toFixed(3)} → {m.lnaOutputPowerW.toFixed(3)} W
                   </div>
                 </div>
-                <div className="rounded bg-slate-50 p-2.5">
-                  <div className="text-[11px] text-slate-500">Friis Total NF</div>
-                  <div className="font-mono text-xs font-semibold text-blue-700">
+                <div className="rounded bg-slate-50 dark:bg-[#162033] p-2.5">
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">Friis Total NF</div>
+                  <div className="font-mono text-xs font-semibold text-blue-700 dark:text-sky-300">
                     {m.cascadedNoiseFigureDb.toFixed(2)} dB
                   </div>
                 </div>
@@ -1407,30 +1407,30 @@ export function SuperheterodynePanel({
 
           {stageTab === 'lo-mixer' && (
             <div className="space-y-4">
-              <div className="grid grid-cols-2 gap-3 rounded-lg border border-slate-200 bg-white p-4 sm:grid-cols-4">
-                <div className="rounded bg-slate-50 p-2.5">
-                  <div className="text-[11px] text-slate-500">Injection Mode</div>
-                  <div className="font-mono text-xs font-semibold text-teal-700">
+              <div className="grid grid-cols-2 gap-3 rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-4 sm:grid-cols-4 shadow-[var(--card-shadow)]">
+                <div className="rounded bg-slate-50 dark:bg-[#162033] p-2.5">
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">Injection Mode</div>
+                  <div className="font-mono text-xs font-semibold text-teal-700 dark:text-teal-300">
                     {params.injectionMode === 'high-side'
                       ? 'High-Side (f_RF + f_IF)'
                       : 'Low-Side (f_RF − f_IF)'}
                   </div>
                 </div>
-                <div className="rounded bg-slate-50 p-2.5">
-                  <div className="text-[11px] text-slate-500">Local Oscillator f_LO</div>
-                  <div className="font-mono text-xs font-semibold text-teal-700">
+                <div className="rounded bg-slate-50 dark:bg-[#162033] p-2.5">
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">Local Oscillator f_LO</div>
+                  <div className="font-mono text-xs font-semibold text-teal-700 dark:text-teal-300">
                     {m.loActualFreqHz.toFixed(2)} Hz
                   </div>
                 </div>
-                <div className="rounded bg-slate-50 p-2.5">
-                  <div className="text-[11px] text-slate-500">Difference Freq (f_IF)</div>
-                  <div className="font-mono text-xs font-semibold text-cyan-800">
+                <div className="rounded bg-slate-50 dark:bg-[#162033] p-2.5">
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">Difference Freq (f_IF)</div>
+                  <div className="font-mono text-xs font-semibold text-cyan-800 dark:text-cyan-300">
                     {m.ifActualFreqHz.toFixed(2)} Hz
                   </div>
                 </div>
-                <div className="rounded bg-slate-50 p-2.5">
-                  <div className="text-[11px] text-slate-500">Sum Freq (f_RF + f_LO)</div>
-                  <div className="font-mono text-xs font-semibold text-slate-900">
+                <div className="rounded bg-slate-50 dark:bg-[#162033] p-2.5">
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">Sum Freq (f_RF + f_LO)</div>
+                  <div className="font-mono text-xs font-semibold text-slate-900 dark:text-slate-100">
                     {m.sumFreqHz.toFixed(2)} Hz
                   </div>
                 </div>
@@ -1510,28 +1510,28 @@ export function SuperheterodynePanel({
 
           {stageTab === 'if-strip' && (
             <div className="space-y-4">
-              <div className="grid grid-cols-2 gap-3 rounded-lg border border-slate-200 bg-white p-4 sm:grid-cols-4">
-                <div className="rounded bg-slate-50 p-2.5">
-                  <div className="text-[11px] text-slate-500">IF Passband [f_L, f_H]</div>
-                  <div className="font-mono text-xs font-semibold text-cyan-800">
+              <div className="grid grid-cols-2 gap-3 rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-4 sm:grid-cols-4 shadow-[var(--card-shadow)]">
+                <div className="rounded bg-slate-50 dark:bg-[#162033] p-2.5">
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">IF Passband [f_L, f_H]</div>
+                  <div className="font-mono text-xs font-semibold text-cyan-800 dark:text-cyan-300">
                     {m.ifLowerCutoffHz.toFixed(1)}–{m.ifUpperCutoffHz.toFixed(1)} Hz
                   </div>
                 </div>
-                <div className="rounded bg-slate-50 p-2.5">
-                  <div className="text-[11px] text-slate-500">Sum Freq Rejection</div>
-                  <div className="font-mono text-xs font-semibold text-emerald-700">
+                <div className="rounded bg-slate-50 dark:bg-[#162033] p-2.5">
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">Sum Freq Rejection</div>
+                  <div className="font-mono text-xs font-semibold text-emerald-700 dark:text-emerald-300">
                     {m.ifSumRejectionDb.toFixed(1)} dB
                   </div>
                 </div>
-                <div className="rounded bg-slate-50 p-2.5">
-                  <div className="text-[11px] text-slate-500">Adjacent Channel Rej.</div>
-                  <div className="font-mono text-xs font-semibold text-slate-900">
+                <div className="rounded bg-slate-50 dark:bg-[#162033] p-2.5">
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">Adjacent Channel Rej.</div>
+                  <div className="font-mono text-xs font-semibold text-slate-900 dark:text-slate-100">
                     {m.ifAdjacentRejectionDb.toFixed(1)} dB
                   </div>
                 </div>
-                <div className="rounded bg-slate-50 p-2.5">
-                  <div className="text-[11px] text-slate-500">IF Amp Output Power</div>
-                  <div className="font-mono text-xs font-semibold text-slate-900">
+                <div className="rounded bg-slate-50 dark:bg-[#162033] p-2.5">
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">IF Amp Output Power</div>
+                  <div className="font-mono text-xs font-semibold text-slate-900 dark:text-slate-100">
                     {m.ifAmpOutputPowerW.toFixed(3)} W
                   </div>
                 </div>
@@ -1622,34 +1622,34 @@ export function SuperheterodynePanel({
 
           {stageTab === 'detector-output' && (
             <div className="space-y-4">
-              <div className="grid grid-cols-2 gap-3 rounded-lg border border-slate-200 bg-white p-4 sm:grid-cols-5">
-                <div className="rounded bg-slate-50 p-2.5">
-                  <div className="text-[11px] text-slate-500">Output Amplitude (RMS)</div>
-                  <div className="font-mono text-xs font-semibold text-slate-900">
+              <div className="grid grid-cols-2 gap-3 rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-4 sm:grid-cols-5 shadow-[var(--card-shadow)]">
+                <div className="rounded bg-slate-50 dark:bg-[#162033] p-2.5">
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">Output Amplitude (RMS)</div>
+                  <div className="font-mono text-xs font-semibold text-slate-900 dark:text-slate-100">
                     {Math.sqrt(m.rxOutputPowerW).toFixed(3)} V
                   </div>
                 </div>
-                <div className="rounded bg-slate-50 p-2.5">
-                  <div className="text-[11px] text-slate-500">Output SNR</div>
-                  <div className="font-mono text-xs font-semibold text-emerald-700">
+                <div className="rounded bg-slate-50 dark:bg-[#162033] p-2.5">
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">Output SNR</div>
+                  <div className="font-mono text-xs font-semibold text-emerald-700 dark:text-emerald-300">
                     {m.outputSnrDb.toFixed(2)} dB
                   </div>
                 </div>
-                <div className="rounded bg-slate-50 p-2.5">
-                  <div className="text-[11px] text-slate-500">RMSE</div>
-                  <div className="font-mono text-xs font-semibold text-slate-900">
+                <div className="rounded bg-slate-50 dark:bg-[#162033] p-2.5">
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">RMSE</div>
+                  <div className="font-mono text-xs font-semibold text-slate-900 dark:text-slate-100">
                     {m.rmse.toFixed(4)} V
                   </div>
                 </div>
-                <div className="rounded bg-slate-50 p-2.5">
-                  <div className="text-[11px] text-slate-500">Correlation (ρ)</div>
-                  <div className="font-mono text-xs font-semibold text-emerald-700">
+                <div className="rounded bg-slate-50 dark:bg-[#162033] p-2.5">
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">Correlation (ρ)</div>
+                  <div className="font-mono text-xs font-semibold text-emerald-700 dark:text-emerald-300">
                     {m.correlation.toFixed(4)}
                   </div>
                 </div>
-                <div className="rounded bg-slate-50 p-2.5">
-                  <div className="text-[11px] text-slate-500">Sensitivity (MDS)</div>
-                  <div className="font-mono text-xs font-semibold text-slate-900">
+                <div className="rounded bg-slate-50 dark:bg-[#162033] p-2.5">
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">Sensitivity (MDS)</div>
+                  <div className="font-mono text-xs font-semibold text-slate-900 dark:text-slate-100">
                     {m.thermalSensitivityDbm.toFixed(1)} dBm
                   </div>
                 </div>
@@ -1738,14 +1738,14 @@ export function SuperheterodynePanel({
               {experiments.map((exp) => (
                 <div
                   key={exp.id}
-                  className="flex flex-col justify-between rounded-lg border border-slate-200 bg-white p-4"
+                  className="flex flex-col justify-between rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-4 shadow-[var(--card-shadow)]"
                 >
                   <div className="space-y-1.5">
-                    <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900">
-                      <FlaskConical className="h-3.5 w-3.5 text-blue-600 shrink-0" />
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-slate-100">
+                      <FlaskConical className="h-3.5 w-3.5 text-blue-600 dark:text-sky-400 shrink-0" />
                       {exp.title}
                     </div>
-                    <p className="text-xs text-slate-600 leading-relaxed">{exp.desc}</p>
+                    <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">{exp.desc}</p>
                   </div>
                   <button
                     type="button"
@@ -1753,7 +1753,7 @@ export function SuperheterodynePanel({
                       exp.apply();
                       setActiveExpNote(exp.note);
                     }}
-                    className="mt-3 w-full rounded-md border border-blue-600 bg-white px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-50 transition-colors"
+                    className="mt-3 w-full rounded-md border border-blue-600 dark:border-sky-400 bg-white dark:bg-[#131C2E] px-3 py-1.5 text-xs font-semibold text-blue-700 dark:text-sky-300 hover:bg-blue-50 dark:hover:bg-sky-500/15 transition-colors"
                   >
                     Run Experiment
                   </button>

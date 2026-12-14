@@ -791,23 +791,23 @@ export function DsbScLab() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-slate-200 bg-white px-5 py-4">
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] px-5 py-4 shadow-[var(--card-shadow)]">
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-blue-700">
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-blue-700 dark:text-sky-300">
             <Radio className="h-3.5 w-3.5" />
             <span>Double Sideband Suppressed Carrier (DSB-SC) Laboratory</span>
           </div>
-          <h1 className="mt-0.5 text-xl font-bold text-slate-900">
+          <h1 className="mt-0.5 text-xl font-bold text-slate-900 dark:text-slate-100">
             DSB-SC Balanced Modulator, Impaired Channel &amp; Parallel Coherent / Costas Receivers
           </h1>
-          <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
+          <p className="mt-0.5 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
             Input m(t) → 1. DSB-SC Transmitter s_tx(t) → 2. Communication Channel r(t) → 3. Parallel
             Split [Coherent Detector ∥ Costas Loop] → m̂(t).
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <span className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-1.5 font-mono text-xs font-medium text-emerald-800 tabular-nums">
+          <span className="rounded-md border border-emerald-200 dark:border-emerald-400/30 bg-emerald-50 dark:bg-emerald-500/12 px-3 py-1.5 font-mono text-xs font-medium text-emerald-800 dark:text-emerald-300 tabular-nums">
             Carrier Supp: {metrics.carrierSuppressionDb.toFixed(1)} dB · Costas:{' '}
             {metrics.costasLockStatus}
           </span>
@@ -818,7 +818,7 @@ export function DsbScLab() {
               setMathMode('classic');
               setParams(DEFAULT_DSB_PARAMS);
             }}
-            className="flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
+            className="flex items-center gap-1.5 rounded-md border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#1B263B] whitespace-nowrap shrink-0"
           >
             <RotateCcw className="h-3.5 w-3.5" />
             Reset Defaults
@@ -827,8 +827,8 @@ export function DsbScLab() {
       </div>
 
       {/* Stage Navigation */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-5 py-3">
-        <div className="text-xs font-medium text-slate-600">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] px-5 py-3 shadow-[var(--card-shadow)]">
+        <div className="text-xs font-medium text-slate-600 dark:text-slate-400">
           {activeTab === 'tx' && 'Stage 1: Input Message & DSB-SC Balanced Product Transmitter'}
           {activeTab === 'channel' && 'Stage 2: Communication Channel (Fed by DSB-SC TX Output)'}
           {activeTab === 'receiver' &&
@@ -836,7 +836,7 @@ export function DsbScLab() {
           {activeTab === 'tests' && 'Automated DSB-SC Verification Suite'}
         </div>
 
-        <div className="flex flex-wrap items-center gap-1 rounded-md bg-slate-100 p-1">
+        <div className="flex flex-wrap items-center gap-1 rounded-md bg-slate-100 dark:bg-[#1E293B] p-1">
           {(
             [
               { id: 'tx', label: '1. DSB-SC Transmitter' },
@@ -851,8 +851,8 @@ export function DsbScLab() {
               onClick={() => setActiveTab(tab.id)}
               className={`rounded px-3 py-1 text-xs font-medium whitespace-nowrap transition-colors ${
                 activeTab === tab.id
-                  ? 'bg-white text-blue-700 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white dark:bg-[#131C2E] text-blue-700 dark:text-sky-300 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
               }`}
             >
               {tab.label}
@@ -864,15 +864,15 @@ export function DsbScLab() {
       {/* Main Split Workspace */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* Left Controls Sidebar — Strictly Stage-Scoped */}
-        <aside className="space-y-5 rounded-lg border border-slate-200 bg-white p-5 lg:col-span-4">
+        <aside className="space-y-5 rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-5 lg:col-span-4 shadow-[var(--card-shadow)]">
           {/* STAGE 1 ONLY: Input Message Selector */}
           {activeTab === 'tx' && (
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                   Input Message
                 </span>
-                <span className="rounded bg-slate-100 px-2 py-0.5 font-mono text-[10px] font-medium text-slate-600">
+                <span className="rounded bg-slate-100 dark:bg-[#1E293B] px-2 py-0.5 font-mono text-[10px] font-medium text-slate-600 dark:text-slate-400">
                   TX Source
                 </span>
               </div>
@@ -881,15 +881,15 @@ export function DsbScLab() {
               {inputSource === 'math' && (
                 <div className="space-y-3">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-medium text-slate-700">Waveform Mode</span>
-                    <div className="flex items-center gap-1 rounded bg-slate-100 p-0.5">
+                    <span className="text-xs font-medium text-slate-700 dark:text-slate-300">Waveform Mode</span>
+                    <div className="flex items-center gap-1 rounded bg-slate-100 dark:bg-[#1E293B] p-0.5">
                       <button
                         type="button"
                         onClick={() => setMathMode('classic')}
                         className={`rounded px-2 py-0.5 text-[11px] font-medium ${
                           mathMode === 'classic'
-                            ? 'bg-white text-slate-900 shadow-xs'
-                            : 'text-slate-600'
+                            ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs'
+                            : 'text-slate-600 dark:text-slate-400'
                         }`}
                       >
                         Preset (4)
@@ -899,8 +899,8 @@ export function DsbScLab() {
                         onClick={() => setMathMode('ct')}
                         className={`rounded px-2 py-0.5 text-[11px] font-medium ${
                           mathMode === 'ct'
-                            ? 'bg-white text-blue-700 shadow-xs'
-                            : 'text-slate-600'
+                            ? 'bg-white dark:bg-[#131C2E] text-blue-700 dark:text-sky-300 shadow-xs'
+                            : 'text-slate-600 dark:text-slate-400'
                         }`}
                       >
                         All 11 CT
@@ -910,7 +910,7 @@ export function DsbScLab() {
 
                   {mathMode === 'classic' ? (
                     <>
-                      <div className="grid grid-cols-4 gap-1 rounded bg-slate-100 p-0.5">
+                      <div className="grid grid-cols-4 gap-1 rounded bg-slate-100 dark:bg-[#1E293B] p-0.5">
                         {(
                           [
                             { id: 'sinusoid', label: 'Sine' },
@@ -925,8 +925,8 @@ export function DsbScLab() {
                             onClick={() => updateParam('messageWaveform', w.id)}
                             className={`rounded py-1 text-[11px] font-medium ${
                               params.messageWaveform === w.id
-                                ? 'bg-white text-slate-900 shadow-xs'
-                                : 'text-slate-600 hover:text-slate-900'
+                                ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs'
+                                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                             }`}
                           >
                             {w.label}
@@ -965,8 +965,8 @@ export function DsbScLab() {
                       />
 
                       {params.messageWaveform === 'composite' && (
-                        <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2.5">
-                          <div className="text-[11px] font-semibold text-slate-700">
+                        <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3 space-y-2.5">
+                          <div className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
                             2nd Composite Tone
                           </div>
                           <ControlSlider
@@ -1063,11 +1063,11 @@ export function DsbScLab() {
 
           {/* Connected Input Cards on Stage 2 & Stage 3 */}
           {activeTab === 'channel' && (
-            <div className="rounded-md border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700 space-y-1">
-              <div className="font-semibold text-slate-900">
+            <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3 text-xs text-slate-700 dark:text-slate-300 space-y-1">
+              <div className="font-semibold text-slate-900 dark:text-slate-100">
                 Connected Input: DSB-SC Transmitter Output s_tx(t)
               </div>
-              <div className="font-mono text-[11px] text-slate-600 tabular-nums">
+              <div className="font-mono text-[11px] text-slate-600 dark:text-slate-400 tabular-nums">
                 Source: {inputSource.toUpperCase()} · fc={fc} Hz · P_tx=
                 {metrics.measuredTxPowerW.toFixed(4)} W · BW={(2 * W).toFixed(0)} Hz
               </div>
@@ -1075,11 +1075,11 @@ export function DsbScLab() {
           )}
 
           {activeTab === 'receiver' && (
-            <div className="rounded-md border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700 space-y-1">
-              <div className="font-semibold text-slate-900">
+            <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3 text-xs text-slate-700 dark:text-slate-300 space-y-1">
+              <div className="font-semibold text-slate-900 dark:text-slate-100">
                 Connected Input: Communication Channel Output r(t)
               </div>
-              <div className="font-mono text-[11px] text-slate-600 tabular-nums">
+              <div className="font-mono text-[11px] text-slate-600 dark:text-slate-400 tabular-nums">
                 Channel → Parallel RX · P_rx={metrics.receivedPowerW.toFixed(4)} W · SNR=
                 {Number.isFinite(metrics.channelSnrDb)
                   ? `${metrics.channelSnrDb.toFixed(1)} dB`
@@ -1090,12 +1090,12 @@ export function DsbScLab() {
 
           {/* STAGE 1 SIDEBAR: Balanced Product Modulator Controls */}
           {activeTab === 'tx' && (
-            <div className="space-y-3 border-t border-slate-100 pt-4">
+            <div className="space-y-3 border-t border-slate-100 dark:border-slate-700/50 pt-4">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                   1. Balanced Product Modulator
                 </span>
-                <span className="rounded bg-blue-50 px-2 py-0.5 font-mono text-[10px] font-semibold text-blue-700">
+                <span className="rounded bg-blue-50 dark:bg-sky-500/12 px-2 py-0.5 font-mono text-[10px] font-semibold text-blue-700 dark:text-sky-300">
                   Stage 1
                 </span>
               </div>
@@ -1111,8 +1111,8 @@ export function DsbScLab() {
                 onChange={(v) => updateParam('messageInputGain', v)}
               />
 
-              <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2.5">
-                <div className="text-[11px] font-semibold text-slate-800">
+              <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3 space-y-2.5">
+                <div className="text-[11px] font-semibold text-slate-800 dark:text-slate-200">
                   Carrier Oscillator &amp; Buffer Gain
                 </div>
                 <ControlSlider
@@ -1157,8 +1157,8 @@ export function DsbScLab() {
                 />
               </div>
 
-              <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2.5">
-                <div className="text-[11px] font-semibold text-slate-800">
+              <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3 space-y-2.5">
+                <div className="text-[11px] font-semibold text-slate-800 dark:text-slate-200">
                   Product Modulator Output Stage
                 </div>
                 <ControlSlider
@@ -1203,13 +1203,13 @@ export function DsbScLab() {
               )}
 
               <div>
-                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                   Spectrum Window
                 </label>
                 <select
                   value={params.windowType}
                   onChange={(e) => updateParam('windowType', e.target.value as WindowType)}
-                  className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900"
+                  className="w-full rounded border border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] px-2 py-1 text-xs text-slate-900 dark:text-slate-100"
                 >
                   <option value="hann">Hann</option>
                   <option value="rectangular">Rectangular</option>
@@ -1220,12 +1220,12 @@ export function DsbScLab() {
 
           {/* STAGE 2 SIDEBAR: Communication Channel Controls */}
           {activeTab === 'channel' && (
-            <div className="space-y-3 border-t border-slate-100 pt-4">
+            <div className="space-y-3 border-t border-slate-100 dark:border-slate-700/50 pt-4">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                   2. Communication Channel
                 </span>
-                <span className="rounded bg-blue-50 px-2 py-0.5 font-mono text-[10px] font-semibold text-blue-700">
+                <span className="rounded bg-blue-50 dark:bg-sky-500/12 px-2 py-0.5 font-mono text-[10px] font-semibold text-blue-700 dark:text-sky-300">
                   Stage 2
                 </span>
               </div>
@@ -1317,17 +1317,17 @@ export function DsbScLab() {
 
           {/* STAGE 3 SIDEBAR: DSB-SC Receiver (Coherent | Costas | Comparison) */}
           {activeTab === 'receiver' && (
-            <div className="space-y-3 border-t border-slate-100 pt-4">
+            <div className="space-y-3 border-t border-slate-100 dark:border-slate-700/50 pt-4">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                   3. DSB-SC Receiver Branch
                 </span>
-                <span className="rounded bg-blue-50 px-2 py-0.5 font-mono text-[10px] font-semibold text-blue-700">
+                <span className="rounded bg-blue-50 dark:bg-sky-500/12 px-2 py-0.5 font-mono text-[10px] font-semibold text-blue-700 dark:text-sky-300">
                   Stage 3
                 </span>
               </div>
 
-              <div className="grid grid-cols-3 gap-1 rounded-md bg-slate-100 p-1">
+              <div className="grid grid-cols-3 gap-1 rounded-md bg-slate-100 dark:bg-[#1E293B] p-1">
                 {(
                   [
                     { id: 'coherent', label: 'Coherent' },
@@ -1341,8 +1341,8 @@ export function DsbScLab() {
                     onClick={() => setReceiverMode(m.id)}
                     className={`rounded px-2 py-1 text-[11px] font-semibold transition-colors ${
                       receiverMode === m.id
-                        ? 'bg-white text-blue-700 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
+                        ? 'bg-white dark:bg-[#131C2E] text-blue-700 dark:text-sky-300 shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                     }`}
                   >
                     {m.label}
@@ -1352,8 +1352,8 @@ export function DsbScLab() {
 
               {receiverMode === 'coherent' && (
                 <div className="space-y-3">
-                  <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2.5">
-                    <div className="text-[11px] font-semibold text-slate-800">
+                  <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3 space-y-2.5">
+                    <div className="text-[11px] font-semibold text-slate-800 dark:text-slate-200">
                       Local Oscillator (LO) &amp; Sync Errors
                     </div>
                     <ControlSlider
@@ -1410,8 +1410,8 @@ export function DsbScLab() {
                     />
                   </div>
 
-                  <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2.5">
-                    <div className="text-[11px] font-semibold text-slate-800">
+                  <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3 space-y-2.5">
+                    <div className="text-[11px] font-semibold text-slate-800 dark:text-slate-200">
                       Multiplier, Baseband LPF &amp; Output Gain
                     </div>
                     <ControlSlider
@@ -1426,7 +1426,7 @@ export function DsbScLab() {
                     />
                     <div className="grid grid-cols-2 gap-2">
                       <div>
-                        <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                        <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                           LPF Type
                         </label>
                         <select
@@ -1434,20 +1434,20 @@ export function DsbScLab() {
                           onChange={(e) =>
                             updateParam('lpfType', e.target.value as DsbFilterType)
                           }
-                          className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900"
+                          className="w-full rounded border border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] px-2 py-1 text-xs text-slate-900 dark:text-slate-100"
                         >
                           <option value="fir-blackman">Blackman FIR</option>
                           <option value="butterworth">Butterworth IIR</option>
                         </select>
                       </div>
                       <div>
-                        <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                        <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                           Filter Order
                         </label>
                         <select
                           value={params.lpfOrder}
                           onChange={(e) => updateParam('lpfOrder', Number(e.target.value))}
-                          className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900"
+                          className="w-full rounded border border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] px-2 py-1 text-xs text-slate-900 dark:text-slate-100"
                         >
                           <option value={2}>2nd Order</option>
                           <option value={4}>4th Order</option>
@@ -1476,12 +1476,12 @@ export function DsbScLab() {
                       decimals={2}
                       onChange={(v) => updateParam('rxOutputGain', v)}
                     />
-                    <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer pt-1">
+                    <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer pt-1">
                       <input
                         type="checkbox"
                         checked={params.agcEnabled !== false}
                         onChange={(e) => updateParam('agcEnabled', e.target.checked)}
-                        className="rounded border-slate-300 text-blue-600"
+                        className="rounded border-slate-300 dark:border-slate-600/70 text-blue-600 dark:text-sky-400"
                       />
                       <span>Receiver AGC (compensate 1/g)</span>
                     </label>
@@ -1491,8 +1491,8 @@ export function DsbScLab() {
 
               {receiverMode === 'costas' && (
                 <div className="space-y-3">
-                  <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2.5">
-                    <div className="text-[11px] font-semibold text-slate-800">
+                  <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3 space-y-2.5">
+                    <div className="text-[11px] font-semibold text-slate-800 dark:text-slate-200">
                       NCO Initial Error &amp; Pull-In Range
                     </div>
                     <ControlSlider
@@ -1527,12 +1527,12 @@ export function DsbScLab() {
                     />
                   </div>
 
-                  <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2.5">
+                  <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3 space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-semibold text-slate-800">
+                      <span className="text-[11px] font-semibold text-slate-800 dark:text-slate-200">
                         PI Loop Filter Tuning
                       </span>
-                      <div className="inline-flex rounded border border-slate-200 bg-white p-0.5 text-[10px]">
+                      <div className="inline-flex rounded border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-0.5 text-[10px]">
                         {(
                           [
                             { id: 'bw-damping', label: 'fn / ζ' },
@@ -1546,7 +1546,7 @@ export function DsbScLab() {
                             className={`rounded px-1.5 py-0.5 font-medium ${
                               (params.costasParamMode ?? 'bw-damping') === pm.id
                                 ? 'bg-blue-600 text-white'
-                                : 'text-slate-600'
+                                : 'text-slate-600 dark:text-slate-400'
                             }`}
                           >
                             {pm.label}
@@ -1604,8 +1604,8 @@ export function DsbScLab() {
                     )}
                   </div>
 
-                  <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2.5">
-                    <div className="text-[11px] font-semibold text-slate-800">
+                  <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3 space-y-2.5">
+                    <div className="text-[11px] font-semibold text-slate-800 dark:text-slate-200">
                       I/Q Arm Filters &amp; Baseband Output
                     </div>
                     <ControlSlider
@@ -1650,12 +1650,12 @@ export function DsbScLab() {
                         onChange={(v) => updateParam('costasSimulationDurationSec', v)}
                       />
                     )}
-                    <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer pt-1">
+                    <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer pt-1">
                       <input
                         type="checkbox"
                         checked={(params.costasAgcEnabled ?? params.agcEnabled) !== false}
                         onChange={(e) => updateParam('costasAgcEnabled', e.target.checked)}
-                        className="rounded border-slate-300 text-blue-600"
+                        className="rounded border-slate-300 dark:border-slate-600/70 text-blue-600 dark:text-sky-400"
                       />
                       <span>Costas Branch AGC</span>
                     </label>
@@ -1665,8 +1665,8 @@ export function DsbScLab() {
 
               {receiverMode === 'comparison' && (
                 <div className="space-y-3">
-                  <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2.5">
-                    <div className="text-[11px] font-semibold text-slate-800">
+                  <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3 space-y-2.5">
+                    <div className="text-[11px] font-semibold text-slate-800 dark:text-slate-200">
                       Coherent vs. Costas Stress Controls
                     </div>
                     <ControlSlider
@@ -1716,12 +1716,12 @@ export function DsbScLab() {
           )}
 
           {activeTab === 'tests' && (
-            <div className="space-y-3 text-xs text-slate-600 leading-relaxed">
-              <div className="font-semibold text-slate-900">Verification Console</div>
+            <div className="space-y-3 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+              <div className="font-semibold text-slate-900 dark:text-slate-100">Verification Console</div>
               <p>
                 Executes deterministic mathematical, modulation, channel-impairment, coherent
                 demodulation, Costas carrier-recovery, and audio/video tests directly against{' '}
-                <span className="font-mono text-slate-800">simulateDsbSc()</span>.
+                <span className="font-mono text-slate-800 dark:text-slate-200">simulateDsbSc()</span>.
               </p>
               <button
                 type="button"
@@ -1754,11 +1754,11 @@ export function DsbScLab() {
           {activeTab === 'receiver' && (
             <div className="space-y-4">
               {/* Sub-mode switcher bar on main panel for rapid switching */}
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5">
-                <div className="text-xs font-medium text-slate-700">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] px-4 py-2.5 shadow-[var(--card-shadow)]">
+                <div className="text-xs font-medium text-slate-700 dark:text-slate-300">
                   Parallel Receiver Architecture View
                 </div>
-                <div className="flex flex-wrap items-center gap-1 rounded-md bg-slate-100 p-0.5">
+                <div className="flex flex-wrap items-center gap-1 rounded-md bg-slate-100 dark:bg-[#1E293B] p-0.5">
                   {(
                     [
                       { id: 'coherent', label: 'Coherent Detector' },
@@ -1772,8 +1772,8 @@ export function DsbScLab() {
                       onClick={() => setReceiverMode(m.id)}
                       className={`rounded px-2.5 py-1 text-xs font-medium ${
                         receiverMode === m.id
-                          ? 'bg-white text-blue-700 shadow-xs'
-                          : 'text-slate-600 hover:text-slate-900'
+                          ? 'bg-white dark:bg-[#131C2E] text-blue-700 dark:text-sky-300 shadow-xs'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                       }`}
                     >
                       {m.label}
@@ -1818,7 +1818,7 @@ export function DsbScLab() {
           )}
 
           {activeTab === 'tests' && (
-            <div className="rounded-lg border border-slate-200 bg-white p-5">
+            <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-5 shadow-[var(--card-shadow)]">
               <TestReportPanel
                 title={`DSB-SC Verification Suite (${testReport.length} Test Cases)`}
                 subtitle="Executed directly against simulateDsbSc(), simulateDsbScAudioPlayback(), and simulateDsbScVideoFrame() across transmitter gains, all 7 channel impairments, coherent demodulator, Costas loop, and multimedia links."
@@ -1832,19 +1832,19 @@ export function DsbScLab() {
       </div>
 
       {/* Bottom Guided Experiments, Test Suite & Theory */}
-      <section className="rounded-lg border border-slate-200 bg-white">
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 px-5 py-3">
-          <h2 className="text-sm font-semibold text-slate-900">
+      <section className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] shadow-[var(--card-shadow)]">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-700/60 px-5 py-3">
+          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
             DSB-SC Guided Experiments, Verification Suite &amp; Theory
           </h2>
-          <div className="flex items-center gap-1 rounded-md bg-slate-100 p-1">
+          <div className="flex items-center gap-1 rounded-md bg-slate-100 dark:bg-[#1E293B] p-1">
             <button
               type="button"
               onClick={() => setBottomTab('experiments')}
               className={`flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium whitespace-nowrap ${
                 bottomTab === 'experiments'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
               }`}
             >
               <FlaskConical className="h-3.5 w-3.5" />
@@ -1855,8 +1855,8 @@ export function DsbScLab() {
               onClick={() => setBottomTab('tests')}
               className={`flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium whitespace-nowrap ${
                 bottomTab === 'tests'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
               }`}
             >
               <ClipboardCheck className="h-3.5 w-3.5" />
@@ -1867,8 +1867,8 @@ export function DsbScLab() {
               onClick={() => setBottomTab('theory')}
               className={`flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium whitespace-nowrap ${
                 bottomTab === 'theory'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
               }`}
             >
               <BookOpen className="h-3.5 w-3.5" />
@@ -1883,31 +1883,31 @@ export function DsbScLab() {
               {guidedExperiments.map((exp) => (
                 <div
                   key={exp.id}
-                  className="flex flex-col justify-between rounded-md border border-slate-200 bg-slate-50/70 p-4"
+                  className="flex flex-col justify-between rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 p-4"
                 >
                   <div className="space-y-2 text-xs leading-relaxed">
-                    <h3 className="text-sm font-semibold text-slate-900">{exp.title}</h3>
-                    <p className="text-slate-700">
-                      <span className="font-semibold text-slate-900">Objective: </span>
+                    <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">{exp.title}</h3>
+                    <p className="text-slate-700 dark:text-slate-300">
+                      <span className="font-semibold text-slate-900 dark:text-slate-100">Objective: </span>
                       {exp.objective}
                     </p>
-                    <p className="text-slate-600">
-                      <span className="font-semibold text-slate-900">Instructions: </span>
+                    <p className="text-slate-600 dark:text-slate-400">
+                      <span className="font-semibold text-slate-900 dark:text-slate-100">Instructions: </span>
                       {exp.instructions}
                     </p>
-                    <p className="text-slate-700">
-                      <span className="font-semibold text-slate-900">Expected Observation: </span>
+                    <p className="text-slate-700 dark:text-slate-300">
+                      <span className="font-semibold text-slate-900 dark:text-slate-100">Expected Observation: </span>
                       {exp.expectedObservation}
                     </p>
-                    <p className="text-slate-600">
-                      <span className="font-semibold text-slate-900">Explanation: </span>
+                    <p className="text-slate-600 dark:text-slate-400">
+                      <span className="font-semibold text-slate-900 dark:text-slate-100">Explanation: </span>
                       {exp.explanation}
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={exp.apply}
-                    className="mt-4 w-full rounded-md border border-blue-600 bg-white px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-50 transition-colors whitespace-nowrap"
+                    className="mt-4 w-full rounded-md border border-blue-600 dark:border-sky-400 bg-white dark:bg-[#131C2E] px-3 py-1.5 text-xs font-semibold text-blue-700 dark:text-sky-300 hover:bg-blue-50 dark:hover:bg-sky-500/15 transition-colors whitespace-nowrap"
                   >
                     Load Experiment
                   </button>
@@ -1929,14 +1929,14 @@ export function DsbScLab() {
           {bottomTab === 'theory' && (
             <div className="space-y-6">
               <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                <div className="rounded-md border border-slate-200 bg-slate-50 p-4">
-                  <div className="text-xs font-semibold text-slate-900 mb-3 flex items-center gap-1.5">
-                    <Radio className="h-3.5 w-3.5 text-blue-600" />
+                <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-4">
+                  <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 mb-3 flex items-center gap-1.5">
+                    <Radio className="h-3.5 w-3.5 text-blue-600 dark:text-sky-400" />
                     DSB-SC Balanced Product Modulator
                   </div>
                   <svg
                     viewBox="0 0 540 120"
-                    className="w-full h-auto text-xs"
+                    className="w-full h-auto text-xs diagram-svg"
                     role="img"
                     aria-label="DSB-SC Transmitter Block Diagram"
                   >
@@ -1976,14 +1976,14 @@ export function DsbScLab() {
                   </svg>
                 </div>
 
-                <div className="rounded-md border border-slate-200 bg-slate-50 p-4">
-                  <div className="text-xs font-semibold text-slate-900 mb-3 flex items-center gap-1.5">
-                    <Waves className="h-3.5 w-3.5 text-emerald-600" />
+                <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-4">
+                  <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 mb-3 flex items-center gap-1.5">
+                    <Waves className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
                     Parallel Coherent &amp; Costas Loop Receivers
                   </div>
                   <svg
                     viewBox="0 0 540 120"
-                    className="w-full h-auto text-xs"
+                    className="w-full h-auto text-xs diagram-svg"
                     role="img"
                     aria-label="DSB-SC Receiver Parallel Split Block Diagram"
                   >
@@ -2030,12 +2030,12 @@ export function DsbScLab() {
 
               <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 text-xs leading-relaxed">
                 <div className="space-y-3 lg:col-span-7">
-                  <div className="rounded-md border border-slate-200 bg-slate-50 p-4 space-y-2">
-                    <h3 className="font-semibold text-slate-900 flex items-center gap-1.5">
-                      <Activity className="h-3.5 w-3.5 text-blue-600" />
+                  <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-4 space-y-2">
+                    <h3 className="font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                      <Activity className="h-3.5 w-3.5 text-blue-600 dark:text-sky-400" />
                       DSB-SC Equations &amp; Costas Feedback Dynamics
                     </h3>
-                    <div className="font-mono text-slate-900 space-y-1">
+                    <div className="font-mono text-slate-900 dark:text-slate-100 space-y-1">
                       <div>TX: s_tx(t) = k_scale·G_mod·[G_m·m(t)]·[G_c·Ac cos(2πfct + φc)]</div>
                       <div>Spectrum: S(f) = (K_tx·Ac/2) [M(f − fc) + M(f + fc)]</div>
                       <div>Coherent Out: y(t) ∝ m(t)·cos(2πΔft + φ)</div>
@@ -2044,16 +2044,16 @@ export function DsbScLab() {
                   </div>
                 </div>
 
-                <div className="lg:col-span-5 space-y-2 divide-y divide-slate-200 rounded-md border border-slate-200 p-4">
-                  <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                <div className="lg:col-span-5 space-y-2 divide-y divide-slate-200 dark:divide-slate-700/60 rounded-md border border-slate-200 dark:border-slate-700/60 p-4">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                     Receiver Architecture Contrast
                   </h3>
                   <div className="pt-2">
-                    <strong className="text-slate-900">Coherent Detector:</strong> Requires exact
+                    <strong className="text-slate-900 dark:text-slate-100">Coherent Detector:</strong> Requires exact
                     frequency and phase match; Δφ = 90° causes total quadrature null.
                   </div>
                   <div className="pt-2">
-                    <strong className="text-slate-900">Costas Loop:</strong> Tracks frequency drift
+                    <strong className="text-slate-900 dark:text-slate-100">Costas Loop:</strong> Tracks frequency drift
                     and channel phase rotation via negative feedback I/Q error, with 0°/180° polarity
                     equilibrium.
                   </div>

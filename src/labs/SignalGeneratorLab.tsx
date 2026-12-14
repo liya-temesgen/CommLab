@@ -1147,9 +1147,9 @@ export function SignalGeneratorLab() {
     comp: CTCompositeComponent,
     allowDisable: boolean
   ) => (
-    <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2.5">
+    <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3 space-y-2.5">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-semibold text-slate-800">{label}</span>
+        <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">{label}</span>
         <div className="flex items-center gap-2">
           <select
             value={comp.type}
@@ -1157,7 +1157,7 @@ export function SignalGeneratorLab() {
             onChange={(e) =>
               updateComponent(compKey, { type: e.target.value as CTComponentType })
             }
-            className="rounded border border-slate-200 bg-white px-2 py-0.5 text-xs text-slate-800 disabled:opacity-50"
+            className="rounded border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] px-2 py-0.5 text-xs text-slate-800 dark:text-slate-200 disabled:opacity-50"
           >
             {COMPONENT_TYPE_OPTIONS.map((opt) => (
               <option key={opt.id} value={opt.id}>
@@ -1166,12 +1166,12 @@ export function SignalGeneratorLab() {
             ))}
           </select>
           {allowDisable && (
-            <label className="flex items-center gap-1 text-[11px] text-slate-600 cursor-pointer">
+            <label className="flex items-center gap-1 text-[11px] text-slate-600 dark:text-slate-400 cursor-pointer">
               <input
                 type="checkbox"
                 checked={comp.enabled}
                 onChange={(e) => updateComponent(compKey, { enabled: e.target.checked })}
-                className="rounded border-slate-300 text-blue-600"
+                className="rounded border-slate-300 dark:border-slate-600/70 text-blue-600 dark:text-sky-400"
               />
               <span>On</span>
             </label>
@@ -1234,9 +1234,9 @@ export function SignalGeneratorLab() {
 
   // Reusable Signal Input Source Controls (strictly signal generation only, no TX/Channel/RX)
   const renderSignalSourcePanel = () => (
-    <aside className="space-y-5 rounded-lg border border-slate-200 bg-white p-5 lg:col-span-4">
+    <aside className="space-y-5 rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-5 lg:col-span-4 shadow-[var(--card-shadow)]">
       <div className="space-y-2">
-        <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+        <div className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
           Signal Input Source
         </div>
         <InputSourceSelector value={inputSource} onChange={switchInputSource} compact />
@@ -1244,10 +1244,10 @@ export function SignalGeneratorLab() {
 
       {inputSource === 'math' && (
         <>
-          <div className="space-y-2 border-t border-slate-100 pt-4">
+          <div className="space-y-2 border-t border-slate-100 dark:border-slate-700/50 pt-4">
             <label
               htmlFor="ct-signal-select"
-              className="text-xs font-semibold uppercase tracking-wider text-slate-500 block"
+              className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 block"
             >
               Continuous-Time Signal Type
             </label>
@@ -1255,7 +1255,7 @@ export function SignalGeneratorLab() {
               id="ct-signal-select"
               value={params.signalType}
               onChange={(e) => updateParam('signalType', e.target.value as CTSignalType)}
-              className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-900 focus:border-blue-600 focus:outline-none"
+              className="w-full rounded-md border border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] px-3 py-2 text-xs font-medium text-slate-900 dark:text-slate-100 focus:border-blue-600 dark:focus:border-sky-400 focus:outline-none"
             >
               {SIGNAL_OPTIONS.map((opt) => (
                 <option key={opt.id} value={opt.id}>
@@ -1266,12 +1266,12 @@ export function SignalGeneratorLab() {
           </div>
 
           {params.signalType === 'expression' && (
-            <div className="space-y-2 rounded-md border border-blue-200 bg-blue-50/40 p-3">
+            <div className="space-y-2 rounded-md border border-blue-200 dark:border-sky-400/30 bg-blue-50/40 dark:bg-sky-500/10 p-3">
               <div className="flex items-center justify-between gap-2">
-                <label className="text-[11px] font-semibold text-blue-950">
+                <label className="text-[11px] font-semibold text-blue-950 dark:text-sky-100">
                   Mathematical Expression x(t)
                 </label>
-                <span className="font-mono text-[10px] text-slate-500">
+                <span className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
                   t, A, f, phi, pi, sin, cos, sinc, exp
                 </span>
               </div>
@@ -1280,10 +1280,10 @@ export function SignalGeneratorLab() {
                 value={params.expressionText ?? ''}
                 onChange={(e) => updateParam('expressionText', e.target.value)}
                 placeholder="e.g. A * cos(2 * pi * f * t + phi) + 0.5 * sin(2 * pi * 9 * t)"
-                className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
+                className="w-full rounded border border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] px-2.5 py-1.5 font-mono text-xs text-slate-900 dark:text-slate-100 focus:border-blue-600 dark:focus:border-sky-400 focus:outline-none"
               />
               {exprValidation.error && (
-                <div className="rounded border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] text-rose-700">
+                <div className="rounded border border-rose-200 dark:border-rose-400/30 bg-rose-50 dark:bg-rose-500/12 px-2 py-1 text-[11px] text-rose-700 dark:text-rose-300">
                   Syntax error: {exprValidation.error}
                 </div>
               )}
@@ -1298,7 +1298,7 @@ export function SignalGeneratorLab() {
                     key={preset.label}
                     type="button"
                     onClick={() => updateParam('expressionText', preset.expr)}
-                    className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[10px] font-medium text-slate-700 hover:bg-slate-50"
+                    className="rounded border border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] px-2 py-0.5 text-[10px] font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#1B263B]"
                   >
                     {preset.label}
                   </button>
@@ -1307,11 +1307,11 @@ export function SignalGeneratorLab() {
             </div>
           )}
 
-          <div className="rounded-md border border-slate-200 bg-slate-50 p-3.5">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+          <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3.5">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               Active Mathematical Equation
             </div>
-            <div className="mt-1.5 font-mono text-xs font-semibold text-slate-900 break-words leading-relaxed">
+            <div className="mt-1.5 font-mono text-xs font-semibold text-slate-900 dark:text-slate-100 break-words leading-relaxed">
               {signalData.equationText}
             </div>
           </div>
@@ -1388,12 +1388,12 @@ export function SignalGeneratorLab() {
             onTargetVideoFpsChange={setTargetVideoFps}
           />
 
-          <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+          <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
             <input
               type="checkbox"
               checked={videoRemoveDc}
               onChange={(e) => setVideoRemoveDc(e.target.checked)}
-              className="rounded border-slate-300 text-blue-600"
+              className="rounded border-slate-300 dark:border-slate-600/70 text-blue-600 dark:text-sky-400"
             />
             <span>Subtract DC Mean (highlights AC harmonics)</span>
           </label>
@@ -1437,7 +1437,7 @@ export function SignalGeneratorLab() {
       )}
 
       {inputSource === 'math' && params.signalType !== 'composite' ? (
-        <div className="space-y-4 border-t border-slate-100 pt-4">
+        <div className="space-y-4 border-t border-slate-100 dark:border-slate-700/50 pt-4">
           <ControlSlider
             label="Amplitude (A)"
             value={params.amplitude}
@@ -1481,12 +1481,12 @@ export function SignalGeneratorLab() {
                 }
                 onChange={(v) => updateParam('expRate', v)}
               />
-              <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+              <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={params.causalExponential}
                   onChange={(e) => updateParam('causalExponential', e.target.checked)}
-                  className="rounded border-slate-300 text-blue-600"
+                  className="rounded border-slate-300 dark:border-slate-600/70 text-blue-600 dark:text-sky-400"
                 />
                 <span>Causal u(t − t₀) (unchecked = two-sided e^(−|a||t − t₀|))</span>
               </label>
@@ -1545,7 +1545,7 @@ export function SignalGeneratorLab() {
           />
         </div>
       ) : inputSource === 'math' ? (
-        <div className="space-y-3 border-t border-slate-100 pt-4">
+        <div className="space-y-3 border-t border-slate-100 dark:border-slate-700/50 pt-4">
           {renderComponentEditor('comp1', 'Component 1 · x₁(t)', params.comp1, false)}
           {renderComponentEditor('comp2', 'Component 2 · x₂(t)', params.comp2, true)}
           {renderComponentEditor('comp3', 'Component 3 · x₃(t)', params.comp3, true)}
@@ -1563,8 +1563,8 @@ export function SignalGeneratorLab() {
       ) : null}
 
       {inputSource === 'math' && (
-        <div className="space-y-4 border-t border-slate-100 pt-4">
-          <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+        <div className="space-y-4 border-t border-slate-100 dark:border-slate-700/50 pt-4">
+          <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
             Time, Sampling &amp; Frequency Span
           </span>
           {hasFrequency && (
@@ -1580,11 +1580,11 @@ export function SignalGeneratorLab() {
               onChange={(v) => updateParam('frequencyHz', v)}
             />
           )}
-          <div className="rounded border border-slate-200 bg-slate-50 px-2.5 py-2 text-[11px] font-mono text-slate-700">
+          <div className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] px-2.5 py-2 text-[11px] font-mono text-slate-700 dark:text-slate-300">
             <div>
               Signal Bandwidth (fmax): <strong>{detectedBandwidth.fmaxHz.toFixed(2)} Hz</strong>
             </div>
-            <div className="text-[10px] font-sans text-slate-500 mt-0.5">
+            <div className="text-[10px] font-sans text-slate-500 dark:text-slate-400 mt-0.5">
               {detectedBandwidth.sourceLabel}
             </div>
           </div>
@@ -1632,12 +1632,12 @@ export function SignalGeneratorLab() {
   const renderMediaPreviewBanner = () => (
     <>
       {inputSource === 'audio' && (
-        <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-3">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-4 space-y-3 shadow-[var(--card-shadow)]">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span className="font-semibold text-slate-900">
+            <span className="font-semibold text-slate-900 dark:text-slate-100">
               Audio Input Waveform (Full Duration · Selected Interval Highlighted)
             </span>
-            <span className="font-mono text-slate-500">
+            <span className="font-mono text-slate-500 dark:text-slate-400">
               Selected: [{audioInterval.actualStartSec.toFixed(2)},{' '}
               {audioInterval.actualEndSec.toFixed(2)}] s ({audioInterval.rawSamples.length} samples)
             </span>
@@ -1725,13 +1725,13 @@ export function SignalGeneratorLab() {
   return (
     <div className="space-y-6">
       {/* Header & Pure Signal Analysis Navigation */}
-      <div className="rounded-lg border border-slate-200 bg-white px-5 py-4 space-y-4">
+      <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] px-5 py-4 space-y-4 shadow-[var(--card-shadow)]">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h1 className="text-xl font-bold text-slate-900">
+            <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">
               Signal &amp; Transform Library
             </h1>
-            <p className="mt-0.5 text-xs text-slate-600">
+            <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
               End-to-End Communication Systems Simulator — Pure signal generation, Fourier Series
               analysis &amp; reconstruction, Continuous-Time Fourier Transform (CTFT), and Hilbert
               Transform for mathematical, audio, and video inputs.
@@ -1746,15 +1746,15 @@ export function SignalGeneratorLab() {
               setParams(DEFAULT_CT_PARAMS);
               setActiveView('signal-spectrum');
             }}
-            className="flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+            className="flex items-center gap-1.5 rounded-md border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#1B263B] whitespace-nowrap"
           >
             <RotateCcw className="h-3.5 w-3.5" />
             Reset Library
           </button>
         </div>
 
-        <div className="border-t border-slate-100 pt-3 space-y-1.5">
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+        <div className="border-t border-slate-100 dark:border-slate-700/50 pt-3 space-y-1.5">
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
             Signal Generation &amp; Mathematical Transforms
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -1766,8 +1766,8 @@ export function SignalGeneratorLab() {
               }}
               className={`flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
                 activeView === 'signal-spectrum'
-                  ? 'border-purple-700 bg-purple-700 text-white'
-                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                  ? 'border-purple-700 dark:border-purple-400 bg-purple-700 text-white'
+                  : 'border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#1B263B]'
               }`}
             >
               <Activity className="h-3.5 w-3.5" />
@@ -1782,8 +1782,8 @@ export function SignalGeneratorLab() {
               }}
               className={`flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
                 activeView === 'fourier'
-                  ? 'border-cyan-700 bg-cyan-700 text-white'
-                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                  ? 'border-cyan-700 dark:border-cyan-400 bg-cyan-700 text-white'
+                  : 'border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#1B263B]'
               }`}
             >
               <Waves className="h-3.5 w-3.5" />
@@ -1798,8 +1798,8 @@ export function SignalGeneratorLab() {
               }}
               className={`flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
                 activeView === 'hilbert'
-                  ? 'border-teal-700 bg-teal-700 text-white'
-                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                  ? 'border-teal-700 dark:border-teal-400 bg-teal-700 text-white'
+                  : 'border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#1B263B]'
               }`}
             >
               <Sparkles className="h-3.5 w-3.5" />
@@ -1819,46 +1819,46 @@ export function SignalGeneratorLab() {
             {renderMediaPreviewBanner()}
 
             {/* Readout Summary */}
-            <div className="grid grid-cols-2 gap-3 rounded-lg border border-slate-200 bg-white p-4 sm:grid-cols-4 lg:grid-cols-7">
-              <div className="rounded bg-slate-50 p-2.5">
-                <div className="text-[11px] text-slate-500">Signal Duration</div>
-                <div className="mt-0.5 font-mono text-sm font-semibold text-slate-900 tabular-nums">
+            <div className="grid grid-cols-2 gap-3 rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-4 sm:grid-cols-4 lg:grid-cols-7 shadow-[var(--card-shadow)]">
+              <div className="rounded bg-slate-50 dark:bg-[#162033] p-2.5">
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">Signal Duration</div>
+                <div className="mt-0.5 font-mono text-sm font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
                   {signalDurationDisplay.toFixed(3)} s
                 </div>
               </div>
-              <div className="rounded bg-slate-50 p-2.5">
-                <div className="text-[11px] text-slate-500">Sampling (fs)</div>
-                <div className="mt-0.5 font-mono text-sm font-semibold text-slate-900 tabular-nums">
+              <div className="rounded bg-slate-50 dark:bg-[#162033] p-2.5">
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">Sampling (fs)</div>
+                <div className="mt-0.5 font-mono text-sm font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
                   {activeSamplingRateHz.toFixed(0)} Hz
                 </div>
               </div>
-              <div className="rounded bg-slate-50 p-2.5">
-                <div className="text-[11px] text-slate-500">Resolution (Δf)</div>
-                <div className="mt-0.5 font-mono text-sm font-semibold text-slate-900 tabular-nums">
+              <div className="rounded bg-slate-50 dark:bg-[#162033] p-2.5">
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">Resolution (Δf)</div>
+                <div className="mt-0.5 font-mono text-sm font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
                   {freqResDisplayHz.toFixed(2)} Hz
                 </div>
               </div>
-              <div className="rounded bg-slate-50 p-2.5">
-                <div className="text-[11px] text-slate-500">99% Bandwidth</div>
-                <div className="mt-0.5 font-mono text-sm font-semibold text-slate-900 tabular-nums">
+              <div className="rounded bg-slate-50 dark:bg-[#162033] p-2.5">
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">99% Bandwidth</div>
+                <div className="mt-0.5 font-mono text-sm font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
                   {(fourierData.bandwidthHz ?? activeMaxFreq).toFixed(2)} Hz
                 </div>
               </div>
-              <div className="rounded bg-slate-50 p-2.5">
-                <div className="text-[11px] text-slate-500">Peak Max / Min</div>
-                <div className="mt-0.5 font-mono text-xs font-semibold text-slate-900 tabular-nums">
+              <div className="rounded bg-slate-50 dark:bg-[#162033] p-2.5">
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">Peak Max / Min</div>
+                <div className="mt-0.5 font-mono text-xs font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
                   {signalData.peakMax.toFixed(2)} / {signalData.peakMin.toFixed(2)} V
                 </div>
               </div>
-              <div className="rounded bg-slate-50 p-2.5">
-                <div className="text-[11px] text-slate-500">Mean Value</div>
-                <div className="mt-0.5 font-mono text-sm font-semibold text-slate-900 tabular-nums">
+              <div className="rounded bg-slate-50 dark:bg-[#162033] p-2.5">
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">Mean Value</div>
+                <div className="mt-0.5 font-mono text-sm font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
                   {signalData.meanValue.toFixed(3)} V
                 </div>
               </div>
-              <div className="rounded bg-slate-50 p-2.5">
-                <div className="text-[11px] text-slate-500">Energy ∫x²dt</div>
-                <div className="mt-0.5 font-mono text-sm font-semibold text-slate-900 tabular-nums">
+              <div className="rounded bg-slate-50 dark:bg-[#162033] p-2.5">
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">Energy ∫x²dt</div>
+                <div className="mt-0.5 font-mono text-sm font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
                   {signalData.energyEstimate.toFixed(3)} V²·s
                 </div>
               </div>
@@ -1889,12 +1889,12 @@ export function SignalGeneratorLab() {
             </div>
 
             {/* Dominant Frequency Components */}
-            <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-3">
+            <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-4 space-y-3 shadow-[var(--card-shadow)]">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-sm font-semibold text-slate-900">
+                <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                   Dominant Frequency Components
                 </h2>
-                <span className="font-mono text-xs text-slate-500">
+                <span className="font-mono text-xs text-slate-500 dark:text-slate-400">
                   Window Duration: {signalDurationDisplay.toFixed(2)} s · Plot Span: ±{activeMaxFreq}
                 </span>
               </div>
@@ -1903,17 +1903,17 @@ export function SignalGeneratorLab() {
                   {fourierData.dominantFrequencies.map((pk, idx) => (
                     <div
                       key={`${pk.frequencyHz}-${idx}`}
-                      className="rounded border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs tabular-nums"
+                      className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] px-3 py-2 font-mono text-xs tabular-nums"
                     >
-                      <div className="text-[11px] text-slate-500">Component {idx + 1}</div>
-                      <div className="font-semibold text-purple-800">
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400">Component {idx + 1}</div>
+                      <div className="font-semibold text-purple-800 dark:text-purple-300">
                         {pk.frequencyHz.toFixed(2)} Hz · |X|={pk.magnitude.toFixed(3)}
                       </div>
                     </div>
                   ))}
                 </div>
               ) : (
-                <p className="text-xs text-slate-600">
+                <p className="text-xs text-slate-600 dark:text-slate-400">
                   Broadband / DC-centered spectrum with continuous energy distribution.
                 </p>
               )}
@@ -1928,19 +1928,19 @@ export function SignalGeneratorLab() {
       {activeView === 'fourier' && (
         <div className="space-y-5">
           {/* Sub-mode switcher: A. Fourier Transform vs B. Fourier Series */}
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-5 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] px-5 py-3 shadow-[var(--card-shadow)]">
             <div className="flex items-center gap-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 Fourier Analysis Mode:
               </span>
-              <div className="flex items-center gap-1 rounded-md bg-slate-100 p-1">
+              <div className="flex items-center gap-1 rounded-md bg-slate-100 dark:bg-[#1E293B] p-1">
                 <button
                   type="button"
                   onClick={() => setFourierMode('transform')}
                   className={`rounded px-3 py-1 text-xs font-semibold whitespace-nowrap ${
                     fourierMode === 'transform'
-                      ? 'bg-white text-cyan-800 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-white dark:bg-[#131C2E] text-cyan-800 dark:text-cyan-300 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                   }`}
                 >
                   A. Fourier Transform (CTFT)
@@ -1950,8 +1950,8 @@ export function SignalGeneratorLab() {
                   onClick={() => setFourierMode('series')}
                   className={`rounded px-3 py-1 text-xs font-semibold whitespace-nowrap ${
                     fourierMode === 'series'
-                      ? 'bg-white text-cyan-800 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-white dark:bg-[#131C2E] text-cyan-800 dark:text-cyan-300 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                   }`}
                 >
                   B. Fourier Series (Periodic)
@@ -1959,7 +1959,7 @@ export function SignalGeneratorLab() {
               </div>
             </div>
 
-            <div className="text-xs text-slate-600">
+            <div className="text-xs text-slate-600 dark:text-slate-400">
               {fourierMode === 'transform'
                 ? 'Continuous spectrum X(f) for finite-energy & general continuous-time signals'
                 : 'Discrete harmonic decomposition (a₀, aₙ, bₙ, Cₙ) for periodic signals'}
@@ -1972,22 +1972,22 @@ export function SignalGeneratorLab() {
               <div className="space-y-4 lg:col-span-8">
                 {renderMediaPreviewBanner()}
 
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-4 py-2.5">
-                  <div className="text-xs text-slate-700">
-                    <span className="font-semibold text-slate-900">
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] px-4 py-2.5 shadow-[var(--card-shadow)]">
+                  <div className="text-xs text-slate-700 dark:text-slate-300">
+                    <span className="font-semibold text-slate-900 dark:text-slate-100">
                       Continuous-Time Fourier Transform:{' '}
                     </span>
                     <span className="font-mono">X(f) = ∫ x(t) e^(−j2πft) dt</span>
                   </div>
 
-                  <div className="flex items-center gap-1 rounded-md bg-slate-100 p-0.5">
+                  <div className="flex items-center gap-1 rounded-md bg-slate-100 dark:bg-[#1E293B] p-0.5">
                     <button
                       type="button"
                       onClick={() => setFourierSubTab('mag-phase')}
                       className={`rounded px-2.5 py-1 text-xs font-medium whitespace-nowrap ${
                         fourierSubTab === 'mag-phase'
-                          ? 'bg-white text-slate-900 shadow-xs'
-                          : 'text-slate-600 hover:text-slate-900'
+                          ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                       }`}
                     >
                       Magnitude &amp; Phase
@@ -1997,8 +1997,8 @@ export function SignalGeneratorLab() {
                       onClick={() => setFourierSubTab('real-imag')}
                       className={`rounded px-2.5 py-1 text-xs font-medium whitespace-nowrap ${
                         fourierSubTab === 'real-imag'
-                          ? 'bg-white text-slate-900 shadow-xs'
-                          : 'text-slate-600 hover:text-slate-900'
+                          ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                       }`}
                     >
                       Real &amp; Imaginary
@@ -2025,22 +2025,22 @@ export function SignalGeneratorLab() {
                   />
                 )}
 
-                <div className="rounded-lg border border-slate-200 bg-white p-5 space-y-3">
+                <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-5 space-y-3 shadow-[var(--card-shadow)]">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h2 className="text-sm font-semibold text-slate-900">
+                    <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                       Dominant Spectral Peaks, Resolution &amp; FFT ↔ CTFT Relationship
                     </h2>
-                    <span className="font-mono text-xs text-slate-500">
+                    <span className="font-mono text-xs text-slate-500 dark:text-slate-400">
                       fs = {activeSamplingRateHz.toFixed(1)} Hz · Δf = {freqResDisplayHz.toFixed(3)} Hz · BW ≈{' '}
                       {(fourierData.bandwidthHz ?? activeMaxFreq).toFixed(2)} Hz
                     </span>
                   </div>
                   {fourierData.fftCtftRelationNote && (
-                    <div className="rounded border border-cyan-200 bg-cyan-50/60 px-3 py-2 text-xs text-cyan-950">
+                    <div className="rounded border border-cyan-200 dark:border-cyan-400/30 bg-cyan-50/60 dark:bg-cyan-500/12 px-3 py-2 text-xs text-cyan-950 dark:text-cyan-100">
                       {fourierData.fftCtftRelationNote}
                     </div>
                   )}
-                  <p className="text-xs leading-relaxed text-slate-700">
+                  <p className="text-xs leading-relaxed text-slate-700 dark:text-slate-300">
                     {fourierData.theoreticalSummary}
                   </p>
                   {fourierData.dominantFrequencies.length > 0 && (
@@ -2048,10 +2048,10 @@ export function SignalGeneratorLab() {
                       {fourierData.dominantFrequencies.map((pk, idx) => (
                         <div
                           key={`${pk.frequencyHz}-${idx}`}
-                          className="rounded border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs tabular-nums"
+                          className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] px-3 py-2 font-mono text-xs tabular-nums"
                         >
-                          <div className="text-[11px] text-slate-500">Peak {idx + 1}</div>
-                          <div className="font-semibold text-slate-900">
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400">Peak {idx + 1}</div>
+                          <div className="font-semibold text-slate-900 dark:text-slate-100">
                             {pk.frequencyHz.toFixed(2)} Hz · {pk.magnitude.toFixed(3)} V·s
                           </div>
                         </div>
@@ -2113,20 +2113,20 @@ export function SignalGeneratorLab() {
           <div className="space-y-4 lg:col-span-8">
             {renderMediaPreviewBanner()}
 
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-4 py-2.5">
-              <div className="text-xs text-slate-700">
-                <span className="font-semibold text-slate-900">Hilbert &amp; Analytic Signal: </span>
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] px-4 py-2.5 shadow-[var(--card-shadow)]">
+              <div className="text-xs text-slate-700 dark:text-slate-300">
+                <span className="font-semibold text-slate-900 dark:text-slate-100">Hilbert &amp; Analytic Signal: </span>
                 <span className="font-mono">z(t) = x(t) + jH&#123;x(t)&#125;</span>
               </div>
 
-              <div className="flex items-center gap-1 rounded-md bg-slate-100 p-0.5">
+              <div className="flex items-center gap-1 rounded-md bg-slate-100 dark:bg-[#1E293B] p-0.5">
                 <button
                   type="button"
                   onClick={() => setHilbertSubTab('pair-analytic')}
                   className={`rounded px-2.5 py-1 text-xs font-medium whitespace-nowrap ${
                     hilbertSubTab === 'pair-analytic'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                   }`}
                 >
                   Hilbert Pair, Analytic z(t) &amp; Spectrum
@@ -2136,8 +2136,8 @@ export function SignalGeneratorLab() {
                   onClick={() => setHilbertSubTab('instantaneous')}
                   className={`rounded px-2.5 py-1 text-xs font-medium whitespace-nowrap ${
                     hilbertSubTab === 'instantaneous'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                   }`}
                 >
                   Instantaneous Amplitude, Phase &amp; Freq
@@ -2186,18 +2186,18 @@ export function SignalGeneratorLab() {
               </div>
             )}
 
-            <div className="rounded-lg border border-slate-200 bg-white p-5 space-y-2.5">
+            <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-5 space-y-2.5 shadow-[var(--card-shadow)]">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-sm font-semibold text-slate-900">
+                <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                   Hilbert Transform &amp; Analytic Signal Interpretation
                 </h2>
                 {hilbertData.measuredPhaseShiftDeg !== null && (
-                  <span className="font-mono text-xs font-semibold text-teal-700 tabular-nums">
+                  <span className="font-mono text-xs font-semibold text-teal-700 dark:text-teal-300 tabular-nums">
                     Measured Quadrature Shift: {hilbertData.measuredPhaseShiftDeg.toFixed(2)}°
                   </span>
                 )}
               </div>
-              <p className="text-xs leading-relaxed text-slate-700">
+              <p className="text-xs leading-relaxed text-slate-700 dark:text-slate-300">
                 {hilbertData.theoreticalRelationship}
               </p>
             </div>
@@ -2222,22 +2222,22 @@ export function SignalGeneratorLab() {
       {/* ==================================================================
           EDUCATIONAL EXPERIMENTS, TEST REPORT, EQUATIONS & GUIDE
          ================================================================== */}
-      <section className="rounded-lg border border-slate-200 bg-white">
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 px-5 py-3">
+      <section className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] shadow-[var(--card-shadow)]">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-700/60 px-5 py-3">
           <div className="flex items-center gap-3">
-            <h2 className="text-sm font-semibold text-slate-900">
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
               Signal &amp; Transform Library Theory, Guided Experiments &amp; Verification
             </h2>
           </div>
 
-          <div className="flex items-center gap-1 rounded-md bg-slate-100 p-1">
+          <div className="flex items-center gap-1 rounded-md bg-slate-100 dark:bg-[#1E293B] p-1">
             <button
               type="button"
               onClick={() => setEduTab('experiments')}
               className={`flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium whitespace-nowrap ${
                 eduTab === 'experiments'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
               }`}
             >
               <FlaskConical className="h-3.5 w-3.5" />
@@ -2248,8 +2248,8 @@ export function SignalGeneratorLab() {
               onClick={() => setEduTab('tests')}
               className={`flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium whitespace-nowrap ${
                 eduTab === 'tests'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
               }`}
             >
               <ClipboardCheck className="h-3.5 w-3.5" />
@@ -2260,8 +2260,8 @@ export function SignalGeneratorLab() {
               onClick={() => setEduTab('theory')}
               className={`flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium whitespace-nowrap ${
                 eduTab === 'theory'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
               }`}
             >
               <BookOpen className="h-3.5 w-3.5" />
@@ -2272,8 +2272,8 @@ export function SignalGeneratorLab() {
               onClick={() => setEduTab('guide')}
               className={`flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium whitespace-nowrap ${
                 eduTab === 'guide'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
               }`}
             >
               <HelpCircle className="h-3.5 w-3.5" />
@@ -2288,31 +2288,31 @@ export function SignalGeneratorLab() {
               {guidedExperiments.map((exp) => (
                 <div
                   key={exp.id}
-                  className="flex flex-col justify-between rounded-md border border-slate-200 bg-slate-50/70 p-4"
+                  className="flex flex-col justify-between rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 p-4"
                 >
                   <div className="space-y-2 text-xs leading-relaxed">
-                    <h3 className="text-sm font-semibold text-slate-900">{exp.title}</h3>
-                    <p className="text-slate-700">
-                      <span className="font-semibold text-slate-900">Objective: </span>
+                    <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">{exp.title}</h3>
+                    <p className="text-slate-700 dark:text-slate-300">
+                      <span className="font-semibold text-slate-900 dark:text-slate-100">Objective: </span>
                       {exp.objective}
                     </p>
-                    <p className="text-slate-600">
-                      <span className="font-semibold text-slate-900">Instructions: </span>
+                    <p className="text-slate-600 dark:text-slate-400">
+                      <span className="font-semibold text-slate-900 dark:text-slate-100">Instructions: </span>
                       {exp.instructions}
                     </p>
-                    <p className="text-slate-700">
-                      <span className="font-semibold text-slate-900">Expected Observation: </span>
+                    <p className="text-slate-700 dark:text-slate-300">
+                      <span className="font-semibold text-slate-900 dark:text-slate-100">Expected Observation: </span>
                       {exp.expectedObservation}
                     </p>
-                    <p className="text-slate-600">
-                      <span className="font-semibold text-slate-900">Explanation: </span>
+                    <p className="text-slate-600 dark:text-slate-400">
+                      <span className="font-semibold text-slate-900 dark:text-slate-100">Explanation: </span>
                       {exp.explanation}
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={exp.apply}
-                    className="mt-4 w-full rounded-md border border-blue-600 bg-white px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-50 transition-colors whitespace-nowrap"
+                    className="mt-4 w-full rounded-md border border-blue-600 dark:border-sky-400 bg-white dark:bg-[#131C2E] px-3 py-1.5 text-xs font-semibold text-blue-700 dark:text-sky-300 hover:bg-blue-50 dark:hover:bg-sky-500/15 transition-colors whitespace-nowrap"
                   >
                     Load Experiment
                   </button>
@@ -2323,19 +2323,19 @@ export function SignalGeneratorLab() {
 
           {eduTab === 'tests' && (
             <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-4 rounded-md border border-slate-200 bg-slate-50 px-4 py-3">
+              <div className="flex flex-wrap items-center justify-between gap-4 rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] px-4 py-3">
                 <div className="space-y-0.5">
-                  <div className="text-xs font-semibold text-slate-900">
+                  <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
                     Signal &amp; Transform Verification Test Report ({testSummary.total} Test Cases)
                   </div>
-                  <div className="flex flex-wrap items-center gap-4 text-xs text-slate-600 font-mono tabular-nums">
-                    <span className="text-emerald-700 font-semibold">
+                  <div className="flex flex-wrap items-center gap-4 text-xs text-slate-600 dark:text-slate-400 font-mono tabular-nums">
+                    <span className="text-emerald-700 dark:text-emerald-300 font-semibold">
                       PASS: {testSummary.passed}
                     </span>
-                    <span className="text-rose-700 font-semibold">
+                    <span className="text-rose-700 dark:text-rose-300 font-semibold">
                       FAIL: {testSummary.failed}
                     </span>
-                    <span className="text-slate-600 font-semibold">
+                    <span className="text-slate-600 dark:text-slate-400 font-semibold">
                       NOT TESTED: {testSummary.notTested}
                     </span>
                   </div>
@@ -2359,7 +2359,7 @@ export function SignalGeneratorLab() {
                         )
                       )
                     }
-                    className="flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors whitespace-nowrap"
+                    className="flex items-center gap-1.5 rounded-md border border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#1B263B] transition-colors whitespace-nowrap"
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
                     Clear (NOT TESTED)
@@ -2367,9 +2367,9 @@ export function SignalGeneratorLab() {
                 </div>
               </div>
 
-              <div className="overflow-x-auto rounded-md border border-slate-200">
+              <div className="overflow-x-auto rounded-md border border-slate-200 dark:border-slate-700/60">
                 <table className="w-full text-left text-xs">
-                  <thead className="border-b border-slate-200 bg-slate-50 text-[11px] uppercase tracking-wider text-slate-500">
+                  <thead className="border-b border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
                     <tr>
                       <th className="px-3 py-2.5 font-semibold whitespace-nowrap">ID</th>
                       <th className="px-3 py-2.5 font-semibold">Test Case Name</th>
@@ -2384,46 +2384,46 @@ export function SignalGeneratorLab() {
                       </th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-200 bg-white">
+                  <tbody className="divide-y divide-slate-200 dark:divide-slate-700/60 bg-white dark:bg-[#131C2E]">
                     {testReport.map((row) => (
-                      <tr key={row.id} className="hover:bg-slate-50/70 align-top">
-                        <td className="px-3 py-2.5 font-mono font-semibold text-slate-900 whitespace-nowrap">
+                      <tr key={row.id} className="hover:bg-slate-50/70 dark:hover:bg-[#1B263B]/80 align-top">
+                        <td className="px-3 py-2.5 font-mono font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">
                           {row.id}
                         </td>
-                        <td className="px-3 py-2.5 font-medium text-slate-900 min-w-[160px]">
+                        <td className="px-3 py-2.5 font-medium text-slate-900 dark:text-slate-100 min-w-[160px]">
                           {row.name}
                         </td>
-                        <td className="px-3 py-2.5 text-slate-600 whitespace-nowrap">
+                        <td className="px-3 py-2.5 text-slate-600 dark:text-slate-400 whitespace-nowrap">
                           {row.category}
                         </td>
-                        <td className="px-3 py-2.5 font-mono text-[11px] text-slate-700 min-w-[180px]">
+                        <td className="px-3 py-2.5 font-mono text-[11px] text-slate-700 dark:text-slate-300 min-w-[180px]">
                           {row.inputParams}
                         </td>
-                        <td className="px-3 py-2.5 font-mono text-[11px] text-slate-700 min-w-[180px]">
+                        <td className="px-3 py-2.5 font-mono text-[11px] text-slate-700 dark:text-slate-300 min-w-[180px]">
                           {row.theoretical}
                         </td>
-                        <td className="px-3 py-2.5 font-mono text-[11px] text-slate-900 min-w-[190px]">
+                        <td className="px-3 py-2.5 font-mono text-[11px] text-slate-900 dark:text-slate-100 min-w-[190px]">
                           {row.measured}
                         </td>
-                        <td className="px-3 py-2.5 font-mono text-[11px] text-slate-600 min-w-[150px]">
+                        <td className="px-3 py-2.5 font-mono text-[11px] text-slate-600 dark:text-slate-400 min-w-[150px]">
                           {row.errorDesc}
                         </td>
-                        <td className="px-3 py-2.5 font-mono text-[11px] text-slate-600 min-w-[170px]">
+                        <td className="px-3 py-2.5 font-mono text-[11px] text-slate-600 dark:text-slate-400 min-w-[170px]">
                           {row.acceptanceCriteria}
                         </td>
                         <td className="px-3 py-2.5 text-right whitespace-nowrap">
                           {row.status === 'PASS' ? (
-                            <span className="inline-flex items-center gap-1 font-mono font-semibold text-emerald-700">
+                            <span className="inline-flex items-center gap-1 font-mono font-semibold text-emerald-700 dark:text-emerald-300">
                               <CheckCircle2 className="h-3.5 w-3.5" />
                               PASS
                             </span>
                           ) : row.status === 'FAIL' ? (
-                            <span className="inline-flex items-center gap-1 font-mono font-semibold text-rose-700">
+                            <span className="inline-flex items-center gap-1 font-mono font-semibold text-rose-700 dark:text-rose-300">
                               <XCircle className="h-3.5 w-3.5" />
                               FAIL
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1 font-mono font-semibold text-slate-500">
+                            <span className="inline-flex items-center gap-1 font-mono font-semibold text-slate-500 dark:text-slate-400">
                               <Clock className="h-3.5 w-3.5" />
                               NOT TESTED
                             </span>
@@ -2440,40 +2440,40 @@ export function SignalGeneratorLab() {
           {eduTab === 'theory' && (
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
               <div className="space-y-3">
-                <div className="rounded-md border border-slate-200 bg-slate-50 p-4">
-                  <div className="text-xs font-semibold text-slate-500">
+                <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-4">
+                  <div className="text-xs font-semibold text-slate-500 dark:text-slate-400">
                     Continuous-Time Fourier Transform (CTFT) &amp; Fourier Series
                   </div>
-                  <div className="mt-1 font-mono text-xs font-semibold text-slate-900 space-y-1">
+                  <div className="mt-1 font-mono text-xs font-semibold text-slate-900 dark:text-slate-100 space-y-1">
                     <div>X(f) = ∫ x(t) e^(−j2πft) dt</div>
                     <div>x(t) = a₀/2 + Σ [aₙ cos(nω₀t) + bₙ sin(nω₀t)] = Σ Cₙ e^(jnω₀t)</div>
                   </div>
-                  <p className="mt-1.5 text-xs text-slate-600 leading-relaxed">
+                  <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
                     Fourier Series represents periodic signals with discrete harmonic weights, while
                     CTFT provides a continuous spectral density across positive and negative frequencies.
                   </p>
                 </div>
 
-                <div className="rounded-md border border-slate-200 bg-slate-50 p-4">
-                  <div className="text-xs font-semibold text-slate-500">
+                <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-4">
+                  <div className="text-xs font-semibold text-slate-500 dark:text-slate-400">
                     Hilbert Transform &amp; Analytic Signal
                   </div>
-                  <div className="mt-1 font-mono text-xs font-semibold text-slate-900">
+                  <div className="mt-1 font-mono text-xs font-semibold text-slate-900 dark:text-slate-100">
                     H&#123;x(t)&#125; = (1/π) P.V. ∫ x(τ)/(t − τ) dτ | z(t) = x(t) + jH&#123;x(t)&#125;
                   </div>
                 </div>
               </div>
 
               <div className="space-y-3">
-                <div className="rounded-md border border-slate-200 bg-slate-50 p-4">
-                  <div className="text-xs font-semibold text-slate-500">
+                <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-4">
+                  <div className="text-xs font-semibold text-slate-500 dark:text-slate-400">
                     FFT ↔ CTFT Numerical Approximation &amp; Periodic Extension
                   </div>
-                  <div className="mt-1 font-mono text-xs font-semibold text-slate-900 space-y-1">
+                  <div className="mt-1 font-mono text-xs font-semibold text-slate-900 dark:text-slate-100 space-y-1">
                     <div>X_CTFT(k Δf) ≈ Δt · FFT&#123;x[n]&#125;[k]   |   Δf = 1/T = fs/N</div>
                     <div>x_rec(t) = IFFT&#123;H(f) · X(f)&#125;</div>
                   </div>
-                  <p className="mt-1.5 text-xs text-slate-600 leading-relaxed">
+                  <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
                     Discrete FFT bins sample the CTFT every Δf = 1/T Hz over [−fs/2, +fs/2]. For
                     uploaded audio and video, inverse FFT and inverse Hilbert transforms reconstruct
                     complete waveforms and full video sequences without truncation.
@@ -2484,9 +2484,9 @@ export function SignalGeneratorLab() {
           )}
 
           {eduTab === 'guide' && (
-            <div className="grid grid-cols-1 gap-6 md:grid-cols-2 text-xs leading-relaxed text-slate-700">
+            <div className="grid grid-cols-1 gap-6 md:grid-cols-2 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
               <div className="space-y-2">
-                <h3 className="font-semibold text-slate-900">Signal &amp; Transform Library Workflow</h3>
+                <h3 className="font-semibold text-slate-900 dark:text-slate-100">Signal &amp; Transform Library Workflow</h3>
                 <ol className="space-y-1.5 list-decimal list-inside">
                   <li>
                     Select Mathematical Signals (sine, cosine, square, triangle, sawtooth, composite,
@@ -2505,8 +2505,8 @@ export function SignalGeneratorLab() {
                   </li>
                 </ol>
               </div>
-              <div className="rounded-md border border-slate-200 bg-slate-50 p-4 space-y-2">
-                <h3 className="font-semibold text-slate-900">Color Coding Legend</h3>
+              <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-4 space-y-2">
+                <h3 className="font-semibold text-slate-900 dark:text-slate-100">Color Coding Legend</h3>
                 <div className="grid grid-cols-2 gap-1.5 font-mono text-[11px]">
                   <span style={{ color: SIGNAL_COLORS.originalMessage }}>■ Original Signal (Purple)</span>
                   <span style={{ color: SIGNAL_COLORS.transmittedSignal }}>■ Harmonic / Re&#123;X&#125; (Blue)</span>

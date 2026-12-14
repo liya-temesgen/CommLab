@@ -128,19 +128,19 @@ export function ChannelControlsCard({
   const thermalDbm = 10 * Math.log10(Math.max(1e-30, thermalPowerW)) + 30;
 
   return (
-    <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+    <div className="space-y-3 rounded-lg border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 p-3">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-600">
+        <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">
           Channel Model
         </span>
-        <div className="inline-flex rounded-md border border-slate-200 bg-white p-0.5">
+        <div className="inline-flex rounded-md border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-0.5">
           <button
             type="button"
             onClick={() => onChannelModeChange('ideal')}
             className={`whitespace-nowrap rounded px-2.5 py-1 text-[11px] font-medium transition ${
               isIdeal
-                ? 'bg-slate-900 text-white'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-slate-900 dark:bg-sky-600 dark:shadow-[0_0_12px_rgba(56,189,248,0.3)] text-white'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
             }`}
           >
             Ideal Channel
@@ -151,7 +151,7 @@ export function ChannelControlsCard({
             className={`whitespace-nowrap rounded px-2.5 py-1 text-[11px] font-medium transition ${
               !isIdeal
                 ? 'bg-blue-600 text-white'
-                : 'text-slate-600 hover:text-slate-900'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
             }`}
           >
             Impaired Channel
@@ -160,7 +160,7 @@ export function ChannelControlsCard({
       </div>
 
       {isIdeal ? (
-        <p className="text-xs leading-relaxed text-slate-600">
+        <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
           Ideal lossless channel active: unity gain (<span className="font-mono">g = 1.0</span>), zero
           additive noise, flat phase response, and unlimited passband bandwidth.
         </p>
@@ -193,27 +193,27 @@ export function ChannelControlsCard({
           )}
 
           {/* AWGN */}
-          <div className="space-y-2 border-t border-slate-200 pt-2.5">
-            <label className="flex cursor-pointer items-center justify-between gap-2 text-xs font-medium text-slate-700">
+          <div className="space-y-2 border-t border-slate-200 dark:border-slate-700/60 pt-2.5">
+            <label className="flex cursor-pointer items-center justify-between gap-2 text-xs font-medium text-slate-700 dark:text-slate-300">
               <span>AWGN Noise n_awgn(t)</span>
               <input
                 type="checkbox"
                 checked={noiseEnabled}
                 onChange={(e) => onNoiseEnabledChange(e.target.checked)}
-                className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                className="h-4 w-4 rounded border-slate-300 dark:border-slate-600/70 text-blue-600 dark:text-sky-400 focus:ring-blue-500"
               />
             </label>
             {noiseEnabled && (
               <div className="space-y-2">
                 {showMultiNoise && onAwgnModeChange && (
-                  <div className="grid grid-cols-2 gap-1 rounded border border-slate-200 bg-white p-0.5">
+                  <div className="grid grid-cols-2 gap-1 rounded border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-0.5">
                     <button
                       type="button"
                       onClick={() => onAwgnModeChange('snr')}
                       className={`rounded px-2 py-0.5 text-[11px] font-medium ${
                         awgnMode === 'snr'
                           ? 'bg-blue-600 text-white'
-                          : 'text-slate-600 hover:text-slate-900'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                       }`}
                     >
                       Target SNR (dB)
@@ -224,7 +224,7 @@ export function ChannelControlsCard({
                       className={`rounded px-2 py-0.5 text-[11px] font-medium ${
                         awgnMode === 'power'
                           ? 'bg-blue-600 text-white'
-                          : 'text-slate-600 hover:text-slate-900'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                       }`}
                     >
                       Noise Power (W)
@@ -263,17 +263,17 @@ export function ChannelControlsCard({
 
           {/* Thermal Noise (N = k * T * B) */}
           {showMultiNoise && onThermalNoiseEnabledChange && (
-            <div className="space-y-2 border-t border-slate-200 pt-2.5">
-              <label className="flex cursor-pointer items-center justify-between gap-2 text-xs font-medium text-slate-700">
+            <div className="space-y-2 border-t border-slate-200 dark:border-slate-700/60 pt-2.5">
+              <label className="flex cursor-pointer items-center justify-between gap-2 text-xs font-medium text-slate-700 dark:text-slate-300">
                 <span>Thermal Noise (N = k·T·B)</span>
                 <input
                   type="checkbox"
                   checked={thermalNoiseEnabled}
                   onChange={(e) => onThermalNoiseEnabledChange(e.target.checked)}
-                  className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                  className="h-4 w-4 rounded border-slate-300 dark:border-slate-600/70 text-blue-600 dark:text-sky-400 focus:ring-blue-500"
                 />
               </label>
-              <div className="rounded border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-[10px] text-slate-600 tabular-nums">
+              <div className="rounded border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] px-2.5 py-1.5 font-mono text-[10px] text-slate-600 dark:text-slate-400 tabular-nums">
                 N = kTB = {thermalPowerW.toExponential(3)} W ({thermalDbm.toFixed(1)} dBm)
               </div>
               {thermalNoiseEnabled && (
@@ -322,14 +322,14 @@ export function ChannelControlsCard({
 
           {/* Impulse Noise */}
           {showMultiNoise && onImpulseNoiseEnabledChange && (
-            <div className="space-y-2 border-t border-slate-200 pt-2.5">
-              <label className="flex cursor-pointer items-center justify-between gap-2 text-xs font-medium text-slate-700">
+            <div className="space-y-2 border-t border-slate-200 dark:border-slate-700/60 pt-2.5">
+              <label className="flex cursor-pointer items-center justify-between gap-2 text-xs font-medium text-slate-700 dark:text-slate-300">
                 <span>Impulse Noise Bursts</span>
                 <input
                   type="checkbox"
                   checked={impulseNoiseEnabled}
                   onChange={(e) => onImpulseNoiseEnabledChange(e.target.checked)}
-                  className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                  className="h-4 w-4 rounded border-slate-300 dark:border-slate-600/70 text-blue-600 dark:text-sky-400 focus:ring-blue-500"
                 />
               </label>
               {impulseNoiseEnabled && (
@@ -377,14 +377,14 @@ export function ChannelControlsCard({
 
           {/* Narrowband Interference */}
           {showMultiNoise && onNarrowbandInterfererEnabledChange && (
-            <div className="space-y-2 border-t border-slate-200 pt-2.5">
-              <label className="flex cursor-pointer items-center justify-between gap-2 text-xs font-medium text-slate-700">
+            <div className="space-y-2 border-t border-slate-200 dark:border-slate-700/60 pt-2.5">
+              <label className="flex cursor-pointer items-center justify-between gap-2 text-xs font-medium text-slate-700 dark:text-slate-300">
                 <span>Narrowband Interference</span>
                 <input
                   type="checkbox"
                   checked={narrowbandInterfererEnabled}
                   onChange={(e) => onNarrowbandInterfererEnabledChange(e.target.checked)}
-                  className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                  className="h-4 w-4 rounded border-slate-300 dark:border-slate-600/70 text-blue-600 dark:text-sky-400 focus:ring-blue-500"
                 />
               </label>
               {narrowbandInterfererEnabled && (
@@ -431,14 +431,14 @@ export function ChannelControlsCard({
           )}
 
           {/* Bandwidth Limitation */}
-          <div className="space-y-2 border-t border-slate-200 pt-2.5">
-            <label className="flex cursor-pointer items-center justify-between gap-2 text-xs font-medium text-slate-700">
+          <div className="space-y-2 border-t border-slate-200 dark:border-slate-700/60 pt-2.5">
+            <label className="flex cursor-pointer items-center justify-between gap-2 text-xs font-medium text-slate-700 dark:text-slate-300">
               <span>Bandwidth Limitation B_ch</span>
               <input
                 type="checkbox"
                 checked={bandwidthLimitEnabled}
                 onChange={(e) => onBandwidthLimitEnabledChange(e.target.checked)}
-                className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                className="h-4 w-4 rounded border-slate-300 dark:border-slate-600/70 text-blue-600 dark:text-sky-400 focus:ring-blue-500"
               />
             </label>
             {bandwidthLimitEnabled && (
@@ -455,7 +455,7 @@ export function ChannelControlsCard({
             )}
           </div>
 
-          <div className="space-y-2 border-t border-slate-200 pt-2.5">
+          <div className="space-y-2 border-t border-slate-200 dark:border-slate-700/60 pt-2.5">
             <ControlSlider
               label="Phase Distortion (Δθ_ch)"
               value={phaseDistortionDeg}
@@ -481,14 +481,14 @@ export function ChannelControlsCard({
             )}
           </div>
 
-          <div className="space-y-2 border-t border-slate-200 pt-2.5">
-            <label className="flex cursor-pointer items-center justify-between gap-2 text-xs font-medium text-slate-700">
+          <div className="space-y-2 border-t border-slate-200 dark:border-slate-700/60 pt-2.5">
+            <label className="flex cursor-pointer items-center justify-between gap-2 text-xs font-medium text-slate-700 dark:text-slate-300">
               <span>Frequency-Selective Fading / Tilt</span>
               <input
                 type="checkbox"
                 checked={freqSelectiveEnabled}
                 onChange={(e) => onFreqSelectiveEnabledChange(e.target.checked)}
-                className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                className="h-4 w-4 rounded border-slate-300 dark:border-slate-600/70 text-blue-600 dark:text-sky-400 focus:ring-blue-500"
               />
             </label>
             {freqSelectiveEnabled && (

@@ -477,16 +477,16 @@ export function AmSamplingAliasingPanel({
       <div
         className={`rounded-lg border-2 p-4 transition-colors ${
           metrics.isNyquistSatisfied
-            ? 'border-emerald-300 bg-emerald-50/90'
-            : 'border-rose-300 bg-rose-50/95'
+            ? 'border-emerald-300 dark:border-emerald-400/40 bg-emerald-50/90 dark:bg-emerald-500/18'
+            : 'border-rose-300 dark:border-rose-400/40 bg-rose-50/95 dark:bg-rose-500/18'
         }`}
       >
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="flex items-start gap-3">
             {metrics.isNyquistSatisfied ? (
-              <CheckCircle2 className="mt-0.5 h-6 w-6 shrink-0 text-emerald-700" />
+              <CheckCircle2 className="mt-0.5 h-6 w-6 shrink-0 text-emerald-700 dark:text-emerald-300" />
             ) : (
-              <AlertTriangle className="mt-0.5 h-6 w-6 shrink-0 text-rose-700" />
+              <AlertTriangle className="mt-0.5 h-6 w-6 shrink-0 text-rose-700 dark:text-rose-300" />
             )}
             <div>
               <div className="flex flex-wrap items-center gap-2">
@@ -502,7 +502,7 @@ export function AmSamplingAliasingPanel({
                     : 'ALIASING / UNDERSAMPLING'}
                 </span>
                 {metrics.isCriticalBoundary && (
-                  <span className="rounded border border-amber-400 bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
+                  <span className="rounded border border-amber-400 dark:border-amber-400/50 bg-amber-100 dark:bg-amber-500/20 px-2 py-0.5 text-[11px] font-semibold text-amber-900 dark:text-amber-200">
                     Critical Nyquist Boundary (fs ≈ 2(fc + fm))
                   </span>
                 )}
@@ -510,8 +510,8 @@ export function AmSamplingAliasingPanel({
               <p
                 className={`mt-1.5 text-xs ${
                   metrics.isNyquistSatisfied
-                    ? 'text-emerald-900'
-                    : 'text-rose-900'
+                    ? 'text-emerald-900 dark:text-emerald-200'
+                    : 'text-rose-900 dark:text-rose-200'
                 }`}
               >
                 {metrics.isNyquistSatisfied ? (
@@ -545,21 +545,21 @@ export function AmSamplingAliasingPanel({
           </div>
 
           <div className="text-right font-mono text-xs tabular-nums">
-            <div className="text-slate-600">
+            <div className="text-slate-600 dark:text-slate-400">
               Reconstruction ρ:{' '}
               <span
                 className={`font-bold ${
                   metrics.reconstructionCorrelation > 0.98
-                    ? 'text-emerald-800'
-                    : 'text-rose-800'
+                    ? 'text-emerald-800 dark:text-emerald-300'
+                    : 'text-rose-800 dark:text-rose-300'
                 }`}
               >
                 {metrics.reconstructionCorrelation.toFixed(4)}
               </span>
             </div>
-            <div className="text-slate-600">
+            <div className="text-slate-600 dark:text-slate-400">
               RMSE:{' '}
-              <span className="font-semibold text-slate-900">
+              <span className="font-semibold text-slate-900 dark:text-slate-100">
                 {metrics.reconstructionRmseV.toFixed(3)} V
               </span>{' '}
               ({metrics.reconstructionErrorPct.toFixed(1)}%)
@@ -569,81 +569,81 @@ export function AmSamplingAliasingPanel({
 
         {/* Dynamic Metric Tiles */}
         <div className="mt-3.5 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
-          <div className="rounded-md border border-white/70 bg-white/85 px-3 py-2">
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+          <div className="rounded-md border border-white/70 dark:border-slate-700/60 bg-white/85 dark:bg-[#131C2E]/90 px-3 py-2">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               Selected fs
             </div>
-            <div className="mt-0.5 font-mono text-sm font-bold text-slate-900 tabular-nums">
+            <div className="mt-0.5 font-mono text-sm font-bold text-slate-900 dark:text-slate-100 tabular-nums">
               {metrics.fs.toFixed(0)} Hz
             </div>
-            <div className="font-mono text-[10px] text-slate-500">
+            <div className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
               fs/2 = {metrics.nyquistLimitHz.toFixed(0)} Hz
             </div>
           </div>
 
-          <div className="rounded-md border border-white/70 bg-white/85 px-3 py-2">
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+          <div className="rounded-md border border-white/70 dark:border-slate-700/60 bg-white/85 dark:bg-[#131C2E]/90 px-3 py-2">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               Required Nyquist
             </div>
-            <div className="mt-0.5 font-mono text-sm font-bold text-slate-900 tabular-nums">
+            <div className="mt-0.5 font-mono text-sm font-bold text-slate-900 dark:text-slate-100 tabular-nums">
               {metrics.nyquistSamplingFreqHz.toFixed(0)} Hz
             </div>
-            <div className="font-mono text-[10px] text-slate-500">
+            <div className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
               2(fc + fm)
             </div>
           </div>
 
-          <div className="rounded-md border border-white/70 bg-white/85 px-3 py-2">
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+          <div className="rounded-md border border-white/70 dark:border-slate-700/60 bg-white/85 dark:bg-[#131C2E]/90 px-3 py-2">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               Sampling Margin
             </div>
             <div
               className={`mt-0.5 font-mono text-sm font-bold tabular-nums ${
                 metrics.samplingMarginHz > 0
-                  ? 'text-emerald-700'
-                  : 'text-rose-700'
+                  ? 'text-emerald-700 dark:text-emerald-300'
+                  : 'text-rose-700 dark:text-rose-300'
               }`}
             >
               {metrics.samplingMarginHz >= 0 ? '+' : ''}
               {metrics.samplingMarginHz.toFixed(0)} Hz
             </div>
-            <div className="font-mono text-[10px] text-slate-500">
+            <div className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
               {metrics.oversamplingRatio.toFixed(2)}× Nyquist
             </div>
           </div>
 
-          <div className="rounded-md border border-white/70 bg-white/85 px-3 py-2">
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+          <div className="rounded-md border border-white/70 dark:border-slate-700/60 bg-white/85 dark:bg-[#131C2E]/90 px-3 py-2">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               Message fm
             </div>
-            <div className="mt-0.5 font-mono text-sm font-bold text-slate-900 tabular-nums">
+            <div className="mt-0.5 font-mono text-sm font-bold text-slate-900 dark:text-slate-100 tabular-nums">
               {metrics.fm.toFixed(0)} Hz
             </div>
-            <div className="font-mono text-[10px] text-slate-500">
+            <div className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
               BW = 2fm = {metrics.bandwidthHz.toFixed(0)} Hz
             </div>
           </div>
 
-          <div className="rounded-md border border-white/70 bg-white/85 px-3 py-2">
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+          <div className="rounded-md border border-white/70 dark:border-slate-700/60 bg-white/85 dark:bg-[#131C2E]/90 px-3 py-2">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               Carrier fc
             </div>
-            <div className="mt-0.5 font-mono text-sm font-bold text-slate-900 tabular-nums">
+            <div className="mt-0.5 font-mono text-sm font-bold text-slate-900 dark:text-slate-100 tabular-nums">
               {metrics.fc.toFixed(0)} Hz
             </div>
-            <div className="font-mono text-[10px] text-slate-500">
+            <div className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
               Ac={metrics.ac.toFixed(1)}V, μ={metrics.mu.toFixed(2)}
             </div>
           </div>
 
-          <div className="rounded-md border border-white/70 bg-white/85 px-3 py-2">
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+          <div className="rounded-md border border-white/70 dark:border-slate-700/60 bg-white/85 dark:bg-[#131C2E]/90 px-3 py-2">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               Max Freq (fmax)
             </div>
-            <div className="mt-0.5 font-mono text-sm font-bold text-slate-900 tabular-nums">
+            <div className="mt-0.5 font-mono text-sm font-bold text-slate-900 dark:text-slate-100 tabular-nums">
               {metrics.fMaxHz.toFixed(0)} Hz
             </div>
-            <div className="font-mono text-[10px] text-slate-500">
+            <div className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
               USB = fc + fm
             </div>
           </div>
@@ -656,15 +656,15 @@ export function AmSamplingAliasingPanel({
               key={comp.id}
               className={`flex items-center justify-between rounded border px-3 py-1.5 font-mono text-[11px] tabular-nums ${
                 comp.foldsBack
-                  ? 'border-rose-200 bg-white text-rose-900'
+                  ? 'border-rose-200 dark:border-rose-400/30 bg-white dark:bg-[#131C2E] text-rose-900 dark:text-rose-200'
                   : comp.exceedsNyquistLimit
-                    ? 'border-amber-300 bg-amber-50 text-amber-900'
-                    : 'border-emerald-200 bg-white text-slate-800'
+                    ? 'border-amber-300 dark:border-amber-400/40 bg-amber-50 dark:bg-amber-500/12 text-amber-900 dark:text-amber-200'
+                    : 'border-emerald-200 dark:border-emerald-400/30 bg-white dark:bg-[#131C2E] text-slate-800 dark:text-slate-200'
               }`}
             >
               <div>
                 <span className="font-semibold">{comp.label}</span>
-                <div className="text-[10px] text-slate-500">
+                <div className="text-[10px] text-slate-500 dark:text-slate-400">
                   Amp = {comp.theoreticalAmpV.toFixed(2)} V
                 </div>
               </div>
@@ -673,10 +673,10 @@ export function AmSamplingAliasingPanel({
                 <div
                   className={
                     comp.foldsBack
-                      ? 'font-bold text-rose-700'
+                      ? 'font-bold text-rose-700 dark:text-rose-300'
                       : comp.exceedsNyquistLimit
-                        ? 'font-bold text-amber-700'
-                        : 'text-emerald-700'
+                        ? 'font-bold text-amber-700 dark:text-amber-300'
+                        : 'text-emerald-700 dark:text-emerald-300'
                   }
                 >
                   {comp.foldsBack
@@ -692,16 +692,16 @@ export function AmSamplingAliasingPanel({
       </div>
 
       {/* Interactive Parameter Console (Section 2) */}
-      <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+      <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-4 space-y-4 shadow-[var(--card-shadow)]">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-700/50 pb-2.5">
           <div className="flex items-center gap-2">
-            <SlidersHorizontal className="h-4 w-4 text-blue-700" />
-            <h2 className="text-sm font-semibold text-slate-900">
+            <SlidersHorizontal className="h-4 w-4 text-blue-700 dark:text-sky-300" />
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
               Direct AM Sampling &amp; Reconstruction Controls
             </h2>
           </div>
           {inputSourceNote && (
-            <span className="text-[11px] text-slate-500">{inputSourceNote}</span>
+            <span className="text-[11px] text-slate-500 dark:text-slate-400">{inputSourceNote}</span>
           )}
         </div>
 
@@ -777,11 +777,11 @@ export function AmSamplingAliasingPanel({
           />
 
           {/* Reconstruction & Anti-Aliasing Controls */}
-          <div className="space-y-2 rounded-md border border-slate-200 bg-slate-50 p-3">
-            <div className="text-xs font-semibold text-slate-800">
+          <div className="space-y-2 rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3">
+            <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">
               DAC Reconstruction &amp; Pre-Filter
             </div>
-            <div className="grid grid-cols-3 gap-1 rounded bg-slate-200/70 p-0.5">
+            <div className="grid grid-cols-3 gap-1 rounded bg-slate-200/70 dark:bg-slate-800/80 p-0.5">
               {(
                 [
                   { id: 'sinc', label: 'Sinc LPF' },
@@ -795,21 +795,21 @@ export function AmSamplingAliasingPanel({
                   onClick={() => setReconstructionMethod(m.id)}
                   className={`rounded px-2 py-1 text-[11px] font-medium transition-colors ${
                     reconstructionMethod === m.id
-                      ? 'bg-white text-blue-700 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-white dark:bg-[#131C2E] text-blue-700 dark:text-sky-300 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                   }`}
                 >
                   {m.label}
                 </button>
               ))}
             </div>
-            <label className="flex items-center justify-between gap-2 pt-0.5 text-[11px] text-slate-700 cursor-pointer">
+            <label className="flex items-center justify-between gap-2 pt-0.5 text-[11px] text-slate-700 dark:text-slate-300 cursor-pointer">
               <span>Pre-Sampling Anti-Aliasing LPF (0.46·fs)</span>
               <input
                 type="checkbox"
                 checked={antiAliasingEnabled}
                 onChange={(e) => setAntiAliasingEnabled(e.target.checked)}
-                className="h-4 w-4 rounded border-slate-300 text-blue-600"
+                className="h-4 w-4 rounded border-slate-300 dark:border-slate-600/70 text-blue-600 dark:text-sky-400"
               />
             </label>
           </div>
@@ -817,10 +817,10 @@ export function AmSamplingAliasingPanel({
       </div>
 
       {/* Interactive Predefined Experiments (Section 6) */}
-      <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-3">
+      <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-4 space-y-3 shadow-[var(--card-shadow)]">
         <div className="flex items-center gap-2">
-          <FlaskConical className="h-4 w-4 text-blue-700" />
-          <h2 className="text-sm font-semibold text-slate-900">
+          <FlaskConical className="h-4 w-4 text-blue-700 dark:text-sky-300" />
+          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
             Interactive Sampling &amp; Aliasing Experiments
           </h2>
         </div>
@@ -830,12 +830,12 @@ export function AmSamplingAliasingPanel({
           <div
             className={`rounded-md border p-3 text-xs space-y-2 ${
               activeExperiment === 'exp1'
-                ? 'border-emerald-500 bg-emerald-50/50'
-                : 'border-slate-200 bg-slate-50/60'
+                ? 'border-emerald-500 dark:border-emerald-400 bg-emerald-50/50 dark:bg-emerald-500/12'
+                : 'border-slate-200 dark:border-slate-700/60 bg-slate-50/60 dark:bg-[#162033]/70'
             }`}
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="font-semibold text-slate-900">
+              <span className="font-semibold text-slate-900 dark:text-slate-100">
                 Exp 1: Proper Sampling
               </span>
               <button
@@ -849,12 +849,12 @@ export function AmSamplingAliasingPanel({
                     mu: 0.6,
                   })
                 }
-                className="rounded bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-slate-800"
+                className="rounded bg-slate-900 dark:bg-sky-600 dark:shadow-[0_0_12px_rgba(56,189,248,0.3)] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-slate-800 dark:hover:bg-sky-500"
               >
                 Apply
               </button>
             </div>
-            <p className="text-slate-600">
+            <p className="text-slate-600 dark:text-slate-400">
               Sets <span className="font-mono">fs = 1800 Hz</span> (&gt; 2× Nyquist
               limit 880 Hz) for <span className="font-mono">fc=400, fm=40</span>.
               Observe zero spectral folding and exact Sinc reconstruction.
@@ -865,12 +865,12 @@ export function AmSamplingAliasingPanel({
           <div
             className={`rounded-md border p-3 text-xs space-y-2 ${
               activeExperiment === 'exp2'
-                ? 'border-rose-500 bg-rose-50/50'
-                : 'border-slate-200 bg-slate-50/60'
+                ? 'border-rose-500 dark:border-rose-400 bg-rose-50/50 dark:bg-rose-500/12'
+                : 'border-slate-200 dark:border-slate-700/60 bg-slate-50/60 dark:bg-[#162033]/70'
             }`}
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="font-semibold text-slate-900">
+              <span className="font-semibold text-slate-900 dark:text-slate-100">
                 Exp 2: Undersampling
               </span>
               <button
@@ -889,7 +889,7 @@ export function AmSamplingAliasingPanel({
                 Apply
               </button>
             </div>
-            <p className="text-slate-600">
+            <p className="text-slate-600 dark:text-slate-400">
               Drops <span className="font-mono">fs = 600 Hz</span> (&lt; 880 Hz).
               Carrier (400→200 Hz), LSB (360→240 Hz), and USB (440→160 Hz) fold
               below fs/2, distorting the reconstructed AM wave.
@@ -900,12 +900,12 @@ export function AmSamplingAliasingPanel({
           <div
             className={`rounded-md border p-3 text-xs space-y-2 ${
               activeExperiment === 'exp3'
-                ? 'border-blue-500 bg-blue-50/50'
-                : 'border-slate-200 bg-slate-50/60'
+                ? 'border-blue-500 dark:border-sky-400 bg-blue-50/50 dark:bg-sky-500/12'
+                : 'border-slate-200 dark:border-slate-700/60 bg-slate-50/60 dark:bg-[#162033]/70'
             }`}
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="font-semibold text-slate-900">
+              <span className="font-semibold text-slate-900 dark:text-slate-100">
                 Exp 3: Increasing fm (Fixed fc, fs)
               </span>
               <button
@@ -919,12 +919,12 @@ export function AmSamplingAliasingPanel({
                     mu: 0.6,
                   })
                 }
-                className="rounded bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-slate-800"
+                className="rounded bg-slate-900 dark:bg-sky-600 dark:shadow-[0_0_12px_rgba(56,189,248,0.3)] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-slate-800 dark:hover:bg-sky-500"
               >
                 Apply
               </button>
             </div>
-            <p className="text-slate-600">
+            <p className="text-slate-600 dark:text-slate-400">
               Fixes <span className="font-mono">fc=400, fs=1000 Hz</span>{' '}
               (fs/2=500 Hz). Step <span className="font-mono">fm</span> upward to
               push USB past 500 Hz:
@@ -949,8 +949,8 @@ export function AmSamplingAliasingPanel({
                   }
                   className={`rounded border px-2 py-0.5 font-mono text-[10px] font-medium ${
                     fc === 400 && fs === 1000 && fm === s.fmVal
-                      ? 'border-blue-600 bg-blue-600 text-white'
-                      : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+                      ? 'border-blue-600 dark:border-sky-400 bg-blue-600 text-white'
+                      : 'border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
                   }`}
                 >
                   {s.label}
@@ -963,12 +963,12 @@ export function AmSamplingAliasingPanel({
           <div
             className={`rounded-md border p-3 text-xs space-y-2 ${
               activeExperiment === 'exp4'
-                ? 'border-blue-500 bg-blue-50/50'
-                : 'border-slate-200 bg-slate-50/60'
+                ? 'border-blue-500 dark:border-sky-400 bg-blue-50/50 dark:bg-sky-500/12'
+                : 'border-slate-200 dark:border-slate-700/60 bg-slate-50/60 dark:bg-[#162033]/70'
             }`}
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="font-semibold text-slate-900">
+              <span className="font-semibold text-slate-900 dark:text-slate-100">
                 Exp 4: Increasing fc (Fixed fm, fs)
               </span>
               <button
@@ -982,12 +982,12 @@ export function AmSamplingAliasingPanel({
                     mu: 0.6,
                   })
                 }
-                className="rounded bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-slate-800"
+                className="rounded bg-slate-900 dark:bg-sky-600 dark:shadow-[0_0_12px_rgba(56,189,248,0.3)] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-slate-800 dark:hover:bg-sky-500"
               >
                 Apply
               </button>
             </div>
-            <p className="text-slate-600">
+            <p className="text-slate-600 dark:text-slate-400">
               Fixes <span className="font-mono">fm=40, fs=1400 Hz</span>{' '}
               (fs/2=700 Hz). Increasing <span className="font-mono">fc</span>{' '}
               forces direct RF sampling beyond Nyquist:
@@ -1012,8 +1012,8 @@ export function AmSamplingAliasingPanel({
                   }
                   className={`rounded border px-2 py-0.5 font-mono text-[10px] font-medium ${
                     fm === 40 && fs === 1400 && fc === s.fcVal
-                      ? 'border-blue-600 bg-blue-600 text-white'
-                      : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+                      ? 'border-blue-600 dark:border-sky-400 bg-blue-600 text-white'
+                      : 'border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
                   }`}
                 >
                   {s.label}
@@ -1026,12 +1026,12 @@ export function AmSamplingAliasingPanel({
           <div
             className={`rounded-md border p-3 text-xs space-y-2 md:col-span-2 xl:col-span-2 ${
               activeExperiment === 'exp5'
-                ? 'border-amber-500 bg-amber-50/60'
-                : 'border-slate-200 bg-slate-50/60'
+                ? 'border-amber-500 dark:border-amber-400 bg-amber-50/60 dark:bg-amber-500/12'
+                : 'border-slate-200 dark:border-slate-700/60 bg-slate-50/60 dark:bg-[#162033]/70'
             }`}
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="font-semibold text-slate-900">
+              <span className="font-semibold text-slate-900 dark:text-slate-100">
                 Exp 5: Critical Sampling (Boundary fs = 2(fc + fm))
               </span>
               <button
@@ -1050,7 +1050,7 @@ export function AmSamplingAliasingPanel({
                 Apply (fs = 880 Hz)
               </button>
             </div>
-            <p className="text-slate-600">
+            <p className="text-slate-600 dark:text-slate-400">
               Sets <span className="font-mono">fs = 880 Hz = 2(400 + 40)</span>{' '}
               with zero guard band. In practice, sampling exactly at the
               theoretical boundary fails reliable reconstruction: an ideal
@@ -1068,7 +1068,7 @@ export function AmSamplingAliasingPanel({
       <div className="space-y-4">
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
           {/* A. Original Message Signal */}
-          <div className="rounded-lg border border-slate-200 bg-white p-3">
+          <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
             <PlotlyChart
               data={messageTraces}
               layout={{
@@ -1086,7 +1086,7 @@ export function AmSamplingAliasingPanel({
           </div>
 
           {/* B. Original AM Signal */}
-          <div className="rounded-lg border border-slate-200 bg-white p-3">
+          <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
             <PlotlyChart
               data={originalAmTraces}
               layout={{
@@ -1101,7 +1101,7 @@ export function AmSamplingAliasingPanel({
           </div>
 
           {/* C. Sampled AM Signal */}
-          <div className="rounded-lg border border-slate-200 bg-white p-3">
+          <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
             <PlotlyChart
               data={sampledAmTraces}
               layout={{
@@ -1116,7 +1116,7 @@ export function AmSamplingAliasingPanel({
           </div>
 
           {/* D. Reconstructed AM Signal */}
-          <div className="rounded-lg border border-slate-200 bg-white p-3">
+          <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
             <PlotlyChart
               data={reconstructedAmTraces}
               layout={{
@@ -1132,16 +1132,16 @@ export function AmSamplingAliasingPanel({
         </div>
 
         {/* E. Frequency Spectrum */}
-        <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-2.5">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 space-y-2.5 shadow-[var(--card-shadow)]">
           <div className="flex flex-wrap items-center justify-between gap-3 px-1 text-xs">
-            <div className="font-mono text-slate-700 tabular-nums">
+            <div className="font-mono text-slate-700 dark:text-slate-300 tabular-nums">
               LSB = {Math.abs(fc - fm).toFixed(0)} Hz · Carrier = {fc.toFixed(0)}{' '}
               Hz · USB = {(fc + fm).toFixed(0)} Hz ·{' '}
               <span
                 className={
                   metrics.isNyquistSatisfied
-                    ? 'font-semibold text-emerald-700'
-                    : 'font-semibold text-rose-700'
+                    ? 'font-semibold text-emerald-700 dark:text-emerald-300'
+                    : 'font-semibold text-rose-700 dark:text-rose-300'
                 }
               >
                 Nyquist Limit fs/2 = {metrics.nyquistLimitHz.toFixed(0)} Hz
@@ -1153,20 +1153,20 @@ export function AmSamplingAliasingPanel({
                 onClick={() => setShowFullNyquistSpan((v) => !v)}
                 className={`rounded border px-2.5 py-1 text-xs font-medium ${
                   showFullNyquistSpan
-                    ? 'border-blue-600 bg-blue-50 text-blue-700'
-                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                    ? 'border-blue-600 dark:border-sky-400 bg-blue-50 dark:bg-sky-500/12 text-blue-700 dark:text-sky-300'
+                    : 'border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#1B263B]'
                 }`}
               >
                 {showFullNyquistSpan ? 'Focus AM Band' : 'Show Full fs/2 Span'}
               </button>
-              <div className="flex items-center gap-1 rounded-md bg-slate-100 p-0.5">
+              <div className="flex items-center gap-1 rounded-md bg-slate-100 dark:bg-[#1E293B] p-0.5">
                 <button
                   type="button"
                   onClick={() => setSpectrumScale('linear')}
                   className={`rounded px-2.5 py-1 text-xs font-medium ${
                     spectrumScale === 'linear'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                   }`}
                 >
                   Linear (V)
@@ -1176,8 +1176,8 @@ export function AmSamplingAliasingPanel({
                   onClick={() => setSpectrumScale('db')}
                   className={`rounded px-2.5 py-1 text-xs font-medium ${
                     spectrumScale === 'db'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                   }`}
                 >
                   Log (dBV)
@@ -1195,17 +1195,17 @@ export function AmSamplingAliasingPanel({
       </div>
 
       {/* Dynamic Educational Explanation (Section 7) */}
-      <div className="rounded-lg border border-slate-200 bg-white p-5 space-y-3">
-        <div className="flex items-center gap-2 border-b border-slate-100 pb-2.5">
-          <Info className="h-4 w-4 text-blue-700" />
-          <h3 className="text-sm font-semibold text-slate-900">
+      <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-5 space-y-3 shadow-[var(--card-shadow)]">
+        <div className="flex items-center gap-2 border-b border-slate-100 dark:border-slate-700/50 pb-2.5">
+          <Info className="h-4 w-4 text-blue-700 dark:text-sky-300" />
+          <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
             Live Mathematical &amp; Physical Interpretation
           </h3>
         </div>
 
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-          <div className="rounded-md bg-slate-50 p-3 text-xs text-slate-700 space-y-1">
-            <div className="font-semibold text-slate-900">
+          <div className="rounded-md bg-slate-50 dark:bg-[#162033] p-3 text-xs text-slate-700 dark:text-slate-300 space-y-1">
+            <div className="font-semibold text-slate-900 dark:text-slate-100">
               1. Why Carrier Frequency (fc = {fc} Hz) Dominates Direct Sampling
             </div>
             <p>
@@ -1220,8 +1220,8 @@ export function AmSamplingAliasingPanel({
             </p>
           </div>
 
-          <div className="rounded-md bg-slate-50 p-3 text-xs text-slate-700 space-y-1">
-            <div className="font-semibold text-slate-900">
+          <div className="rounded-md bg-slate-50 dark:bg-[#162033] p-3 text-xs text-slate-700 dark:text-slate-300 space-y-1">
+            <div className="font-semibold text-slate-900 dark:text-slate-100">
               2. Why Message Frequency (fm = {fm} Hz) Sets Occupied Bandwidth
             </div>
             <p>
@@ -1246,8 +1246,8 @@ export function AmSamplingAliasingPanel({
             </p>
           </div>
 
-          <div className="rounded-md bg-slate-50 p-3 text-xs text-slate-700 space-y-1">
-            <div className="font-semibold text-slate-900">
+          <div className="rounded-md bg-slate-50 dark:bg-[#162033] p-3 text-xs text-slate-700 dark:text-slate-300 space-y-1">
+            <div className="font-semibold text-slate-900 dark:text-slate-100">
               3. Why the Upper Sideband (f_max = {fc + fm} Hz) Sets the Nyquist Limit
             </div>
             <p>
@@ -1265,8 +1265,8 @@ export function AmSamplingAliasingPanel({
               <span
                 className={`font-mono font-semibold ${
                   metrics.samplingMarginHz > 0
-                    ? 'text-emerald-700'
-                    : 'text-rose-700'
+                    ? 'text-emerald-700 dark:text-emerald-300'
+                    : 'text-rose-700 dark:text-rose-300'
                 }`}
               >
                 {metrics.samplingMarginHz >= 0 ? '+' : ''}
@@ -1276,8 +1276,8 @@ export function AmSamplingAliasingPanel({
             </p>
           </div>
 
-          <div className="rounded-md bg-slate-50 p-3 text-xs text-slate-700 space-y-1">
-            <div className="font-semibold text-slate-900">
+          <div className="rounded-md bg-slate-50 dark:bg-[#162033] p-3 text-xs text-slate-700 dark:text-slate-300 space-y-1">
+            <div className="font-semibold text-slate-900 dark:text-slate-100">
               4. How Undersampling Causes Spectral Folding &amp; Overlap
             </div>
             <p>
@@ -1315,8 +1315,8 @@ export function AmSamplingAliasingPanel({
           </div>
         </div>
 
-        <div className="rounded-md border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
-          <span className="font-semibold text-slate-900">
+        <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3 text-xs text-slate-700 dark:text-slate-300">
+          <span className="font-semibold text-slate-900 dark:text-slate-100">
             5. Why Aliasing Cannot Be Removed After Sampling:{' '}
           </span>
           Once discrete samples are captured without an analog anti-aliasing

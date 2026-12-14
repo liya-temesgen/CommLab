@@ -296,51 +296,51 @@ export function AmTransmitterStagePanel({
 
   return (
     <div className="space-y-4">
-      <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-3">
+      <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-4 space-y-3 shadow-[var(--card-shadow)]">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <div className="flex items-center gap-2">
-              <Radio className="h-4 w-4 text-blue-600" />
-              <h2 className="text-sm font-semibold text-slate-900">
+              <Radio className="h-4 w-4 text-blue-600 dark:text-sky-400" />
+              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                 Stage 1 — AM Transmitter ({stage1.method === 'square-law' ? 'Square-Law Modulator' : 'Switching Modulator'})
               </h2>
             </div>
-            <p className="mt-0.5 text-[11px] font-mono text-slate-600">
+            <p className="mt-0.5 text-[11px] font-mono text-slate-600 dark:text-slate-400">
               {stage1.equationSummary}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] tabular-nums">
-            <span className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-slate-700">
+            <span className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] px-2 py-0.5 text-slate-700 dark:text-slate-300">
               CT Grid fs_int = {stage1.fsInternal.toLocaleString()} Hz
             </span>
-            <span className="rounded border border-blue-200 bg-blue-50 px-2 py-0.5 font-semibold text-blue-800">
+            <span className="rounded border border-blue-200 dark:border-sky-400/30 bg-blue-50 dark:bg-sky-500/12 px-2 py-0.5 font-semibold text-blue-800 dark:text-sky-300">
               RF BPF: [{stage1.rfBpfLowHz.toFixed(0)}, {stage1.rfBpfHighHz.toFixed(0)}] Hz
             </span>
           </div>
         </div>
 
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 font-mono text-[11px] tabular-nums">
-          <div className="rounded bg-slate-50 p-2.5 border border-slate-200">
-            <div className="text-[10px] text-slate-500">Message Power P_m</div>
-            <div className="font-semibold text-slate-900">
+          <div className="rounded bg-slate-50 dark:bg-[#162033] p-2.5 border border-slate-200 dark:border-slate-700/60">
+            <div className="text-[10px] text-slate-500 dark:text-slate-400">Message Power P_m</div>
+            <div className="font-semibold text-slate-900 dark:text-slate-100">
               {stage1.stats.message.meanPowerW.toFixed(4)} W
             </div>
           </div>
-          <div className="rounded bg-slate-50 p-2.5 border border-slate-200">
-            <div className="text-[10px] text-slate-500">Pre-BPF Peak / Power</div>
-            <div className="font-semibold text-slate-900">
+          <div className="rounded bg-slate-50 dark:bg-[#162033] p-2.5 border border-slate-200 dark:border-slate-700/60">
+            <div className="text-[10px] text-slate-500 dark:text-slate-400">Pre-BPF Peak / Power</div>
+            <div className="font-semibold text-slate-900 dark:text-slate-100">
               {stage1.stats.preFilter.peakV.toFixed(2)} V · {stage1.stats.preFilter.meanPowerW.toFixed(3)} W
             </div>
           </div>
-          <div className="rounded bg-slate-50 p-2.5 border border-slate-200">
-            <div className="text-[10px] text-slate-500">Final TX Power P_tx</div>
-            <div className="font-semibold text-blue-700">
+          <div className="rounded bg-slate-50 dark:bg-[#162033] p-2.5 border border-slate-200 dark:border-slate-700/60">
+            <div className="text-[10px] text-slate-500 dark:text-slate-400">Final TX Power P_tx</div>
+            <div className="font-semibold text-blue-700 dark:text-sky-300">
               {stage1.stats.transmitted.meanPowerW.toFixed(4)} W
             </div>
           </div>
-          <div className="rounded bg-slate-50 p-2.5 border border-slate-200">
-            <div className="text-[10px] text-slate-500">Effective Ac_tx / μ_eff</div>
-            <div className="font-semibold text-slate-900">
+          <div className="rounded bg-slate-50 dark:bg-[#162033] p-2.5 border border-slate-200 dark:border-slate-700/60">
+            <div className="text-[10px] text-slate-500 dark:text-slate-400">Effective Ac_tx / μ_eff</div>
+            <div className="font-semibold text-slate-900 dark:text-slate-100">
               {stage1.effectiveCarrierAmpV.toFixed(2)} V · μ={stage1.effectiveModIndex.toFixed(3)}
             </div>
           </div>
@@ -348,7 +348,7 @@ export function AmTransmitterStagePanel({
       </div>
 
       {inputSource !== 'math' && (
-        <div className="rounded-lg border border-slate-200 bg-white p-3">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
           <PlotlyChart
             height={220}
             data={[
@@ -383,15 +383,15 @@ export function AmTransmitterStagePanel({
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs text-slate-700">
-        <span className="font-semibold text-slate-900">Waveform Overlays</span>
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] px-4 py-2 text-xs text-slate-700 dark:text-slate-300 shadow-[var(--card-shadow)]">
+        <span className="font-semibold text-slate-900 dark:text-slate-100">Waveform Overlays</span>
         <div className="flex flex-wrap items-center gap-4">
           <label className="flex items-center gap-1.5 cursor-pointer">
             <input
               type="checkbox"
               checked={showEnvelope}
               onChange={(e) => setShowEnvelope(e.target.checked)}
-              className="rounded border-slate-300 text-blue-600"
+              className="rounded border-slate-300 dark:border-slate-600/70 text-blue-600 dark:text-sky-400"
             />
             <span>AM Envelope</span>
           </label>
@@ -400,7 +400,7 @@ export function AmTransmitterStagePanel({
               type="checkbox"
               checked={showCarrier}
               onChange={(e) => setShowCarrier(e.target.checked)}
-              className="rounded border-slate-300 text-blue-600"
+              className="rounded border-slate-300 dark:border-slate-600/70 text-blue-600 dark:text-sky-400"
             />
             <span>Carrier c(t)</span>
           </label>
@@ -410,7 +410,7 @@ export function AmTransmitterStagePanel({
                 type="checkbox"
                 checked={zoomRf}
                 onChange={(e) => setZoomRf(e.target.checked)}
-                className="rounded border-slate-300 text-blue-600"
+                className="rounded border-slate-300 dark:border-slate-600/70 text-blue-600 dark:text-sky-400"
               />
               <span>Zoom 4 ms RF Window</span>
             </label>
@@ -419,7 +419,7 @@ export function AmTransmitterStagePanel({
       </div>
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-        <div className="rounded-lg border border-slate-200 bg-white p-3">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
           <PlotlyChart
             height={310}
             data={txTraces}
@@ -431,7 +431,7 @@ export function AmTransmitterStagePanel({
           />
         </div>
 
-        <div className="rounded-lg border border-slate-200 bg-white p-3">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
           <PlotlyChart
             height={310}
             data={
@@ -487,17 +487,17 @@ export function AmTransmitterStagePanel({
         </div>
       </div>
 
-      <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-2">
+      <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 space-y-2 shadow-[var(--card-shadow)]">
         <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-          <span className="text-xs font-semibold text-slate-800">
+          <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
             Transmitter Spectrum (Shaded Green = RF BPF Passband)
           </span>
-          <div className="flex items-center gap-1 rounded-md bg-slate-100 p-0.5">
+          <div className="flex items-center gap-1 rounded-md bg-slate-100 dark:bg-[#1E293B] p-0.5">
             <button
               type="button"
               onClick={() => setSpecScale('linear')}
               className={`rounded px-2.5 py-0.5 text-xs font-medium ${
-                specScale === 'linear' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                specScale === 'linear' ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs' : 'text-slate-600 dark:text-slate-400'
               }`}
             >
               Linear (V)
@@ -506,7 +506,7 @@ export function AmTransmitterStagePanel({
               type="button"
               onClick={() => setSpecScale('db')}
               className={`rounded px-2.5 py-0.5 text-xs font-medium ${
-                specScale === 'db' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                specScale === 'db' ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs' : 'text-slate-600 dark:text-slate-400'
               }`}
             >
               Log (dBV)
@@ -518,8 +518,8 @@ export function AmTransmitterStagePanel({
 
       {/* Expandable Block-Level Inspection for Stage 1 */}
       <div className="space-y-2.5">
-        <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-600">
-          <Layers className="h-3.5 w-3.5 text-blue-600" />
+        <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">
+          <Layers className="h-3.5 w-3.5 text-blue-600 dark:text-sky-400" />
           <span>Expandable Stage 1 Block-Level Inspection (Click to Expand In/Out Waveforms &amp; Spectra)</span>
         </div>
 
@@ -740,12 +740,12 @@ export function AmSamplingStagePanel({
 
   const statusTone =
     stage2.status === 'stopped'
-      ? 'border-slate-300 bg-slate-100 text-slate-900'
+      ? 'border-slate-300 dark:border-slate-600/70 bg-slate-100 dark:bg-[#1E293B] text-slate-900 dark:text-slate-100'
       : stage2.status === 'adequate'
-        ? 'border-emerald-200 bg-emerald-50 text-emerald-950'
+        ? 'border-emerald-200 dark:border-emerald-400/30 bg-emerald-50 dark:bg-emerald-500/12 text-emerald-950 dark:text-emerald-100'
         : stage2.status === 'critical'
-          ? 'border-amber-200 bg-amber-50 text-amber-950'
-          : 'border-rose-200 bg-rose-50 text-rose-950';
+          ? 'border-amber-200 dark:border-amber-400/30 bg-amber-50 dark:bg-amber-500/12 text-amber-950 dark:text-amber-100'
+          : 'border-rose-200 dark:border-rose-400/30 bg-rose-50 dark:bg-rose-500/12 text-rose-950 dark:text-rose-100';
 
   return (
     <div className="space-y-4">
@@ -753,13 +753,13 @@ export function AmSamplingStagePanel({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             {stage2.status === 'stopped' ? (
-              <Info className="h-4 w-4 text-slate-600" />
+              <Info className="h-4 w-4 text-slate-600 dark:text-slate-400" />
             ) : stage2.status === 'adequate' ? (
-              <CheckCircle2 className="h-4 w-4 text-emerald-700" />
+              <CheckCircle2 className="h-4 w-4 text-emerald-700 dark:text-emerald-300" />
             ) : stage2.status === 'critical' ? (
-              <Info className="h-4 w-4 text-amber-700" />
+              <Info className="h-4 w-4 text-amber-700 dark:text-amber-300" />
             ) : (
-              <AlertTriangle className="h-4 w-4 text-rose-700" />
+              <AlertTriangle className="h-4 w-4 text-rose-700 dark:text-rose-300" />
             )}
             <h2 className="text-sm font-semibold">
               Parallel Sampling Branch —{' '}
@@ -773,7 +773,7 @@ export function AmSamplingStagePanel({
             </h2>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="rounded bg-white/80 px-2.5 py-0.5 font-mono text-[11px] font-semibold">
+            <span className="rounded bg-white/80 dark:bg-[#131C2E]/85 px-2.5 py-0.5 font-mono text-[11px] font-semibold">
               {stage2.enabled
                 ? `${stage2.samplingMode === 'sample-and-hold' ? 'Sample & Hold' : 'Instantaneous'} · ${stage2.reconstructionMethod.toUpperCase()} Preview`
                 : 'Parallel Analysis Paused'}
@@ -784,7 +784,7 @@ export function AmSamplingStagePanel({
                 onClick={onToggleEnabled}
                 className={`rounded px-2.5 py-1 text-xs font-semibold transition-colors ${
                   stage2.enabled
-                    ? 'border border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
+                    ? 'border border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#1B263B]'
                     : 'bg-blue-600 text-white hover:bg-blue-700'
                 }`}
               >
@@ -795,31 +795,31 @@ export function AmSamplingStagePanel({
         </div>
 
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-7 font-mono text-[11px] tabular-nums">
-          <div className="rounded bg-white/85 p-2">
+          <div className="rounded bg-white/85 dark:bg-[#131C2E]/90 p-2">
             <div className="text-[10px] opacity-75">fmax = fc + W</div>
             <div className="font-bold">{stage2.fMaxSignalHz.toFixed(0)} Hz</div>
           </div>
-          <div className="rounded bg-white/85 p-2">
+          <div className="rounded bg-white/85 dark:bg-[#131C2E]/90 p-2">
             <div className="text-[10px] opacity-75">Nyquist Rate 2·fmax</div>
             <div className="font-bold">{stage2.nyquistRateHz.toFixed(0)} Hz</div>
           </div>
-          <div className="rounded bg-white/85 p-2">
+          <div className="rounded bg-white/85 dark:bg-[#131C2E]/90 p-2">
             <div className="text-[10px] opacity-75">User Sampling fs</div>
             <div className="font-bold">{stage2.fsUserHz.toFixed(0)} Hz</div>
           </div>
-          <div className="rounded bg-white/85 p-2">
+          <div className="rounded bg-white/85 dark:bg-[#131C2E]/90 p-2">
             <div className="text-[10px] opacity-75">Period Ts = 1/fs</div>
             <div className="font-bold">{(stage2.tsSec * 1000).toFixed(3)} ms</div>
           </div>
-          <div className="rounded bg-white/85 p-2">
+          <div className="rounded bg-white/85 dark:bg-[#131C2E]/90 p-2">
             <div className="text-[10px] opacity-75">Nyquist Freq fN</div>
             <div className="font-bold">{stage2.nyquistFreqHz.toFixed(0)} Hz</div>
           </div>
-          <div className="rounded bg-white/85 p-2">
+          <div className="rounded bg-white/85 dark:bg-[#131C2E]/90 p-2">
             <div className="text-[10px] opacity-75">Sampling Ratio</div>
             <div className="font-bold">{stage2.samplingRatio.toFixed(2)}×</div>
           </div>
-          <div className="rounded bg-white/85 p-2">
+          <div className="rounded bg-white/85 dark:bg-[#131C2E]/90 p-2">
             <div className="text-[10px] opacity-75">Folded Carrier / RMSE</div>
             <div className="font-bold">
               {stage2.enabled
@@ -834,11 +834,11 @@ export function AmSamplingStagePanel({
 
       {/* 4 Synchronized Visualizations */}
       {!stage2.enabled ? (
-        <div className="rounded-lg border border-dashed border-slate-300 bg-white p-8 text-center space-y-3">
-          <div className="text-sm font-semibold text-slate-800">
+        <div className="rounded-lg border border-dashed border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] p-8 text-center space-y-3 shadow-[var(--card-shadow)]">
+          <div className="text-sm font-semibold text-slate-800 dark:text-slate-200">
             Sampling Experiment Stopped
           </div>
-          <p className="mx-auto max-w-lg text-xs text-slate-600 leading-relaxed">
+          <p className="mx-auto max-w-lg text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
             Sampling is paused on this parallel experimental branch. The Communication Channel and Receiver continue running directly on the Stage 1 AM Transmitter output s_tx(t) without interruption.
           </p>
           {onToggleEnabled && (
@@ -853,7 +853,7 @@ export function AmSamplingStagePanel({
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-          <div className="rounded-lg border border-slate-200 bg-white p-3">
+          <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
             <PlotlyChart
               height={265}
               data={[
@@ -874,7 +874,7 @@ export function AmSamplingStagePanel({
             />
           </div>
 
-          <div className="rounded-lg border border-slate-200 bg-white p-3">
+          <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
             <PlotlyChart
               height={265}
               data={stemData}
@@ -888,7 +888,7 @@ export function AmSamplingStagePanel({
             />
           </div>
 
-          <div className="rounded-lg border border-slate-200 bg-white p-3">
+          <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
             <PlotlyChart
               height={265}
               data={[
@@ -927,7 +927,7 @@ export function AmSamplingStagePanel({
             />
           </div>
 
-          <div className="rounded-lg border border-slate-200 bg-white p-3">
+          <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
             <PlotlyChart
               height={265}
               data={specData}
@@ -966,8 +966,8 @@ export function AmSamplingStagePanel({
       {/* Expandable Blocks */}
       {stage2.enabled && (
         <div className="space-y-2.5">
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-600">
-            <Layers className="h-3.5 w-3.5 text-blue-600" />
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">
+            <Layers className="h-3.5 w-3.5 text-blue-600 dark:text-sky-400" />
             <span>Expandable Parallel Sampling Block Inspection</span>
           </div>
           <ExpandableDspBlock
@@ -1081,8 +1081,8 @@ export function AmChannelStagePanel({
 
       {/* Cumulative Sequential Impairment Breakdown */}
       <div className="space-y-2.5">
-        <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-600">
-          <Layers className="h-3.5 w-3.5 text-blue-600" />
+        <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">
+          <Layers className="h-3.5 w-3.5 text-blue-600 dark:text-sky-400" />
           <span>Sequential Channel Step Breakdown (Waveform &amp; Spectrum After Each Active Step)</span>
         </div>
 
@@ -1336,10 +1336,10 @@ export function AmEnvelopeReceiverPanel({
 
   const condTone =
     envResult.rcCondition === 'optimal'
-      ? 'border-emerald-200 bg-emerald-50 text-emerald-950'
+      ? 'border-emerald-200 dark:border-emerald-400/30 bg-emerald-50 dark:bg-emerald-500/12 text-emerald-950 dark:text-emerald-100'
       : envResult.rcCondition === 'carrier-ripple'
-        ? 'border-amber-200 bg-amber-50 text-amber-950'
-        : 'border-rose-200 bg-rose-50 text-rose-950';
+        ? 'border-amber-200 dark:border-amber-400/30 bg-amber-50 dark:bg-amber-500/12 text-amber-950 dark:text-amber-100'
+        : 'border-rose-200 dark:border-rose-400/30 bg-rose-50 dark:bg-rose-500/12 text-rose-950 dark:text-rose-100';
 
   return (
     <div className="space-y-4">
@@ -1380,29 +1380,29 @@ export function AmEnvelopeReceiverPanel({
               Stage 4 — Physical Diode-RC Envelope Detector (Half-Wave Rectifier + R·C + LPF)
             </h2>
           </div>
-          <span className="rounded bg-white/85 px-2.5 py-0.5 font-mono text-[11px] font-bold">
+          <span className="rounded bg-white/85 dark:bg-[#131C2E]/90 px-2.5 py-0.5 font-mono text-[11px] font-bold">
             τ = R·C = {envResult.tauMs.toFixed(2)} ms · Vγ = {envResult.diodeThresholdV.toFixed(2)} V
           </span>
         </div>
 
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5 font-mono text-[11px] tabular-nums">
-          <div className="rounded bg-white/85 p-2">
+          <div className="rounded bg-white/85 dark:bg-[#131C2E]/90 p-2">
             <div className="text-[10px] opacity-75">Resistance R</div>
             <div className="font-bold">{envResult.rOhms.toLocaleString()} Ω</div>
           </div>
-          <div className="rounded bg-white/85 p-2">
+          <div className="rounded bg-white/85 dark:bg-[#131C2E]/90 p-2">
             <div className="text-[10px] opacity-75">Capacitance C</div>
             <div className="font-bold">{envResult.cMicroFarads.toFixed(3)} µF</div>
           </div>
-          <div className="rounded bg-white/85 p-2">
+          <div className="rounded bg-white/85 dark:bg-[#131C2E]/90 p-2">
             <div className="text-[10px] opacity-75">Time Constant τ = R·C</div>
             <div className="font-bold">{envResult.tauMs.toFixed(3)} ms</div>
           </div>
-          <div className="rounded bg-white/85 p-2">
+          <div className="rounded bg-white/85 dark:bg-[#131C2E]/90 p-2">
             <div className="text-[10px] opacity-75">Diode Threshold Vγ</div>
             <div className="font-bold">{envResult.diodeThresholdV.toFixed(2)} V</div>
           </div>
-          <div className="rounded bg-white/85 p-2">
+          <div className="rounded bg-white/85 dark:bg-[#131C2E]/90 p-2">
             <div className="text-[10px] opacity-75">Ideal τ Window</div>
             <div className="font-bold">
               {envResult.idealTauRangeMs[0].toFixed(2)}–{envResult.idealTauRangeMs[1].toFixed(2)} ms
@@ -1413,7 +1413,7 @@ export function AmEnvelopeReceiverPanel({
         <p className="text-xs leading-relaxed opacity-90">{envResult.rcDiagnosticText}</p>
       </div>
 
-      <div className="rounded-lg border border-slate-200 bg-white p-3">
+      <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
         <PlotlyChart
           height={220}
           data={[
@@ -1435,7 +1435,7 @@ export function AmEnvelopeReceiverPanel({
       </div>
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-        <div className="rounded-lg border border-slate-200 bg-white p-3">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
           <PlotlyChart
             height={275}
             data={[
@@ -1482,7 +1482,7 @@ export function AmEnvelopeReceiverPanel({
           />
         </div>
 
-        <div className="rounded-lg border border-slate-200 bg-white p-3">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
           <PlotlyChart
             height={275}
             data={[
@@ -1514,8 +1514,8 @@ export function AmEnvelopeReceiverPanel({
 
       {/* Expandable Envelope Detector Blocks */}
       <div className="space-y-2.5">
-        <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-600">
-          <Layers className="h-3.5 w-3.5 text-blue-600" />
+        <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">
+          <Layers className="h-3.5 w-3.5 text-blue-600 dark:text-sky-400" />
           <span>Expandable Envelope Detector Block-Level Inspection</span>
         </div>
 

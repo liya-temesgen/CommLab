@@ -213,16 +213,16 @@ export function SignalTransformsPanel({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] px-4 py-3 shadow-[var(--card-shadow)]">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1 rounded-md bg-slate-100 p-1">
+          <div className="flex items-center gap-1 rounded-md bg-slate-100 dark:bg-[#1E293B] p-1">
             <button
               type="button"
               onClick={() => setTransformMode('fourier')}
               className={`rounded px-3 py-1 text-xs font-semibold whitespace-nowrap ${
                 transformMode === 'fourier'
-                  ? 'bg-white text-blue-700 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white dark:bg-[#131C2E] text-blue-700 dark:text-sky-300 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
               }`}
             >
               Fourier Transform (CTFT)
@@ -232,8 +232,8 @@ export function SignalTransformsPanel({
               onClick={() => setTransformMode('hilbert')}
               className={`rounded px-3 py-1 text-xs font-semibold whitespace-nowrap ${
                 transformMode === 'hilbert'
-                  ? 'bg-white text-blue-700 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white dark:bg-[#131C2E] text-blue-700 dark:text-sky-300 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
               }`}
             >
               Hilbert &amp; Analytic Signal
@@ -241,14 +241,14 @@ export function SignalTransformsPanel({
           </div>
 
           {secondarySignal && secondaryTime && secondaryLabel && (
-            <div className="flex items-center gap-1 rounded-md bg-slate-100 p-1">
+            <div className="flex items-center gap-1 rounded-md bg-slate-100 dark:bg-[#1E293B] p-1">
               <button
                 type="button"
                 onClick={() => setInspectTarget('primary')}
                 className={`rounded px-2.5 py-1 text-xs font-medium whitespace-nowrap ${
                   effectiveTarget === 'primary'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                 }`}
               >
                 {primaryLabel}
@@ -258,8 +258,8 @@ export function SignalTransformsPanel({
                 onClick={() => setInspectTarget('secondary')}
                 className={`rounded px-2.5 py-1 text-xs font-medium whitespace-nowrap ${
                   effectiveTarget === 'secondary'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                 }`}
               >
                 {secondaryLabel}
@@ -271,7 +271,7 @@ export function SignalTransformsPanel({
         <div className="flex flex-wrap items-center gap-3">
           {transformMode === 'fourier' ? (
             <>
-              <div className="flex items-center gap-2 text-xs text-slate-600">
+              <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
                 <span>Span ±fmax:</span>
                 <input
                   type="range"
@@ -282,18 +282,18 @@ export function SignalTransformsPanel({
                   onChange={(e) => setFMax(Number(e.target.value))}
                   className="lab-slider w-28"
                 />
-                <span className="font-mono font-semibold text-slate-900 tabular-nums">
+                <span className="font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
                   ±{clampedFMax} {freqUnitLabel}
                 </span>
               </div>
-              <div className="flex items-center gap-1 rounded-md bg-slate-100 p-0.5">
+              <div className="flex items-center gap-1 rounded-md bg-slate-100 dark:bg-[#1E293B] p-0.5">
                 <button
                   type="button"
                   onClick={() => setFourierView('mag-phase')}
                   className={`rounded px-2.5 py-1 text-xs font-medium whitespace-nowrap ${
                     fourierView === 'mag-phase'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                   }`}
                 >
                   Mag &amp; Phase
@@ -303,8 +303,8 @@ export function SignalTransformsPanel({
                   onClick={() => setFourierView('real-imag')}
                   className={`rounded px-2.5 py-1 text-xs font-medium whitespace-nowrap ${
                     fourierView === 'real-imag'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                   }`}
                 >
                   Real &amp; Imag
@@ -312,14 +312,14 @@ export function SignalTransformsPanel({
               </div>
             </>
           ) : (
-            <div className="flex items-center gap-1 rounded-md bg-slate-100 p-0.5">
+            <div className="flex items-center gap-1 rounded-md bg-slate-100 dark:bg-[#1E293B] p-0.5">
               <button
                 type="button"
                 onClick={() => setHilbertView('pair-envelope')}
                 className={`rounded px-2.5 py-1 text-xs font-medium whitespace-nowrap ${
                   hilbertView === 'pair-envelope'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                 }`}
               >
                 H&#123;x&#125; &amp; Envelope |z(t)|
@@ -329,8 +329,8 @@ export function SignalTransformsPanel({
                 onClick={() => setHilbertView('phase-freq')}
                 className={`rounded px-2.5 py-1 text-xs font-medium whitespace-nowrap ${
                   hilbertView === 'phase-freq'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                 }`}
               >
                 Inst. Phase &amp; Freq
@@ -414,9 +414,9 @@ export function SignalTransformsPanel({
         </div>
       )}
 
-      <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-2.5">
-        <div className="text-xs text-slate-700 leading-relaxed">
-          <span className="font-semibold text-slate-900">
+      <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-4 space-y-2.5 shadow-[var(--card-shadow)]">
+        <div className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+          <span className="font-semibold text-slate-900 dark:text-slate-100">
             {transformMode === 'fourier'
               ? 'Continuous-Time Fourier Analysis: '
               : 'Hilbert & Analytic Signal Analysis: '}
@@ -430,10 +430,10 @@ export function SignalTransformsPanel({
             {fourier.dominantFrequencies.map((pk, idx) => (
               <div
                 key={`${pk.frequencyHz}-${idx}`}
-                className="rounded border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-mono text-[11px] tabular-nums"
+                className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] px-2.5 py-1.5 font-mono text-[11px] tabular-nums"
               >
-                <div className="text-slate-500">Peak {idx + 1}</div>
-                <div className="font-semibold text-slate-900">
+                <div className="text-slate-500 dark:text-slate-400">Peak {idx + 1}</div>
+                <div className="font-semibold text-slate-900 dark:text-slate-100">
                   {pk.frequencyHz.toFixed(1)} {freqUnitLabel} · {pk.magnitude.toFixed(3)}
                 </div>
               </div>

@@ -198,13 +198,13 @@ export function PmFmComparisonPanel({ contextLab }: PmFmComparisonPanelProps) {
 
   return (
     <div className="space-y-5">
-      <div className="rounded-lg border border-slate-200 bg-white p-5 space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-100 pb-3">
+      <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-5 space-y-4 shadow-[var(--card-shadow)]">
+        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-100 dark:border-slate-700/50 pb-3">
           <div>
-            <h2 className="text-sm font-semibold text-slate-900">
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
               Interactive PM vs. FM Comparison (Context: {contextLab === 'pm' ? 'PM Lab' : 'FM Lab'})
             </h2>
-            <p className="mt-1 text-xs text-slate-600">
+            <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
               Applies the exact same message <span className="font-mono">m(t)</span> simultaneously
               to PM (<span className="font-mono">kp·m(t)</span>) and FM (
               <span className="font-mono">2πkf ∫m(τ)dτ</span>), comparing modulated waveforms, phase
@@ -215,18 +215,18 @@ export function PmFmComparisonPanel({ contextLab }: PmFmComparisonPanelProps) {
             <button
               type="button"
               onClick={() => setKf(Number((kp * frequencyHz).toFixed(1)))}
-              className="rounded border border-slate-300 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+              className="rounded border border-slate-300 dark:border-slate-600/70 bg-slate-50 dark:bg-[#162033] px-2.5 py-1 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
             >
               Match βp = βf (kf = kp·fm)
             </button>
-            <div className="flex rounded-md bg-slate-100 p-1 text-xs font-semibold">
+            <div className="flex rounded-md bg-slate-100 dark:bg-[#1E293B] p-1 text-xs font-semibold">
               <button
                 type="button"
                 onClick={() => setComparisonMode('same-message')}
                 className={`rounded px-2.5 py-1 transition-colors ${
                   comparisonMode === 'same-message'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                 }`}
               >
                 PM vs FM (Same m)
@@ -236,8 +236,8 @@ export function PmFmComparisonPanel({ contextLab }: PmFmComparisonPanelProps) {
                 onClick={() => setComparisonMode('pm-from-fm')}
                 className={`rounded px-2.5 py-1 transition-colors ${
                   comparisonMode === 'pm-from-fm'
-                    ? 'bg-white text-blue-700 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-white dark:bg-[#131C2E] text-blue-700 dark:text-sky-300 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                 }`}
               >
                 PM(m) ≡ FM(dm/dt)
@@ -247,8 +247,8 @@ export function PmFmComparisonPanel({ contextLab }: PmFmComparisonPanelProps) {
                 onClick={() => setComparisonMode('fm-from-pm')}
                 className={`rounded px-2.5 py-1 transition-colors ${
                   comparisonMode === 'fm-from-pm'
-                    ? 'bg-white text-emerald-700 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-white dark:bg-[#131C2E] text-emerald-700 dark:text-emerald-300 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                 }`}
               >
                 FM(m) ≡ PM(∫m)
@@ -260,13 +260,13 @@ export function PmFmComparisonPanel({ contextLab }: PmFmComparisonPanelProps) {
         {/* Interactive Controls */}
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-5">
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-slate-700">
+            <label className="mb-1.5 block text-xs font-medium text-slate-700 dark:text-slate-300">
               Shared Message m(t)
             </label>
             <select
               value={waveform}
               onChange={(e) => setWaveform(e.target.value as AngleMessageWaveform)}
-              className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800"
+              className="w-full rounded-md border border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] px-2.5 py-1.5 text-xs font-medium text-slate-800 dark:text-slate-200"
             >
               <option value="cosine">Cosine — Am cos(2πfmt)</option>
               <option value="sine">Sine — Am sin(2πfmt)</option>
@@ -318,33 +318,33 @@ export function PmFmComparisonPanel({ contextLab }: PmFmComparisonPanelProps) {
         </div>
 
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-          <div className="rounded-md border border-blue-200 bg-blue-50/40 p-3 text-xs space-y-1 font-mono tabular-nums">
-            <div className="font-sans font-semibold text-blue-900">
+          <div className="rounded-md border border-blue-200 dark:border-sky-400/30 bg-blue-50/40 dark:bg-sky-500/10 p-3 text-xs space-y-1 font-mono tabular-nums">
+            <div className="font-sans font-semibold text-blue-900 dark:text-sky-200">
               PM System Output Metrics
             </div>
-            <div className="text-[11px] text-slate-800">
+            <div className="text-[11px] text-slate-800 dark:text-slate-200">
               βp = {eq.pmBeta.toFixed(3)} rad · Peak Δφ = {eq.pmPeakPhaseDevRad.toFixed(3)} rad · Peak Δfp = {eq.pmPeakFreqDevHz.toFixed(2)} Hz
             </div>
-            <div className="text-[11px] text-slate-600">
+            <div className="text-[11px] text-slate-600 dark:text-slate-400">
               Identity PM(m) ≡ FM(dm/dt) with kf = {(kp / (2 * Math.PI)).toFixed(4)} Hz/V · max|Δs| = {eq.pmMaxDiffV.toExponential(2)} V
             </div>
           </div>
 
-          <div className="rounded-md border border-emerald-200 bg-emerald-50/40 p-3 text-xs space-y-1 font-mono tabular-nums">
-            <div className="font-sans font-semibold text-emerald-900">
+          <div className="rounded-md border border-emerald-200 dark:border-emerald-400/30 bg-emerald-50/40 dark:bg-emerald-500/10 p-3 text-xs space-y-1 font-mono tabular-nums">
+            <div className="font-sans font-semibold text-emerald-900 dark:text-emerald-200">
               FM System Output Metrics
             </div>
-            <div className="text-[11px] text-slate-800">
+            <div className="text-[11px] text-slate-800 dark:text-slate-200">
               βf = {eq.fmBeta.toFixed(3)} · Peak Δφ = {eq.fmPeakPhaseDevRad.toFixed(3)} rad · Peak Δf = {eq.fmPeakFreqDevHz.toFixed(2)} Hz
             </div>
-            <div className="text-[11px] text-slate-600">
+            <div className="text-[11px] text-slate-600 dark:text-slate-400">
               Identity FM(m) ≡ PM(∫m) with kp = {(2 * Math.PI * kf).toFixed(2)} rad/V · max|Δs| = {eq.fmMaxDiffV.toExponential(2)} V
             </div>
           </div>
         </div>
 
         <div className="flex items-center gap-3 text-xs">
-          <span className="text-slate-600 font-medium">Comparison Carrier fc:</span>
+          <span className="text-slate-600 dark:text-slate-400 font-medium">Comparison Carrier fc:</span>
           <input
             type="range"
             min={120}
@@ -354,7 +354,7 @@ export function PmFmComparisonPanel({ contextLab }: PmFmComparisonPanelProps) {
             onChange={(e) => setCarrierFreqHz(Number(e.target.value))}
             className="w-36 lab-slider"
           />
-          <span className="font-mono text-[11px] text-slate-800 tabular-nums">{carrierFreqHz} Hz</span>
+          <span className="font-mono text-[11px] text-slate-800 dark:text-slate-200 tabular-nums">{carrierFreqHz} Hz</span>
         </div>
 
         <PlotlyChart
@@ -392,61 +392,61 @@ export function PmFmComparisonPanel({ contextLab }: PmFmComparisonPanelProps) {
       </div>
 
       {/* PM vs FM Comparison Table */}
-      <div className="rounded-lg border border-slate-200 bg-white overflow-hidden">
-        <div className="border-b border-slate-200 px-5 py-3">
-          <h3 className="text-sm font-semibold text-slate-900">
+      <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] overflow-hidden shadow-[var(--card-shadow)]">
+        <div className="border-b border-slate-200 dark:border-slate-700/60 px-5 py-3">
+          <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
             PM vs. FM Engineering Comparison Reference (Chapter 3)
           </h3>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="border-b border-slate-200 bg-slate-50 text-[11px] uppercase tracking-wider text-slate-500">
+            <thead className="border-b border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
               <tr>
                 <th className="px-4 py-2.5 font-semibold">Property</th>
-                <th className="px-4 py-2.5 font-semibold text-blue-800">Phase Modulation (PM)</th>
-                <th className="px-4 py-2.5 font-semibold text-emerald-800">Frequency Modulation (FM)</th>
+                <th className="px-4 py-2.5 font-semibold text-blue-800 dark:text-sky-300">Phase Modulation (PM)</th>
+                <th className="px-4 py-2.5 font-semibold text-emerald-800 dark:text-emerald-300">Frequency Modulation (FM)</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200">
+            <tbody className="divide-y divide-slate-200 dark:divide-slate-700/60">
               <tr>
-                <td className="px-4 py-2.5 font-medium text-slate-900">Phase Deviation Δφ(t)</td>
-                <td className="px-4 py-2.5 font-mono text-slate-700">kp · m(t)</td>
-                <td className="px-4 py-2.5 font-mono text-slate-700">2π kf ∫₀ᵗ m(τ) dτ</td>
+                <td className="px-4 py-2.5 font-medium text-slate-900 dark:text-slate-100">Phase Deviation Δφ(t)</td>
+                <td className="px-4 py-2.5 font-mono text-slate-700 dark:text-slate-300">kp · m(t)</td>
+                <td className="px-4 py-2.5 font-mono text-slate-700 dark:text-slate-300">2π kf ∫₀ᵗ m(τ) dτ</td>
               </tr>
               <tr>
-                <td className="px-4 py-2.5 font-medium text-slate-900">Instantaneous Frequency Deviation Δfi(t)</td>
-                <td className="px-4 py-2.5 font-mono text-slate-700">(kp / 2π) · dm(t)/dt</td>
-                <td className="px-4 py-2.5 font-mono text-slate-700">kf · m(t)</td>
+                <td className="px-4 py-2.5 font-medium text-slate-900 dark:text-slate-100">Instantaneous Frequency Deviation Δfi(t)</td>
+                <td className="px-4 py-2.5 font-mono text-slate-700 dark:text-slate-300">(kp / 2π) · dm(t)/dt</td>
+                <td className="px-4 py-2.5 font-mono text-slate-700 dark:text-slate-300">kf · m(t)</td>
               </tr>
               <tr>
-                <td className="px-4 py-2.5 font-medium text-slate-900">Modulation Index (Sinusoidal Message)</td>
-                <td className="px-4 py-2.5 font-mono text-slate-700">βp = kp Am</td>
-                <td className="px-4 py-2.5 font-mono text-slate-700">βf = Δf / fm = (kf Am) / fm</td>
+                <td className="px-4 py-2.5 font-medium text-slate-900 dark:text-slate-100">Modulation Index (Sinusoidal Message)</td>
+                <td className="px-4 py-2.5 font-mono text-slate-700 dark:text-slate-300">βp = kp Am</td>
+                <td className="px-4 py-2.5 font-mono text-slate-700 dark:text-slate-300">βf = Δf / fm = (kf Am) / fm</td>
               </tr>
               <tr>
-                <td className="px-4 py-2.5 font-medium text-slate-900">Peak Frequency Deviation</td>
-                <td className="px-4 py-2.5 font-mono text-slate-700">Δfp = βp fm = kp Am fm</td>
-                <td className="px-4 py-2.5 font-mono text-slate-700">Δf = kf Am</td>
+                <td className="px-4 py-2.5 font-medium text-slate-900 dark:text-slate-100">Peak Frequency Deviation</td>
+                <td className="px-4 py-2.5 font-mono text-slate-700 dark:text-slate-300">Δfp = βp fm = kp Am fm</td>
+                <td className="px-4 py-2.5 font-mono text-slate-700 dark:text-slate-300">Δf = kf Am</td>
               </tr>
               <tr>
-                <td className="px-4 py-2.5 font-medium text-slate-900">Instantaneous Phase ψ(t) &amp; Freq fi(t)</td>
-                <td className="px-4 py-2.5 font-mono text-slate-700">ψ = 2πfct + kp m(t), fi = fc + Δfi(t)</td>
-                <td className="px-4 py-2.5 font-mono text-slate-700">ψ = 2πfct + 2πkf ∫m(τ)dτ, fi = fc + kf m(t)</td>
+                <td className="px-4 py-2.5 font-medium text-slate-900 dark:text-slate-100">Instantaneous Phase ψ(t) &amp; Freq fi(t)</td>
+                <td className="px-4 py-2.5 font-mono text-slate-700 dark:text-slate-300">ψ = 2πfct + kp m(t), fi = fc + Δfi(t)</td>
+                <td className="px-4 py-2.5 font-mono text-slate-700 dark:text-slate-300">ψ = 2πfct + 2πkf ∫m(τ)dτ, fi = fc + kf m(t)</td>
               </tr>
               <tr>
-                <td className="px-4 py-2.5 font-medium text-slate-900">Effect of Doubling fm (Am fixed)</td>
-                <td className="px-4 py-2.5 text-slate-700">βp stays constant; Δfp doubles; bandwidth widens rapidly</td>
-                <td className="px-4 py-2.5 text-slate-700">Δf stays constant; βf halves; fewer sidebands above cutoff</td>
+                <td className="px-4 py-2.5 font-medium text-slate-900 dark:text-slate-100">Effect of Doubling fm (Am fixed)</td>
+                <td className="px-4 py-2.5 text-slate-700 dark:text-slate-300">βp stays constant; Δfp doubles; bandwidth widens rapidly</td>
+                <td className="px-4 py-2.5 text-slate-700 dark:text-slate-300">Δf stays constant; βf halves; fewer sidebands above cutoff</td>
               </tr>
               <tr>
-                <td className="px-4 py-2.5 font-medium text-slate-900">Discontinuous Signals (e.g., Ideal Square)</td>
-                <td className="px-4 py-2.5 text-slate-700">Step phase jumps create impulse spikes in dm/dt &amp; fi(t)</td>
-                <td className="px-4 py-2.5 text-slate-700">Phase stays continuous (piecewise ramp); fi(t) switches cleanly</td>
+                <td className="px-4 py-2.5 font-medium text-slate-900 dark:text-slate-100">Discontinuous Signals (e.g., Ideal Square)</td>
+                <td className="px-4 py-2.5 text-slate-700 dark:text-slate-300">Step phase jumps create impulse spikes in dm/dt &amp; fi(t)</td>
+                <td className="px-4 py-2.5 text-slate-700 dark:text-slate-300">Phase stays continuous (piecewise ramp); fi(t) switches cleanly</td>
               </tr>
               <tr>
-                <td className="px-4 py-2.5 font-medium text-slate-900">Indirect Generation Role</td>
-                <td className="px-4 py-2.5 text-slate-700">Core narrowband stage in Armstrong FM after integrating m(t)</td>
-                <td className="px-4 py-2.5 text-slate-700">Produced from NBPM + frequency multipliers + mixer</td>
+                <td className="px-4 py-2.5 font-medium text-slate-900 dark:text-slate-100">Indirect Generation Role</td>
+                <td className="px-4 py-2.5 text-slate-700 dark:text-slate-300">Core narrowband stage in Armstrong FM after integrating m(t)</td>
+                <td className="px-4 py-2.5 text-slate-700 dark:text-slate-300">Produced from NBPM + frequency multipliers + mixer</td>
               </tr>
             </tbody>
           </table>

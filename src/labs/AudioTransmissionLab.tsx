@@ -234,10 +234,10 @@ function AudioBufferPlayer({
   };
 
   return (
-    <div className="rounded-md border border-slate-200 bg-slate-50/70 p-3.5 space-y-2.5">
+    <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 p-3.5 space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="text-xs font-semibold text-slate-900">{label}</div>
-        <div className="font-mono text-[11px] text-slate-500 tabular-nums">
+        <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">{label}</div>
+        <div className="font-mono text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
           {progressSec.toFixed(2)} s / {durationSec.toFixed(2)} s · {sampleRate} Hz
         </div>
       </div>
@@ -258,24 +258,24 @@ function AudioBufferPlayer({
           disabled={!samples}
           onClick={() => stopPlayback(true)}
           aria-label={`Stop ${label}`}
-          className="rounded border border-slate-300 bg-white p-1.5 text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+          className="rounded border border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] p-1.5 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#1B263B] disabled:opacity-40"
         >
           <Square className="h-3.5 w-3.5" />
         </button>
 
-        <div className="flex-1 min-w-[100px] h-1.5 rounded bg-slate-200 overflow-hidden">
+        <div className="flex-1 min-w-[100px] h-1.5 rounded bg-slate-200 dark:bg-slate-800 overflow-hidden">
           <div
             className="h-full bg-blue-600 transition-all duration-75"
             style={{ width: `${durationSec > 0 ? (progressSec / durationSec) * 100 : 0}%` }}
           />
         </div>
 
-        <label className="flex items-center gap-1 text-[11px] text-slate-600">
+        <label className="flex items-center gap-1 text-[11px] text-slate-600 dark:text-slate-400">
           <span>Speed</span>
           <select
             value={playbackRate}
             onChange={(e) => setPlaybackRate(parseFloat(e.target.value))}
-            className="rounded border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-[11px]"
+            className="rounded border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] px-1.5 py-0.5 font-mono text-[11px]"
           >
             <option value={0.75}>0.75×</option>
             <option value={1}>1.0×</option>
@@ -283,7 +283,7 @@ function AudioBufferPlayer({
           </select>
         </label>
 
-        <label className="flex items-center gap-1 text-[11px] text-slate-600">
+        <label className="flex items-center gap-1 text-[11px] text-slate-600 dark:text-slate-400">
           <Volume2 className="h-3.5 w-3.5" />
           <input
             type="range"
@@ -302,7 +302,7 @@ function AudioBufferPlayer({
             type="button"
             onClick={handleDownloadWav}
             title="Download WAV"
-            className="rounded border border-slate-300 bg-white p-1.5 text-slate-700 hover:bg-slate-50"
+            className="rounded border border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] p-1.5 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#1B263B]"
           >
             <Download className="h-3.5 w-3.5" />
           </button>
@@ -746,12 +746,12 @@ export function AudioTransmissionLab() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-slate-200 bg-white px-5 py-4">
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] px-5 py-4 shadow-[var(--card-shadow)]">
         <div>
-          <h1 className="text-xl font-bold text-slate-900">
+          <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">
             Audio Input, Transmission &amp; Reconstruction Lab
           </h1>
-          <p className="mt-0.5 text-xs text-slate-600">
+          <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
             Modulate uploaded stereo audio, all 11 continuous-time waveforms, or video scanline
             waveforms across AM / DSB-SC / SSB / FM with AWGN channel impairments, transforms, and
             live playback.
@@ -762,7 +762,7 @@ export function AudioTransmissionLab() {
           <button
             type="button"
             onClick={() => setNoiseSeed((s) => s + 1)}
-            className="rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+            className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#1B263B] whitespace-nowrap"
           >
             New Noise Realization
           </button>
@@ -776,7 +776,7 @@ export function AudioTransmissionLab() {
               setAudioChannel('mono');
               setInputSource('audio');
             }}
-            className="flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+            className="flex items-center gap-1.5 rounded-md border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#1B263B] whitespace-nowrap"
           >
             <RotateCcw className="h-3.5 w-3.5" />
             Reset
@@ -785,13 +785,13 @@ export function AudioTransmissionLab() {
       </div>
 
       {/* Dual Playback Strip */}
-      <section className="rounded-lg border border-slate-200 bg-white p-5 space-y-4">
+      <section className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-5 space-y-4 shadow-[var(--card-shadow)]">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+          <div className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
             Active Baseband Source → Receiver Output Playback
           </div>
-          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 font-mono tabular-nums">
-            <span className="font-sans font-semibold text-slate-900 max-w-md truncate">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 dark:text-slate-400 font-mono tabular-nums">
+            <span className="font-sans font-semibold text-slate-900 dark:text-slate-100 max-w-md truncate">
               {activeSourceInfo.fileName}
             </span>
             <span aria-hidden="true">·</span>
@@ -808,7 +808,7 @@ export function AudioTransmissionLab() {
             label="Original Baseband Audio m(t)"
             samples={txResult.originalBaseband}
             sampleRate={txResult.basebandRate}
-            accentClass="bg-slate-800 hover:bg-slate-900"
+            accentClass="bg-slate-800 dark:bg-slate-700 hover:bg-slate-900 dark:hover:bg-sky-500"
           />
           <AudioBufferPlayer
             label={`Recovered Receiver Output (${params.modulation})`}
@@ -822,9 +822,9 @@ export function AudioTransmissionLab() {
 
       {/* Main Controls & Plots */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        <aside className="space-y-5 rounded-lg border border-slate-200 bg-white p-5 lg:col-span-4">
+        <aside className="space-y-5 rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-5 lg:col-span-4 shadow-[var(--card-shadow)]">
           <div className="space-y-2">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               Message Source (CT / Audio / Video)
             </span>
             <InputSourceSelector value={inputSource} onChange={setInputSource} compact />
@@ -882,11 +882,11 @@ export function AudioTransmissionLab() {
             />
           )}
 
-          <div className="space-y-2 border-t border-slate-100 pt-4">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+          <div className="space-y-2 border-t border-slate-100 dark:border-slate-700/50 pt-4">
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               Modulation Scheme
             </span>
-            <div className="grid grid-cols-2 gap-1.5 rounded-md bg-slate-100 p-1">
+            <div className="grid grid-cols-2 gap-1.5 rounded-md bg-slate-100 dark:bg-[#1E293B] p-1">
               {(
                 [
                   { id: 'AM', label: 'AM (DSB-FC)' },
@@ -902,8 +902,8 @@ export function AudioTransmissionLab() {
                   onClick={() => setParams((p) => ({ ...p, modulation: m.id }))}
                   className={`rounded px-2.5 py-1.5 text-xs font-medium whitespace-nowrap ${
                     params.modulation === m.id
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                   }`}
                 >
                   {m.label}
@@ -914,8 +914,8 @@ export function AudioTransmissionLab() {
 
           {params.modulation === 'AM' && (
             <div className="space-y-1.5">
-              <span className="text-xs font-medium text-slate-700">AM Receiver Detector</span>
-              <div className="grid grid-cols-2 gap-1 rounded-md bg-slate-100 p-1">
+              <span className="text-xs font-medium text-slate-700 dark:text-slate-300">AM Receiver Detector</span>
+              <div className="grid grid-cols-2 gap-1 rounded-md bg-slate-100 dark:bg-[#1E293B] p-1">
                 {(
                   [
                     { id: 'envelope', label: 'Envelope (RC)' },
@@ -928,8 +928,8 @@ export function AudioTransmissionLab() {
                     onClick={() => setParams((p) => ({ ...p, amDemodulator: d.id }))}
                     className={`rounded px-2 py-1 text-xs font-medium ${
                       params.amDemodulator === d.id
-                        ? 'bg-white text-slate-900 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
+                        ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                     }`}
                   >
                     {d.label}
@@ -939,7 +939,7 @@ export function AudioTransmissionLab() {
             </div>
           )}
 
-          <div className="space-y-4 border-t border-slate-100 pt-4">
+          <div className="space-y-4 border-t border-slate-100 dark:border-slate-700/50 pt-4">
             <ControlSlider
               label="Audio Bandwidth (W)"
               value={params.basebandBandwidthHz}
@@ -1000,8 +1000,8 @@ export function AudioTransmissionLab() {
             )}
           </div>
 
-          <div className="space-y-4 border-t border-slate-100 pt-4">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+          <div className="space-y-4 border-t border-slate-100 dark:border-slate-700/50 pt-4">
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               AWGN Communication Channel
             </span>
             <ControlSlider
@@ -1039,12 +1039,12 @@ export function AudioTransmissionLab() {
               />
             )}
 
-            <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+            <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
               <input
                 type="checkbox"
                 checked={params.agcEnabled}
                 onChange={(e) => setParams((p) => ({ ...p, agcEnabled: e.target.checked }))}
-                className="rounded border-slate-300 text-blue-600"
+                className="rounded border-slate-300 dark:border-slate-600/70 text-blue-600 dark:text-sky-400"
               />
               <span>Receiver AGC (normalize channel gain g·Ac)</span>
             </label>
@@ -1073,8 +1073,8 @@ export function AudioTransmissionLab() {
             />
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-4 py-2.5">
-            <div className="flex flex-wrap items-center gap-1 rounded-md bg-slate-100 p-1">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] px-4 py-2.5 shadow-[var(--card-shadow)]">
+            <div className="flex flex-wrap items-center gap-1 rounded-md bg-slate-100 dark:bg-[#1E293B] p-1">
               {(
                 [
                   { id: 'baseband', label: 'Audio Waveforms' },
@@ -1090,8 +1090,8 @@ export function AudioTransmissionLab() {
                   onClick={() => setActivePlotTab(tab.id)}
                   className={`rounded px-3 py-1 text-xs font-medium whitespace-nowrap ${
                     activePlotTab === tab.id
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                   }`}
                 >
                   {tab.label}
@@ -1100,14 +1100,14 @@ export function AudioTransmissionLab() {
             </div>
 
             {activePlotTab === 'spectrum' && (
-              <div className="flex items-center gap-1 rounded-md bg-slate-100 p-0.5">
+              <div className="flex items-center gap-1 rounded-md bg-slate-100 dark:bg-[#1E293B] p-0.5">
                 <button
                   type="button"
                   onClick={() => setSpectrumScale('linear')}
                   className={`rounded px-2.5 py-1 text-xs font-medium ${
                     spectrumScale === 'linear'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                   }`}
                 >
                   Linear (V)
@@ -1117,8 +1117,8 @@ export function AudioTransmissionLab() {
                   onClick={() => setSpectrumScale('db')}
                   className={`rounded px-2.5 py-1 text-xs font-medium ${
                     spectrumScale === 'db'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                   }`}
                 >
                   Log (dBV)
@@ -1163,7 +1163,7 @@ export function AudioTransmissionLab() {
           )}
 
           {activePlotTab === 'tests' && (
-            <div className="rounded-lg border border-slate-200 bg-white p-5">
+            <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-5 shadow-[var(--card-shadow)]">
               <TestReportPanel
                 title="Audio Transmission Lab Automated Verification Suite"
                 subtitle="Validates AM, DSB-SC, SSB-USB/LSB, Wideband FM, CT 11-waveform audio synthesis, stereo channel extraction, video-derived baseband links, AWGN comparison, and CTFT/Hilbert transforms."
@@ -1175,71 +1175,71 @@ export function AudioTransmissionLab() {
           )}
 
           {/* Quantitative Measurements */}
-          <div className="rounded-lg border border-slate-200 bg-white p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-              <h2 className="text-sm font-semibold text-slate-900">
+          <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-5 space-y-4 shadow-[var(--card-shadow)]">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-700/50 pb-3">
+              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                 Channel &amp; Reconstruction Measurements
               </h2>
-              <span className="font-mono text-xs text-emerald-700 tabular-nums">
+              <span className="font-mono text-xs text-emerald-700 dark:text-emerald-300 tabular-nums">
                 ● Alias-Free RF Grid: f_RF = {(metrics.rfSampleRate / 1000).toFixed(0)} kHz (
                 {metrics.oversampleFactor}× oversampled)
               </span>
             </div>
 
             <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-              <div className="rounded-md bg-slate-50 p-3">
-                <div className="text-[11px] uppercase tracking-wider text-slate-500">
+              <div className="rounded-md bg-slate-50 dark:bg-[#162033] p-3">
+                <div className="text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
                   Measured Channel SNR
                 </div>
-                <div className="mt-1 font-mono text-lg font-semibold text-slate-900 tabular-nums">
+                <div className="mt-1 font-mono text-lg font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
                   {metrics.measuredChannelSnrDb.toFixed(2)}{' '}
-                  <span className="text-xs font-normal text-slate-500">dB</span>
+                  <span className="text-xs font-normal text-slate-500 dark:text-slate-400">dB</span>
                 </div>
-                <div className="mt-0.5 font-mono text-[11px] text-slate-500 tabular-nums">
+                <div className="mt-0.5 font-mono text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
                   Noise: {metrics.noisePowerW.toExponential(2)} W
                 </div>
               </div>
 
-              <div className="rounded-md bg-slate-50 p-3">
-                <div className="text-[11px] uppercase tracking-wider text-slate-500">
+              <div className="rounded-md bg-slate-50 dark:bg-[#162033] p-3">
+                <div className="text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
                   Recovered Audio SNR
                 </div>
-                <div className="mt-1 font-mono text-lg font-semibold text-slate-900 tabular-nums">
+                <div className="mt-1 font-mono text-lg font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
                   {metrics.recoveredOutputSnrDb.toFixed(2)}{' '}
-                  <span className="text-xs font-normal text-slate-500">dB</span>
+                  <span className="text-xs font-normal text-slate-500 dark:text-slate-400">dB</span>
                 </div>
-                <div className="mt-0.5 font-mono text-[11px] text-slate-500 tabular-nums">
+                <div className="mt-0.5 font-mono text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
                   Post-detection baseband
                 </div>
               </div>
 
-              <div className="rounded-md bg-slate-50 p-3">
-                <div className="text-[11px] uppercase tracking-wider text-slate-500">
+              <div className="rounded-md bg-slate-50 dark:bg-[#162033] p-3">
+                <div className="text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
                   Mean Squared Error
                 </div>
-                <div className="mt-1 font-mono text-lg font-semibold text-slate-900 tabular-nums">
+                <div className="mt-1 font-mono text-lg font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
                   {metrics.mse.toExponential(2)}
                 </div>
-                <div className="mt-0.5 font-mono text-[11px] text-slate-500 tabular-nums">
+                <div className="mt-0.5 font-mono text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
                   Original vs. recovered
                 </div>
               </div>
 
-              <div className="rounded-md bg-slate-50 p-3">
-                <div className="text-[11px] uppercase tracking-wider text-slate-500">
+              <div className="rounded-md bg-slate-50 dark:bg-[#162033] p-3">
+                <div className="text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
                   Waveform Correlation
                 </div>
-                <div className="mt-1 font-mono text-lg font-semibold text-emerald-700 tabular-nums">
+                <div className="mt-1 font-mono text-lg font-semibold text-emerald-700 dark:text-emerald-300 tabular-nums">
                   {metrics.correlation.toFixed(4)}
                 </div>
-                <div className="mt-0.5 font-mono text-[11px] text-slate-500 tabular-nums">
+                <div className="mt-0.5 font-mono text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
                   RF BW: {(metrics.theoreticalBandwidthHz / 1000).toFixed(1)} kHz
                 </div>
               </div>
             </div>
 
-            <div className="rounded-md border border-slate-200 bg-slate-50 p-3.5 text-xs leading-relaxed text-slate-700">
-              <span className="font-semibold text-slate-900">Sampling &amp; Anti-Aliasing Method: </span>
+            <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3.5 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
+              <span className="font-semibold text-slate-900 dark:text-slate-100">Sampling &amp; Anti-Aliasing Method: </span>
               Source audio ({activeSourceInfo.sampleRate} Hz) is filtered with a 4th-order
               zero-phase Butterworth anti-aliasing low-pass filter at W ={' '}
               {params.basebandBandwidthHz} Hz and resampled to a baseband rate of{' '}

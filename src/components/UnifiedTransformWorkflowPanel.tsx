@@ -294,27 +294,27 @@ export function UnifiedTransformWorkflowPanel({
   }, [preset, clampedLow, clampedHigh, topKCount, excludedBins.length]);
 
   return (
-    <div className="rounded-lg border border-slate-200 bg-white p-5 space-y-5">
+    <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-5 space-y-5 shadow-[var(--card-shadow)]">
       {/* Unified Pipeline Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-700/50 pb-3">
         <div>
-          <h3 className="text-sm font-semibold text-slate-900">
+          <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
             Fourier Transform, Frequency-Domain Filtering &amp; IFFT Reconstruction ({effectiveSignal.label})
           </h3>
-          <p className="mt-0.5 text-xs text-slate-600">
+          <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
             Exact complex FFT decomposition, symmetric positive/negative frequency filtering, Inverse FFT
             reconstruction, and quantitative filtering error analysis.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
-          <span className="rounded bg-slate-100 px-2 py-1 text-slate-700">
+          <span className="rounded bg-slate-100 dark:bg-[#1E293B] px-2 py-1 text-slate-700 dark:text-slate-300">
             Source: {multiToneDemoActive ? 'MULTI-TONE DEMO' : inputSource.toUpperCase()}
           </span>
-          <span className="rounded bg-blue-50 px-2 py-1 text-blue-800">
+          <span className="rounded bg-blue-50 dark:bg-sky-500/12 px-2 py-1 text-blue-800 dark:text-sky-300">
             fs = {pipeline.fs.toFixed(1)} Hz · Ts = {(pipeline.tsSec * 1000).toFixed(2)} ms
           </span>
-          <span className="rounded bg-emerald-50 px-2 py-1 text-emerald-800">
+          <span className="rounded bg-emerald-50 dark:bg-emerald-500/12 px-2 py-1 text-emerald-800 dark:text-emerald-300">
             N = {pipeline.xSampled.length} · N_FFT = {pipeline.dft.fftSize} · Δf ={' '}
             {pipeline.dft.dfHz.toFixed(2)} Hz
           </span>
@@ -322,13 +322,13 @@ export function UnifiedTransformWorkflowPanel({
       </div>
 
       {/* Interactive DFT Frequency Bin Filtering & IFFT Reconstruction Controls */}
-      <div className="rounded-md border border-slate-200 bg-slate-50 p-4 space-y-3">
+      <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <div className="text-xs font-semibold text-slate-900">
+            <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
               Frequency-Domain Filter &amp; IFFT Reconstruction Controls
             </div>
-            <div className="text-[11px] text-slate-600">
+            <div className="text-[11px] text-slate-600 dark:text-slate-400">
               Operates on exact complex FFT coefficients (preserving ±f Hermitian symmetry):{' '}
               <span className="font-mono">
                 x_rec[n] = Re&#123;IFFT(Mask[k] · X[k])&#125;
@@ -341,8 +341,8 @@ export function UnifiedTransformWorkflowPanel({
             onClick={toggleMultiToneDemo}
             className={`rounded border px-3 py-1.5 text-[11px] font-semibold transition-colors ${
               multiToneDemoActive
-                ? 'border-purple-700 bg-purple-700 text-white'
-                : 'border-purple-300 bg-purple-50 text-purple-900 hover:bg-purple-100'
+                ? 'border-purple-700 dark:border-purple-400 bg-purple-700 text-white'
+                : 'border-purple-300 dark:border-purple-400/40 bg-purple-50 dark:bg-purple-500/12 text-purple-900 dark:text-purple-200 hover:bg-purple-100 dark:hover:bg-violet-500/25'
             }`}
           >
             {multiToneDemoActive
@@ -373,8 +373,8 @@ export function UnifiedTransformWorkflowPanel({
               }}
               className={`rounded border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
                 preset === id
-                  ? 'border-cyan-700 bg-cyan-700 text-white'
-                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+                  ? 'border-cyan-700 dark:border-cyan-400 bg-cyan-700 text-white'
+                  : 'border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
               }`}
             >
               {label}
@@ -428,58 +428,58 @@ export function UnifiedTransformWorkflowPanel({
             />
           )}
 
-          <div className="rounded border border-slate-200 bg-white px-3 py-2 text-xs font-mono flex flex-col justify-center space-y-1 md:col-span-1">
+          <div className="rounded border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] px-3 py-2 text-xs font-mono flex flex-col justify-center space-y-1 md:col-span-1">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[10px] uppercase tracking-wider text-slate-500">
+              <span className="text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 Retained Bins
               </span>
-              <span className="font-semibold text-slate-900">
+              <span className="font-semibold text-slate-900 dark:text-slate-100">
                 {pipeline.dft.activeBinCount}/{pipeline.dft.totalPositiveBins}
               </span>
             </div>
-            <div className="text-[11px] text-slate-600 font-sans">{activeCutoffSummary}</div>
+            <div className="text-[11px] text-slate-600 dark:text-slate-400 font-sans">{activeCutoffSummary}</div>
           </div>
         </div>
 
         {/* Quantitative Error Summary Strip */}
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded border border-slate-200 bg-white px-3.5 py-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] px-3.5 py-2.5">
           <div className="flex flex-wrap items-center gap-4 font-mono text-xs tabular-nums">
             <span>
-              <span className="text-slate-500">RMSE: </span>
-              <strong className="text-slate-900">
+              <span className="text-slate-500 dark:text-slate-400">RMSE: </span>
+              <strong className="text-slate-900 dark:text-slate-100">
                 {pipeline.dft.rmse < 1e-4
                   ? pipeline.dft.rmse.toExponential(2)
                   : pipeline.dft.rmse.toFixed(5)}
               </strong>
             </span>
             <span>
-              <span className="text-slate-500">MSE: </span>
-              <strong className="text-slate-900">
+              <span className="text-slate-500 dark:text-slate-400">MSE: </span>
+              <strong className="text-slate-900 dark:text-slate-100">
                 {pipeline.dft.mse < 1e-4
                   ? pipeline.dft.mse.toExponential(2)
                   : pipeline.dft.mse.toFixed(6)}
               </strong>
             </span>
             <span>
-              <span className="text-slate-500">Max |e[n]|: </span>
-              <strong className="text-slate-900">
+              <span className="text-slate-500 dark:text-slate-400">Max |e[n]|: </span>
+              <strong className="text-slate-900 dark:text-slate-100">
                 {pipeline.dft.maxAbsError < 1e-4
                   ? pipeline.dft.maxAbsError.toExponential(2)
                   : pipeline.dft.maxAbsError.toFixed(5)}
               </strong>
             </span>
             <span>
-              <span className="text-slate-500">ρ: </span>
-              <strong className="text-slate-900">{pipeline.dft.correlation.toFixed(5)}</strong>
+              <span className="text-slate-500 dark:text-slate-400">ρ: </span>
+              <strong className="text-slate-900 dark:text-slate-100">{pipeline.dft.correlation.toFixed(5)}</strong>
             </span>
           </div>
 
           {isNegligibleError ? (
-            <span className="rounded-md border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800">
+            <span className="rounded-md border border-emerald-300 dark:border-emerald-400/40 bg-emerald-50 dark:bg-emerald-500/12 px-2.5 py-1 text-xs font-semibold text-emerald-800 dark:text-emerald-300">
               Reconstruction is virtually perfect
             </span>
           ) : (
-            <span className="rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-900">
+            <span className="rounded-md border border-amber-300 dark:border-amber-400/40 bg-amber-50 dark:bg-amber-500/12 px-2.5 py-1 text-xs font-semibold text-amber-900 dark:text-amber-200">
               Spectral components attenuated · Measurable filtering error
             </span>
           )}
@@ -487,7 +487,7 @@ export function UnifiedTransformWorkflowPanel({
 
         {/* Toggleable Prominent Frequency Bins */}
         <div className="space-y-1.5">
-          <div className="text-[11px] font-medium text-slate-600">
+          <div className="text-[11px] font-medium text-slate-600 dark:text-slate-400">
             Prominent Frequency Bins (click any bin k to toggle inclusion in IFFT reconstruction):
           </div>
           <div className="flex flex-wrap gap-1.5">
@@ -498,8 +498,8 @@ export function UnifiedTransformWorkflowPanel({
                 onClick={() => toggleBin(b.k)}
                 className={`rounded border px-2 py-1 font-mono text-[10px] transition-colors ${
                   b.included
-                    ? 'border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100'
-                    : 'border-rose-200 bg-rose-50 text-rose-700 line-through hover:bg-rose-100'
+                    ? 'border-emerald-300 dark:border-emerald-400/40 bg-emerald-50 dark:bg-emerald-500/12 text-emerald-900 dark:text-emerald-200 hover:bg-emerald-100 dark:hover:bg-emerald-500/25'
+                    : 'border-rose-200 dark:border-rose-400/30 bg-rose-50 dark:bg-rose-500/12 text-rose-700 dark:text-rose-300 line-through hover:bg-rose-100 dark:hover:bg-rose-500/25'
                 }`}
               >
                 k={b.k} ({b.freqHz.toFixed(1)} Hz · |X|={b.magnitude.toFixed(2)})
@@ -511,7 +511,7 @@ export function UnifiedTransformWorkflowPanel({
 
       {/* Synchronized Fourier & IFFT Filtering Suite */}
       <div className="space-y-4">
-        <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+        <div className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
           Synchronized Fourier Analysis, Filtering &amp; IFFT Error Suite
         </div>
 
@@ -634,9 +634,9 @@ export function UnifiedTransformWorkflowPanel({
             height={255}
           />
 
-          <div className="space-y-2 rounded-md border border-slate-200 p-2">
+          <div className="space-y-2 rounded-md border border-slate-200 dark:border-slate-700/60 p-2">
             <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-              <span className="text-[11px] font-semibold text-slate-700">
+              <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
                 Error Scale / Manual Zoom:
               </span>
               <div className="flex flex-wrap items-center gap-1">
@@ -654,8 +654,8 @@ export function UnifiedTransformWorkflowPanel({
                     onClick={() => setErrorZoomMode(mode)}
                     className={`rounded border px-2 py-0.5 text-[10px] font-semibold transition-colors ${
                       errorZoomMode === mode
-                        ? 'border-rose-700 bg-rose-700 text-white'
-                        : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+                        ? 'border-rose-700 dark:border-rose-400 bg-rose-700 text-white'
+                        : 'border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
                     }`}
                   >
                     {label}

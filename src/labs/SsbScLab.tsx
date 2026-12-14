@@ -97,8 +97,6 @@ export const DEFAULT_SSB_PARAMS: SsbScParams = {
   outputGain: 1.0,
   method: 'phase-shift',
   sideband: 'USB',
-  pilotEnabled: false,
-  pilotAmplitude: 0.35,
   autoAlignFilter: true,
   bpfLowHz: 8040,
   bpfHighHz: 10500,
@@ -150,17 +148,16 @@ export const DEFAULT_SSB_PARAMS: SsbScParams = {
   lpfType: 'fir-blackman',
   agcEnabled: true,
   rxOutputGain: 1.0,
-  carrierRecoveryMode: 'pilot-pll',
+  carrierRecoveryMode: 'blind-analytic-hos',
   crInitFreqOffsetHz: 0,
-  crInitPhaseDeg: 30,
+  crInitPhaseDeg: 25,
   crFreqRangeHz: 400,
   crPhaseDetectorGain: 1.0,
   crParamMode: 'bw-damping',
-  crLoopBandwidthHz: 18,
+  crLoopBandwidthHz: 22,
   crDampingFactor: 0.85,
-  crKp: 192,
-  crKi: 12790,
-  crPilotBpfBandwidthHz: 120,
+  crKp: 235,
+  crKi: 19108,
   crSimulationDurationSec: 0.08,
   crAgcEnabled: true,
   crOutputCutoffHz: 4200,
@@ -333,7 +330,6 @@ export function SsbScLab() {
         ...DEFAULT_SSB_PARAMS,
         method: p.method,
         sideband: p.sideband,
-        pilotEnabled: p.pilotEnabled,
         channelMode: p.channelMode,
         channelGain: p.channelGain,
         noiseEnabled: p.noiseEnabled,
@@ -786,28 +782,28 @@ export function SsbScLab() {
     },
     {
       id: 'ssb-exp-5',
-      title: '5. Pilot-Assisted PLL Carrier Recovery under Channel Drift',
+      title: '5. Blind Suppressed-Carrier Recovery under Drift (Square SSB)',
       objective:
-        'Track carrier phase rotation (Δθ_ch = 50°) and Doppler/LO drift (Δf_ch = 18 Hz) using a low-level pilot.',
+        'Recover carrier frequency (Δf_ch = +15 Hz) and phase (Δθ_ch = −20°) blindly from pure SSB-SC without any pilot tone.',
       instructions:
-        'Open Stage 3 → Carrier Recovery Loop to inspect Pilot BPF extraction, NCO acquisition, and recovered m̂_CR(t).',
+        'Open Stage 3 → Carrier Recovery Loop to inspect Hilbert analytic staging, spectral FLL + 4th-order HOS lock acquisition, and recovered m̂_CR(t).',
       expectedObservation:
-        'Status reaches LOCKED, NCO frequency settles to 8018 Hz, and coherent demodulation recovers m(t) with ρ > 0.96.',
+        'Status converges to LOCKED, NCO settles to 8015 Hz (|Δf| < 1 Hz), phase error settles within ±12°, and coherent demodulation recovers m(t) with ρ > 0.96.',
       explanation:
-        'A narrowband BPF around fc extracts the weak pilot tone so a quadrature PLL tracks both frequency offset and absolute phase.',
+        'Blind harmonic spacing resolves fc without a pilot, and 4th-order kurtosis (HOS) separates the true message polarity from 90°-shifted Hilbert spikes.',
       apply: () => {
         setInputSource('math');
+        setMathMode('classic');
         setParams({
           ...DEFAULT_SSB_PARAMS,
-          pilotEnabled: true,
-          pilotAmplitude: 0.4,
-          carrierRecoveryMode: 'pilot-pll',
-          channelPhaseDisturbanceDeg: 50,
-          channelFreqOffsetHz: 18,
-          durationSec: 0.12,
-          crSimulationDurationSec: 0.12,
-          crInitPhaseDeg: 40,
-          crLoopBandwidthHz: 24,
+          messageWaveform: 'square',
+          carrierRecoveryMode: 'blind-analytic-hos',
+          channelPhaseDisturbanceDeg: -20,
+          channelFreqOffsetHz: 15,
+          durationSec: 0.14,
+          crSimulationDurationSec: 0.14,
+          crInitPhaseDeg: 25,
+          crLoopBandwidthHz: 22,
         });
         setActiveTab('receiver');
         setReceiverMode('carrier-recovery');
@@ -815,21 +811,22 @@ export function SsbScLab() {
     },
     {
       id: 'ssb-exp-6',
-      title: '6. Suppressed-Carrier Recovery & Theoretical Ambiguity (No Pilot)',
+      title: '6. Single-Tone Blind SSB-SC Ambiguity (Sinusoid → UNLOCKED)',
       objective:
-        'Examine why blind carrier recovery on pure suppressed-carrier SSB lacks an absolute phase/fc reference.',
+        'Observe the fundamental blind carrier-recovery limit on a pure single-tone SSB-SC transmission.',
       instructions:
-        'Open Stage 3 → Carrier Recovery Loop with Pilot OFF and Suppressed-Carrier mode active.',
+        'Open Stage 3 → Carrier Recovery Loop with a pure sinusoidal message under Δf_ch = 12 Hz channel drift.',
       expectedObservation:
-        'Loop exhibits frequency centroid pull and unresolved phase ambiguity, demonstrating why pilot tones or AFC references are used in SSB.',
+        'Status stays UNLOCKED and displays a theoretical limitation notice instead of forcing an artificial lock.',
       explanation:
-        'Without symmetric dual sidebands or a discrete pilot line, an asymmetric SSB spectrum cannot uniquely distinguish fc from shifted sideband tones.',
+        'A pure sinusoid produces a single shifted line at fc ± fm; without harmonics, kurtosis contrast, or a pilot carrier, fc and θ cannot be uniquely identified blindly.',
       apply: () => {
         setInputSource('math');
+        setMathMode('classic');
         setParams({
           ...DEFAULT_SSB_PARAMS,
-          pilotEnabled: false,
-          carrierRecoveryMode: 'suppressed-carrier',
+          messageWaveform: 'sinusoid',
+          carrierRecoveryMode: 'blind-analytic-hos',
           channelFreqOffsetHz: 12,
           durationSec: 0.1,
           crSimulationDurationSec: 0.1,
@@ -859,22 +856,22 @@ export function SsbScLab() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-slate-200 bg-white px-5 py-4">
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] px-5 py-4 shadow-[var(--card-shadow)]">
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-blue-700">
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-blue-700 dark:text-sky-300">
             <Radio className="h-3.5 w-3.5" />
             <span>Single Sideband Suppressed Carrier (SSB-SC) Laboratory</span>
           </div>
-          <h1 className="mt-0.5 text-xl font-bold text-slate-900">
+          <h1 className="mt-0.5 text-xl font-bold text-slate-900 dark:text-slate-100">
             SSB-SC Transmitter (Filter &amp; Hilbert), Communication Channel &amp; Coherent / Carrier-Recovery Receivers
           </h1>
-          <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
-            Input m(t) → 1. SSB-SC Transmitter (Filter / Phase-Shift + Optional Pilot) → 2. Communication Channel r(t) → 3. SSB-SC Receiver (Coherent / Carrier Recovery / USB vs. LSB).
+          <p className="mt-0.5 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+            Input m(t) → 1. Pure SSB-SC Transmitter (Filter / Phase-Shift) → 2. Communication Channel r(t) → 3. SSB-SC Receiver (Coherent / Blind Carrier Recovery / USB vs. LSB).
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <span className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-1.5 font-mono text-xs font-medium text-emerald-800 tabular-nums">
+          <span className="rounded-md border border-emerald-200 dark:border-emerald-400/30 bg-emerald-50 dark:bg-emerald-500/12 px-3 py-1.5 font-mono text-xs font-medium text-emerald-800 dark:text-emerald-300 tabular-nums">
             {params.sideband} · Supp: {metrics.sidebandSuppressionDb.toFixed(1)} dB · ρ = {metrics.correlation.toFixed(3)}
           </span>
           <button
@@ -884,7 +881,7 @@ export function SsbScLab() {
               setMathMode('classic');
               setParams(DEFAULT_SSB_PARAMS);
             }}
-            className="flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
+            className="flex items-center gap-1.5 rounded-md border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#1B263B] whitespace-nowrap shrink-0"
           >
             <RotateCcw className="h-3.5 w-3.5" />
             Reset Defaults
@@ -892,15 +889,15 @@ export function SsbScLab() {
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-5 py-3">
-        <div className="text-xs font-medium text-slate-600">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] px-5 py-3 shadow-[var(--card-shadow)]">
+        <div className="text-xs font-medium text-slate-600 dark:text-slate-400">
           {activeTab === 'tx' && 'Stage 1: Input Message & SSB-SC Transmitter (Filter or Phase-Shift Method)'}
           {activeTab === 'channel' && 'Stage 2: Communication Channel (Fed by Stage 1 SSB-SC TX Output)'}
           {activeTab === 'receiver' && 'Stage 3: SSB-SC Receiver (Coherent Detector, Carrier Recovery & USB/LSB Comparison)'}
           {activeTab === 'tests' && 'Automated SSB-SC DSP Verification Suite'}
         </div>
 
-        <div className="flex flex-wrap items-center gap-1 rounded-md bg-slate-100 p-1">
+        <div className="flex flex-wrap items-center gap-1 rounded-md bg-slate-100 dark:bg-[#1E293B] p-1">
           {(
             [
               { id: 'tx', label: '1. SSB-SC Transmitter' },
@@ -915,8 +912,8 @@ export function SsbScLab() {
               onClick={() => setActiveTab(tab.id)}
               className={`rounded px-3 py-1 text-xs font-medium whitespace-nowrap transition-colors ${
                 activeTab === tab.id
-                  ? 'bg-white text-blue-700 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white dark:bg-[#131C2E] text-blue-700 dark:text-sky-300 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
               }`}
             >
               {tab.label}
@@ -926,15 +923,15 @@ export function SsbScLab() {
       </div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        <aside className="space-y-5 rounded-lg border border-slate-200 bg-white p-5 lg:col-span-4">
+        <aside className="space-y-5 rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-5 lg:col-span-4 shadow-[var(--card-shadow)]">
           {activeTab === 'tx' && (
             <>
               <div className="space-y-3">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                     Input Message
                   </span>
-                  <span className="rounded bg-slate-100 px-2 py-0.5 font-mono text-[10px] font-medium text-slate-600">
+                  <span className="rounded bg-slate-100 dark:bg-[#1E293B] px-2 py-0.5 font-mono text-[10px] font-medium text-slate-600 dark:text-slate-400">
                     TX Source
                   </span>
                 </div>
@@ -943,15 +940,15 @@ export function SsbScLab() {
                 {inputSource === 'math' && (
                   <div className="space-y-3">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-medium text-slate-700">Waveform Mode</span>
-                      <div className="flex items-center gap-1 rounded bg-slate-100 p-0.5">
+                      <span className="text-xs font-medium text-slate-700 dark:text-slate-300">Waveform Mode</span>
+                      <div className="flex items-center gap-1 rounded bg-slate-100 dark:bg-[#1E293B] p-0.5">
                         <button
                           type="button"
                           onClick={() => setMathMode('classic')}
                           className={`rounded px-2 py-0.5 text-[11px] font-medium ${
                             mathMode === 'classic'
-                              ? 'bg-white text-slate-900 shadow-xs'
-                              : 'text-slate-600'
+                              ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs'
+                              : 'text-slate-600 dark:text-slate-400'
                           }`}
                         >
                           Preset (4)
@@ -961,8 +958,8 @@ export function SsbScLab() {
                           onClick={() => setMathMode('ct')}
                           className={`rounded px-2 py-0.5 text-[11px] font-medium ${
                             mathMode === 'ct'
-                              ? 'bg-white text-blue-700 shadow-xs'
-                              : 'text-slate-600'
+                              ? 'bg-white dark:bg-[#131C2E] text-blue-700 dark:text-sky-300 shadow-xs'
+                              : 'text-slate-600 dark:text-slate-400'
                           }`}
                         >
                           All 11 CT
@@ -972,7 +969,7 @@ export function SsbScLab() {
 
                     {mathMode === 'classic' ? (
                       <>
-                        <div className="grid grid-cols-4 gap-1 rounded bg-slate-100 p-0.5">
+                        <div className="grid grid-cols-4 gap-1 rounded bg-slate-100 dark:bg-[#1E293B] p-0.5">
                           {(
                             [
                               { id: 'sinusoid', label: 'Sine' },
@@ -987,8 +984,8 @@ export function SsbScLab() {
                               onClick={() => updateParam('messageWaveform', w.id)}
                               className={`rounded py-1 text-[11px] font-medium ${
                                 params.messageWaveform === w.id
-                                  ? 'bg-white text-slate-900 shadow-xs'
-                                  : 'text-slate-600 hover:text-slate-900'
+                                  ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs'
+                                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                               }`}
                             >
                               {w.label}
@@ -1026,8 +1023,8 @@ export function SsbScLab() {
                           onChange={(v) => updateParam('messagePhaseDeg', v)}
                         />
                         {params.messageWaveform === 'composite' && (
-                          <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2.5">
-                            <div className="text-[11px] font-semibold text-slate-700">
+                          <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3 space-y-2.5">
+                            <div className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
                               2nd Composite Tone
                             </div>
                             <ControlSlider
@@ -1162,20 +1159,20 @@ export function SsbScLab() {
                 )}
               </div>
 
-              <div className="space-y-3 border-t border-slate-100 pt-4">
+              <div className="space-y-3 border-t border-slate-100 dark:border-slate-700/50 pt-4">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                     SSB-SC Transmitter Controls
                   </span>
-                  <span className="rounded bg-blue-50 px-2 py-0.5 font-mono text-[10px] font-semibold text-blue-700">
+                  <span className="rounded bg-blue-50 dark:bg-sky-500/12 px-2 py-0.5 font-mono text-[10px] font-semibold text-blue-700 dark:text-sky-300">
                     Stage 1
                   </span>
                 </div>
 
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <div className="text-[11px] font-medium text-slate-600 mb-1">Sideband</div>
-                    <div className="grid grid-cols-2 gap-1 rounded-md bg-slate-100 p-1">
+                    <div className="text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">Sideband</div>
+                    <div className="grid grid-cols-2 gap-1 rounded-md bg-slate-100 dark:bg-[#1E293B] p-1">
                       {(['USB', 'LSB'] as SsbSideband[]).map((sb) => (
                         <button
                           key={sb}
@@ -1183,8 +1180,8 @@ export function SsbScLab() {
                           onClick={() => updateParam('sideband', sb)}
                           className={`rounded py-1 text-xs font-semibold transition-colors ${
                             params.sideband === sb
-                              ? 'bg-white text-blue-700 shadow-xs'
-                              : 'text-slate-600 hover:text-slate-900'
+                              ? 'bg-white dark:bg-[#131C2E] text-blue-700 dark:text-sky-300 shadow-xs'
+                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                           }`}
                         >
                           {sb}
@@ -1193,8 +1190,8 @@ export function SsbScLab() {
                     </div>
                   </div>
                   <div>
-                    <div className="text-[11px] font-medium text-slate-600 mb-1">TX Method</div>
-                    <div className="grid grid-cols-2 gap-1 rounded-md bg-slate-100 p-1">
+                    <div className="text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">TX Method</div>
+                    <div className="grid grid-cols-2 gap-1 rounded-md bg-slate-100 dark:bg-[#1E293B] p-1">
                       {(
                         [
                           { id: 'filtering', label: 'Filter' },
@@ -1207,8 +1204,8 @@ export function SsbScLab() {
                           onClick={() => updateParam('method', m.id)}
                           className={`rounded py-1 text-xs font-semibold transition-colors ${
                             params.method === m.id
-                              ? 'bg-white text-blue-700 shadow-xs'
-                              : 'text-slate-600 hover:text-slate-900'
+                              ? 'bg-white dark:bg-[#131C2E] text-blue-700 dark:text-sky-300 shadow-xs'
+                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                           }`}
                         >
                           {m.label}
@@ -1218,8 +1215,8 @@ export function SsbScLab() {
                   </div>
                 </div>
 
-                <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2.5">
-                  <div className="text-[11px] font-semibold text-slate-800">
+                <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3 space-y-2.5">
+                  <div className="text-[11px] font-semibold text-slate-800 dark:text-slate-200">
                     Carrier Oscillator &amp; Gain Staging
                   </div>
                   <ControlSlider
@@ -1295,12 +1292,12 @@ export function SsbScLab() {
                 </div>
 
                 {params.method === 'filtering' ? (
-                  <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2.5">
+                  <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3 space-y-2.5">
                     <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-semibold text-slate-900">
+                      <span className="text-[11px] font-semibold text-slate-900 dark:text-slate-100">
                         Sideband Bandpass Filter
                       </span>
-                      <label className="flex items-center gap-1.5 text-[11px] text-slate-700 cursor-pointer">
+                      <label className="flex items-center gap-1.5 text-[11px] text-slate-700 dark:text-slate-300 cursor-pointer">
                         <input
                           type="checkbox"
                           checked={params.autoAlignFilter}
@@ -1314,20 +1311,20 @@ export function SsbScLab() {
                                 : { bpfLowHz: alignedBpfLowHz, bpfHighHz: alignedBpfHighHz }),
                             }));
                           }}
-                          className="rounded border-slate-300 text-blue-600"
+                          className="rounded border-slate-300 dark:border-slate-600/70 text-blue-600 dark:text-sky-400"
                         />
                         <span>Auto-align fc</span>
                       </label>
                     </div>
                     <div className="grid grid-cols-2 gap-2">
                       <div>
-                        <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                        <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                           BPF Family
                         </label>
                         <select
                           value={params.bpfType ?? 'fir-blackman'}
                           onChange={(e) => updateParam('bpfType', e.target.value as SsbBpfType)}
-                          className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900"
+                          className="w-full rounded border border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] px-2 py-1 text-xs text-slate-900 dark:text-slate-100"
                         >
                           <option value="fir-blackman">Windowed FIR</option>
                           <option value="butterworth">Butterworth IIR</option>
@@ -1335,13 +1332,13 @@ export function SsbScLab() {
                         </select>
                       </div>
                       <div>
-                        <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                        <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                           Filter Order
                         </label>
                         <select
                           value={params.bpfOrder ?? 6}
                           onChange={(e) => updateParam('bpfOrder', Number(e.target.value))}
-                          className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900"
+                          className="w-full rounded border border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] px-2 py-1 text-xs text-slate-900 dark:text-slate-100"
                         >
                           <option value={2}>2nd Order</option>
                           <option value={4}>4th Order</option>
@@ -1401,7 +1398,7 @@ export function SsbScLab() {
                     {(params.bpfType ?? 'fir-blackman') === 'fir-blackman' && (
                       <>
                         <div>
-                          <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                          <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                             FIR Window Function
                           </label>
                           <select
@@ -1409,7 +1406,7 @@ export function SsbScLab() {
                             onChange={(e) =>
                               updateParam('bpfWindowType', e.target.value as SsbBpfWindowType)
                             }
-                            className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900"
+                            className="w-full rounded border border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] px-2 py-1 text-xs text-slate-900 dark:text-slate-100"
                           >
                             <option value="blackman">Blackman (High Rejection)</option>
                             <option value="hamming">Hamming</option>
@@ -1442,13 +1439,13 @@ export function SsbScLab() {
                     )}
                   </div>
                 ) : (
-                  <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2.5">
-                    <div className="text-[11px] font-semibold text-slate-900">
+                  <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3 space-y-2.5">
+                    <div className="text-[11px] font-semibold text-slate-900 dark:text-slate-100">
                       Hilbert −90° Phase-Shift Controls
                     </div>
                     <div className="grid grid-cols-2 gap-2">
                       <div>
-                        <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                        <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                           Hilbert Method
                         </label>
                         <select
@@ -1456,21 +1453,21 @@ export function SsbScLab() {
                           onChange={(e) =>
                             updateParam('hilbertMode', e.target.value as SsbHilbertMode)
                           }
-                          className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900"
+                          className="w-full rounded border border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] px-2 py-1 text-xs text-slate-900 dark:text-slate-100"
                         >
                           <option value="analytic-fft">Analytic FFT</option>
                           <option value="fir-hilbert">FIR Hilbert</option>
                         </select>
                       </div>
                       <div>
-                        <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                        <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                           FIR Taps
                         </label>
                         <select
                           value={params.hilbertOrder ?? 255}
                           onChange={(e) => updateParam('hilbertOrder', Number(e.target.value))}
                           disabled={(params.hilbertMode ?? 'analytic-fft') === 'analytic-fft'}
-                          className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900 disabled:opacity-50"
+                          className="w-full rounded border border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] px-2 py-1 text-xs text-slate-900 dark:text-slate-100 disabled:opacity-50"
                         >
                           <option value={41}>41 taps</option>
                           <option value={65}>65 taps</option>
@@ -1483,7 +1480,7 @@ export function SsbScLab() {
                     </div>
                     {(params.hilbertMode ?? 'analytic-fft') === 'fir-hilbert' && (
                       <div>
-                        <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                        <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                           Hilbert FIR Window
                         </label>
                         <select
@@ -1491,7 +1488,7 @@ export function SsbScLab() {
                           onChange={(e) =>
                             updateParam('hilbertWindowType', e.target.value as SsbHilbertWindowType)
                           }
-                          className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900"
+                          className="w-full rounded border border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] px-2 py-1 text-xs text-slate-900 dark:text-slate-100"
                         >
                           <option value="kaiser">Kaiser (β=5.5)</option>
                           <option value="blackman">Blackman</option>
@@ -1512,38 +1509,14 @@ export function SsbScLab() {
                   </div>
                 )}
 
-                <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2">
-                  <label className="flex items-center justify-between text-xs font-medium text-slate-800 cursor-pointer">
-                    <span>Low-Level Pilot Carrier (for PLL Recovery)</span>
-                    <input
-                      type="checkbox"
-                      checked={Boolean(params.pilotEnabled)}
-                      onChange={(e) => updateParam('pilotEnabled', e.target.checked)}
-                      className="rounded border-slate-300 text-blue-600"
-                    />
-                  </label>
-                  {params.pilotEnabled && (
-                    <ControlSlider
-                      label="Pilot Carrier Amplitude"
-                      value={params.pilotAmplitude ?? 0.35}
-                      min={0.05}
-                      max={1.5}
-                      step={0.05}
-                      unit="V"
-                      decimals={2}
-                      onChange={(v) => updateParam('pilotAmplitude', v)}
-                    />
-                  )}
-                </div>
-
                 <div>
-                  <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                  <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                     Spectrum Window
                   </label>
                   <select
                     value={params.windowType}
                     onChange={(e) => updateParam('windowType', e.target.value as WindowType)}
-                    className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900"
+                    className="w-full rounded border border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] px-2 py-1 text-xs text-slate-900 dark:text-slate-100"
                   >
                     <option value="hann">Hann</option>
                     <option value="rectangular">Rectangular</option>
@@ -1555,17 +1528,17 @@ export function SsbScLab() {
 
           {activeTab === 'channel' && (
             <div className="space-y-3">
-              <div className="rounded-md border border-slate-200 bg-slate-50 p-3 flex items-center justify-between gap-2">
-                <div className="text-[11px] text-slate-700">
-                  <div className="font-semibold text-slate-900">Connected TX Output</div>
-                  <div className="font-mono text-slate-600">
+              <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3 flex items-center justify-between gap-2">
+                <div className="text-[11px] text-slate-700 dark:text-slate-300">
+                  <div className="font-semibold text-slate-900 dark:text-slate-100">Connected TX Output</div>
+                  <div className="font-mono text-slate-600 dark:text-slate-400">
                     SSB-{params.sideband} ({params.method === 'filtering' ? 'Filter' : 'Hilbert'}) · fc={fc} Hz
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => setActiveTab('tx')}
-                  className="rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+                  className="rounded border border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] px-2 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
                 >
                   Edit TX
                 </button>
@@ -1637,7 +1610,7 @@ export function SsbScLab() {
               />
 
               {params.channelMode !== 'ideal' && Boolean(params.thermalNoiseEnabled) && (
-                <div className="rounded-md border border-slate-200 bg-slate-50 p-3">
+                <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3">
                   <ControlSlider
                     label="Thermal Load Resistance (R_L)"
                     value={params.thermalLoadOhms ?? 50}
@@ -1655,23 +1628,23 @@ export function SsbScLab() {
 
           {activeTab === 'receiver' && (
             <div className="space-y-3">
-              <div className="rounded-md border border-slate-200 bg-slate-50 p-3 flex items-center justify-between gap-2">
-                <div className="text-[11px] text-slate-700">
-                  <div className="font-semibold text-slate-900">Connected Channel Output r(t)</div>
-                  <div className="font-mono text-slate-600">
-                    SSB-{params.sideband} · SNR {Number.isFinite(metrics.channelSnrDb) ? `${metrics.channelSnrDb.toFixed(1)} dB` : 'Clean'} · Pilot {params.pilotEnabled ? 'ON' : 'OFF'}
+              <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3 flex items-center justify-between gap-2">
+                <div className="text-[11px] text-slate-700 dark:text-slate-300">
+                  <div className="font-semibold text-slate-900 dark:text-slate-100">Connected Channel Output r(t)</div>
+                  <div className="font-mono text-slate-600 dark:text-slate-400">
+                    SSB-{params.sideband} · SNR {Number.isFinite(metrics.channelSnrDb) ? `${metrics.channelSnrDb.toFixed(1)} dB` : 'Clean'} · Pure Suppressed Carrier
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => setActiveTab('channel')}
-                  className="rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+                  className="rounded border border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] px-2 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
                 >
                   Edit Ch
                 </button>
               </div>
 
-              <div className="grid grid-cols-3 gap-1 rounded-md bg-slate-100 p-1">
+              <div className="grid grid-cols-3 gap-1 rounded-md bg-slate-100 dark:bg-[#1E293B] p-1">
                 {(
                   [
                     { id: 'coherent', label: 'Coherent' },
@@ -1685,8 +1658,8 @@ export function SsbScLab() {
                     onClick={() => setReceiverMode(m.id)}
                     className={`rounded px-2 py-1 text-[11px] font-semibold transition-colors ${
                       receiverMode === m.id
-                        ? 'bg-white text-blue-700 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
+                        ? 'bg-white dark:bg-[#131C2E] text-blue-700 dark:text-sky-300 shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                     }`}
                   >
                     {m.label}
@@ -1696,8 +1669,8 @@ export function SsbScLab() {
 
               {(receiverMode === 'coherent' || receiverMode === 'usb-lsb-compare') && (
                 <div className="space-y-3">
-                  <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2.5">
-                    <div className="text-[11px] font-semibold text-slate-800">
+                  <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3 space-y-2.5">
+                    <div className="text-[11px] font-semibold text-slate-800 dark:text-slate-200">
                       Local Oscillator &amp; Coherent Detector
                     </div>
                     <ControlSlider
@@ -1754,8 +1727,8 @@ export function SsbScLab() {
                     />
                   </div>
 
-                  <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2.5">
-                    <div className="text-[11px] font-semibold text-slate-800">
+                  <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3 space-y-2.5">
+                    <div className="text-[11px] font-semibold text-slate-800 dark:text-slate-200">
                       Mixer, Baseband LPF &amp; Output Gain
                     </div>
                     <ControlSlider
@@ -1770,26 +1743,26 @@ export function SsbScLab() {
                     />
                     <div className="grid grid-cols-2 gap-2">
                       <div>
-                        <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                        <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                           LPF Type
                         </label>
                         <select
                           value={params.lpfType}
                           onChange={(e) => updateParam('lpfType', e.target.value as DsbFilterType)}
-                          className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900"
+                          className="w-full rounded border border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] px-2 py-1 text-xs text-slate-900 dark:text-slate-100"
                         >
                           <option value="fir-blackman">Blackman FIR</option>
                           <option value="butterworth">Butterworth IIR</option>
                         </select>
                       </div>
                       <div>
-                        <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                        <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                           LPF Order
                         </label>
                         <select
                           value={params.lpfOrder}
                           onChange={(e) => updateParam('lpfOrder', Number(e.target.value))}
-                          className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900"
+                          className="w-full rounded border border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] px-2 py-1 text-xs text-slate-900 dark:text-slate-100"
                         >
                           <option value={2}>2nd Order</option>
                           <option value={4}>4th Order</option>
@@ -1818,12 +1791,12 @@ export function SsbScLab() {
                       decimals={2}
                       onChange={(v) => updateParam('rxOutputGain', v)}
                     />
-                    <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer pt-1">
+                    <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer pt-1">
                       <input
                         type="checkbox"
                         checked={params.agcEnabled !== false}
                         onChange={(e) => updateParam('agcEnabled', e.target.checked)}
-                        className="rounded border-slate-300 text-blue-600"
+                        className="rounded border-slate-300 dark:border-slate-600/70 text-blue-600 dark:text-sky-400"
                       />
                       <span>Receiver AGC (compensate 1/g)</span>
                     </label>
@@ -1833,15 +1806,15 @@ export function SsbScLab() {
 
               {receiverMode === 'carrier-recovery' && (
                 <div className="space-y-3">
-                  <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2.5">
-                    <div className="text-[11px] font-semibold text-slate-800">
-                      Carrier Recovery Mode
+                  <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3 space-y-2.5">
+                    <div className="text-[11px] font-semibold text-slate-800 dark:text-slate-200">
+                      Blind Carrier Recovery Algorithm
                     </div>
-                    <div className="grid grid-cols-2 gap-1 rounded bg-white p-1 border border-slate-200">
+                    <div className="grid grid-cols-2 gap-1 rounded bg-white dark:bg-[#131C2E] p-1 border border-slate-200 dark:border-slate-700/60">
                       {(
                         [
-                          { id: 'pilot-pll', label: 'Pilot-Assisted PLL' },
-                          { id: 'suppressed-carrier', label: 'Suppressed-Carrier' },
+                          { id: 'blind-analytic-hos', label: 'Blind FLL + HOS PLL' },
+                          { id: 'blind-spectral-fll', label: 'Blind Spectral FLL' },
                         ] as { id: SsbCarrierRecoveryMode; label: string }[]
                       ).map((cm) => (
                         <button
@@ -1849,55 +1822,22 @@ export function SsbScLab() {
                           type="button"
                           onClick={() => updateParam('carrierRecoveryMode', cm.id)}
                           className={`rounded py-1 text-[11px] font-semibold ${
-                            (params.carrierRecoveryMode ?? 'pilot-pll') === cm.id
+                            (params.carrierRecoveryMode ?? 'blind-analytic-hos') === cm.id
                               ? 'bg-blue-600 text-white'
-                              : 'text-slate-600 hover:text-slate-900'
+                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                           }`}
                         >
                           {cm.label}
                         </button>
                       ))}
                     </div>
-
-                    {(params.carrierRecoveryMode ?? 'pilot-pll') === 'pilot-pll' && (
-                      <>
-                        <label className="flex items-center justify-between text-xs text-slate-800 cursor-pointer">
-                          <span>TX Pilot Carrier</span>
-                          <input
-                            type="checkbox"
-                            checked={Boolean(params.pilotEnabled)}
-                            onChange={(e) => updateParam('pilotEnabled', e.target.checked)}
-                            className="rounded border-slate-300 text-blue-600"
-                          />
-                        </label>
-                        {params.pilotEnabled && (
-                          <ControlSlider
-                            label="Pilot Carrier Amplitude"
-                            value={params.pilotAmplitude ?? 0.35}
-                            min={0.05}
-                            max={1.5}
-                            step={0.05}
-                            unit="V"
-                            decimals={2}
-                            onChange={(v) => updateParam('pilotAmplitude', v)}
-                          />
-                        )}
-                        <ControlSlider
-                          label="Pilot Extraction BPF BW"
-                          value={params.crPilotBpfBandwidthHz ?? 120}
-                          min={40}
-                          max={400}
-                          step={10}
-                          unit="Hz"
-                          decimals={0}
-                          onChange={(v) => updateParam('crPilotBpfBandwidthHz', v)}
-                        />
-                      </>
-                    )}
+                    <p className="text-[11px] leading-relaxed text-slate-600 dark:text-slate-400">
+                      Pure suppressed-carrier recovery without any pilot reference. Harmonic spacing + 4th-order kurtosis (HOS) tracks frequency and phase on structured signals; pure single-tone sinusoids remain fundamentally ambiguous (UNLOCKED).
+                    </p>
                   </div>
 
-                  <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2.5">
-                    <div className="text-[11px] font-semibold text-slate-800">
+                  <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3 space-y-2.5">
+                    <div className="text-[11px] font-semibold text-slate-800 dark:text-slate-200">
                       NCO Initial State &amp; Pull-In Range
                     </div>
                     <ControlSlider
@@ -1943,12 +1883,12 @@ export function SsbScLab() {
                     />
                   </div>
 
-                  <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2.5">
+                  <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3 space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-semibold text-slate-800">
+                      <span className="text-[11px] font-semibold text-slate-800 dark:text-slate-200">
                         Loop Filter Tuning
                       </span>
-                      <div className="inline-flex rounded border border-slate-200 bg-white p-0.5 text-[10px]">
+                      <div className="inline-flex rounded border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-0.5 text-[10px]">
                         {(
                           [
                             { id: 'bw-damping', label: 'fn / ζ' },
@@ -1962,7 +1902,7 @@ export function SsbScLab() {
                             className={`rounded px-1.5 py-0.5 font-medium ${
                               (params.crParamMode ?? 'bw-damping') === pm.id
                                 ? 'bg-blue-600 text-white'
-                                : 'text-slate-600'
+                                : 'text-slate-600 dark:text-slate-400'
                             }`}
                           >
                             {pm.label}
@@ -2041,7 +1981,7 @@ export function SsbScLab() {
                         onChange={(v) => updateParam('crSimulationDurationSec', v)}
                       />
                     ) : (
-                      <div className="text-[11px] text-slate-600 font-mono">
+                      <div className="text-[11px] text-slate-600 dark:text-slate-400 font-mono">
                         Acquisition Window = {(effectiveParams.crSimulationDurationSec ?? effectiveParams.durationSec).toFixed(2)} s ({inputSource} frame)
                       </div>
                     )}
@@ -2052,11 +1992,11 @@ export function SsbScLab() {
           )}
 
           {activeTab === 'tests' && (
-            <div className="space-y-3 text-xs text-slate-600 leading-relaxed">
-              <div className="font-semibold text-slate-900">Verification Console</div>
+            <div className="space-y-3 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+              <div className="font-semibold text-slate-900 dark:text-slate-100">Verification Console</div>
               <p>
                 Executes deterministic SSB-SC mathematical, filtering, Hilbert quadrature, channel impairment, coherent detector, carrier recovery, and multimedia tests directly against{' '}
-                <span className="font-mono text-slate-800">simulateSsbSc()</span>.
+                <span className="font-mono text-slate-800 dark:text-slate-200">simulateSsbSc()</span>.
               </p>
               <button
                 type="button"
@@ -2087,11 +2027,11 @@ export function SsbScLab() {
 
           {activeTab === 'receiver' && (
             <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5">
-                <div className="text-xs font-medium text-slate-700">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] px-4 py-2.5 shadow-[var(--card-shadow)]">
+                <div className="text-xs font-medium text-slate-700 dark:text-slate-300">
                   SSB-SC Receiver Architecture View
                 </div>
-                <div className="flex flex-wrap items-center gap-1 rounded-md bg-slate-100 p-0.5">
+                <div className="flex flex-wrap items-center gap-1 rounded-md bg-slate-100 dark:bg-[#1E293B] p-0.5">
                   {(
                     [
                       { id: 'coherent', label: 'Coherent Detector' },
@@ -2105,8 +2045,8 @@ export function SsbScLab() {
                       onClick={() => setReceiverMode(m.id)}
                       className={`rounded px-2.5 py-1 text-xs font-medium ${
                         receiverMode === m.id
-                          ? 'bg-white text-blue-700 shadow-xs'
-                          : 'text-slate-600 hover:text-slate-900'
+                          ? 'bg-white dark:bg-[#131C2E] text-blue-700 dark:text-sky-300 shadow-xs'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                       }`}
                     >
                       {m.label}
@@ -2164,9 +2104,9 @@ export function SsbScLab() {
         </div>
       </div>
 
-      <section className="rounded-lg border border-slate-200 bg-white">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-3">
-          <div className="flex items-center gap-1 rounded-md bg-slate-100 p-1">
+      <section className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] shadow-[var(--card-shadow)]">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-700/60 px-5 py-3">
+          <div className="flex items-center gap-1 rounded-md bg-slate-100 dark:bg-[#1E293B] p-1">
             {(
               [
                 { id: 'experiments', label: 'Guided Lab Experiments', Icon: FlaskConical },
@@ -2180,8 +2120,8 @@ export function SsbScLab() {
                 onClick={() => setBottomTab(id)}
                 className={`flex items-center gap-1.5 rounded px-3 py-1.5 text-xs font-medium transition-colors ${
                   bottomTab === id
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                 }`}
               >
                 <Icon className="h-3.5 w-3.5" />
@@ -2189,7 +2129,7 @@ export function SsbScLab() {
               </button>
             ))}
           </div>
-          <div className="text-xs text-slate-500 font-mono tabular-nums">
+          <div className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
             B_SSB = {W.toFixed(0)} Hz (50% vs DSB) · Supp = {metrics.sidebandSuppressionDb.toFixed(1)} dB
           </div>
         </div>
@@ -2200,24 +2140,24 @@ export function SsbScLab() {
               {guidedExperiments.map((exp) => (
                 <div
                   key={exp.id}
-                  className="flex flex-col justify-between rounded-md border border-slate-200 bg-slate-50/70 p-4 space-y-3"
+                  className="flex flex-col justify-between rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 p-4 space-y-3"
                 >
                   <div className="space-y-1.5">
-                    <h3 className="text-sm font-semibold text-slate-900">{exp.title}</h3>
-                    <p className="text-xs text-slate-600">
-                      <span className="font-semibold text-slate-800">Objective:</span>{' '}
+                    <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">{exp.title}</h3>
+                    <p className="text-xs text-slate-600 dark:text-slate-400">
+                      <span className="font-semibold text-slate-800 dark:text-slate-200">Objective:</span>{' '}
                       {exp.objective}
                     </p>
-                    <p className="text-xs text-slate-600">
-                      <span className="font-semibold text-slate-800">Observe:</span>{' '}
+                    <p className="text-xs text-slate-600 dark:text-slate-400">
+                      <span className="font-semibold text-slate-800 dark:text-slate-200">Observe:</span>{' '}
                       {exp.expectedObservation}
                     </p>
-                    <p className="text-xs text-slate-500 leading-relaxed">{exp.explanation}</p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">{exp.explanation}</p>
                   </div>
                   <button
                     type="button"
                     onClick={exp.apply}
-                    className="w-full rounded border border-blue-600 bg-white px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-50"
+                    className="w-full rounded border border-blue-600 dark:border-sky-400 bg-white dark:bg-[#131C2E] px-3 py-1.5 text-xs font-semibold text-blue-700 dark:text-sky-300 hover:bg-blue-50 dark:hover:bg-sky-500/15"
                   >
                     Load Preset &amp; Open Stage
                   </button>
@@ -2239,12 +2179,12 @@ export function SsbScLab() {
           {bottomTab === 'theory' && (
             <div className="space-y-6">
               <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-                <div className="rounded-md border border-slate-200 bg-slate-50 p-4">
-                  <div className="text-xs font-semibold text-slate-900 mb-3 flex items-center gap-1.5">
-                    <Radio className="h-3.5 w-3.5 text-blue-600" />
+                <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-4">
+                  <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 mb-3 flex items-center gap-1.5">
+                    <Radio className="h-3.5 w-3.5 text-blue-600 dark:text-sky-400" />
                     1. Filter Method Transmitter
                   </div>
-                  <svg viewBox="0 0 420 130" className="w-full h-auto" role="img" aria-label="SSB Filtering Transmitter">
+                  <svg viewBox="0 0 420 130" className="w-full h-auto diagram-svg" role="img" aria-label="SSB Filtering Transmitter">
                     <rect x="8" y="25" width="76" height="40" rx="5" fill="#fff" stroke="#cbd5e1" />
                     <text x="46" y="49" textAnchor="middle" fill="#0f172a" fontWeight="600" fontSize="11">m(t)</text>
                     <line x1="84" y1="45" x2="118" y2="45" stroke="#475569" strokeWidth="1.5" />
@@ -2268,12 +2208,12 @@ export function SsbScLab() {
                   </svg>
                 </div>
 
-                <div className="rounded-md border border-slate-200 bg-slate-50 p-4">
-                  <div className="text-xs font-semibold text-slate-900 mb-3 flex items-center gap-1.5">
-                    <Waves className="h-3.5 w-3.5 text-cyan-600" />
+                <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-4">
+                  <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 mb-3 flex items-center gap-1.5">
+                    <Waves className="h-3.5 w-3.5 text-cyan-600 dark:text-cyan-400" />
                     2. Phase-Shift (Hilbert) Transmitter
                   </div>
-                  <svg viewBox="0 0 420 155" className="w-full h-auto" role="img" aria-label="SSB Phase-Shift Transmitter">
+                  <svg viewBox="0 0 420 155" className="w-full h-auto diagram-svg" role="img" aria-label="SSB Phase-Shift Transmitter">
                     <rect x="8" y="55" width="55" height="36" rx="5" fill="#fff" stroke="#cbd5e1" />
                     <text x="35" y="77" textAnchor="middle" fill="#0f172a" fontWeight="600" fontSize="11">m(t)</text>
                     <line x1="63" y1="73" x2="88" y2="73" stroke="#475569" strokeWidth="1.5" />
@@ -2304,12 +2244,12 @@ export function SsbScLab() {
                   </svg>
                 </div>
 
-                <div className="rounded-md border border-slate-200 bg-slate-50 p-4">
-                  <div className="text-xs font-semibold text-slate-900 mb-3 flex items-center gap-1.5">
-                    <Activity className="h-3.5 w-3.5 text-emerald-600" />
-                    3. Pilot-Assisted PLL / Coherent RX
+                <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-4">
+                  <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 mb-3 flex items-center gap-1.5">
+                    <Activity className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                    3. Blind Suppressed-Carrier Coherent RX
                   </div>
-                  <svg viewBox="0 0 420 145" className="w-full h-auto" role="img" aria-label="SSB Coherent Receiver">
+                  <svg viewBox="0 0 420 145" className="w-full h-auto diagram-svg" role="img" aria-label="SSB Coherent Receiver">
                     <rect x="8" y="20" width="76" height="40" rx="5" fill="#fff" stroke="#cbd5e1" />
                     <text x="46" y="38" textAnchor="middle" fill="#0f172a" fontWeight="600" fontSize="10.5">Rx r(t)</text>
                     <text x="46" y="52" textAnchor="middle" fill="#64748b" fontSize="8.5">g·s_SSB+n</text>
@@ -2320,7 +2260,7 @@ export function SsbScLab() {
                     <circle cx="139" cy="40" r="18" fill="#ecfdf5" stroke="#059669" strokeWidth="1.7" />
                     <text x="139" y="45" textAnchor="middle" fill="#047857" fontWeight="700" fontSize="14">×</text>
                     <rect x="118" y="88" width="160" height="32" rx="5" fill="#f0fdfa" stroke="#0d9488" />
-                    <text x="198" y="102" textAnchor="middle" fill="#115e59" fontWeight="600" fontSize="8.8">Pilot BPF → PD → PI → NCO</text>
+                    <text x="198" y="102" textAnchor="middle" fill="#115e59" fontWeight="600" fontSize="8.8">Hilbert → Blind FLL/HOS → NCO</text>
                     <text x="198" y="114" textAnchor="middle" fill="#0f766e" fontSize="8">Closed-Loop Carrier Sync</text>
                     <path d="M 139 88 L 139 61" stroke="#0d9488" strokeWidth="1.5" />
                     <polygon points="135,64 139,58 143,64" fill="#0d9488" />
@@ -2340,11 +2280,11 @@ export function SsbScLab() {
 
               <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 text-xs leading-relaxed">
                 <div className="space-y-3 lg:col-span-7">
-                  <div className="rounded-md border border-slate-200 bg-slate-50 p-4 space-y-2">
-                    <h3 className="font-semibold text-slate-900">
+                  <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-4 space-y-2">
+                    <h3 className="font-semibold text-slate-900 dark:text-slate-100">
                       Core SSB-SC Equations &amp; Carrier Recovery Considerations
                     </h3>
-                    <div className="font-mono text-slate-900 space-y-1">
+                    <div className="font-mono text-slate-900 dark:text-slate-100 space-y-1">
                       <div>USB Time Signal: s_USB(t) = (Ac/2) [m(t)cos(2πfct) − m̂_H(t)sin(2πfct)]</div>
                       <div>LSB Time Signal: s_LSB(t) = (Ac/2) [m(t)cos(2πfct) + m̂_H(t)sin(2πfct)]</div>
                       <div>Bandwidth &amp; Power: B_SSB = W (vs. 2W DSB),  P_SSB = (Ac²/4) P_m</div>
@@ -2353,15 +2293,15 @@ export function SsbScLab() {
                     </div>
                   </div>
                 </div>
-                <div className="lg:col-span-5 space-y-2 divide-y divide-slate-200 rounded-md border border-slate-200 p-4">
-                  <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                <div className="lg:col-span-5 space-y-2 divide-y divide-slate-200 dark:divide-slate-700/60 rounded-md border border-slate-200 dark:border-slate-700/60 p-4">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                     SSB Engineering Summary
                   </h3>
                   <div className="pt-2">
-                    <strong className="text-slate-900">50% Spectral Efficiency:</strong> Doubles channel capacity over DSB-SC by transmitting only one sideband.
+                    <strong className="text-slate-900 dark:text-slate-100">50% Spectral Efficiency:</strong> Doubles channel capacity over DSB-SC by transmitting only one sideband with complete carrier suppression.
                   </div>
                   <div className="pt-2">
-                    <strong className="text-slate-900">Pilot-Assisted Synchronization:</strong> Unlike DSB-SC (where symmetric sidebands permit Costas loops), asymmetric SSB requires a low-level pilot for unambiguous phase-locked carrier recovery.
+                    <strong className="text-slate-900 dark:text-slate-100">Pure Suppressed-Carrier Blind Sync &amp; Limitations:</strong> Standard Costas loops fail on asymmetric SSB spectra. Blind harmonic spacing (FLL) + 4th-order kurtosis (HOS) recover frequency and phase on structured signals, while pure single-tone or Gaussian waveforms remain fundamentally ambiguous (UNLOCKED / TRACKING).
                   </div>
                 </div>
               </div>

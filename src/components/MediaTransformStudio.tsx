@@ -331,10 +331,10 @@ export function MediaTransformStudio({
   }, [mediaType, mode, activeOrigFrame, videoCtftRes, videoHilbRes, clampedSeqIdx, videoHilbLayer]);
 
   return (
-    <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+    <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-4 space-y-4 shadow-[var(--card-shadow)]">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-700/50 pb-3">
         <div>
-          <h3 className="text-sm font-semibold text-slate-900">
+          <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
             {mediaType === 'audio'
               ? mode === 'ctft'
                 ? 'Full-Duration Audio CTFT & Inverse Transform Audio Output'
@@ -343,7 +343,7 @@ export function MediaTransformStudio({
                 ? 'Full-Sequence Video 2D Fourier Transform & Reconstructed Video Player'
                 : 'Full-Sequence Video Hilbert Transform & Reconstructed Video Player'}
           </h3>
-          <p className="text-[11px] text-slate-600">
+          <p className="text-[11px] text-slate-600 dark:text-slate-400">
             {mediaType === 'audio'
               ? `Processes entire ${audioData.durationSec.toFixed(2)} s audio recording at fs = ${audioData.sampleRate.toLocaleString()} Hz with zero truncation.`
               : `Processes all ${videoFrames.length} frames across full ${videoMeta.durationSec.toFixed(2)} s duration, preserving frame order and timestamps.`}
@@ -353,7 +353,7 @@ export function MediaTransformStudio({
         <button
           type="button"
           onClick={() => setRefreshNonce((n) => n + 1)}
-          className="flex items-center gap-1 rounded border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+          className="flex items-center gap-1 rounded border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#1B263B]"
         >
           <RefreshCw className="h-3.5 w-3.5" />
           Recompute
@@ -361,12 +361,12 @@ export function MediaTransformStudio({
       </div>
 
       {progress && (
-        <div className="rounded border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-900 space-y-1">
+        <div className="rounded border border-blue-200 dark:border-sky-400/30 bg-blue-50 dark:bg-sky-500/12 px-3 py-2 text-xs text-blue-900 dark:text-sky-200 space-y-1">
           <div className="flex items-center justify-between font-medium">
             <span>{progress.detail}</span>
             <span className="font-mono tabular-nums">{progress.pct}%</span>
           </div>
-          <div className="h-1.5 w-full overflow-hidden rounded-full bg-blue-200">
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-blue-200 dark:bg-sky-500/25">
             <div
               className="h-full bg-blue-600 transition-all"
               style={{ width: `${progress.pct}%` }}
@@ -376,7 +376,7 @@ export function MediaTransformStudio({
       )}
 
       {procError && (
-        <div className="rounded border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
+        <div className="rounded border border-rose-200 dark:border-rose-400/30 bg-rose-50 dark:bg-rose-500/12 px-3 py-2 text-xs text-rose-800 dark:text-rose-300">
           {procError}
         </div>
       )}
@@ -384,15 +384,15 @@ export function MediaTransformStudio({
       {/* ==================== AUDIO CTFT + IFFT ==================== */}
       {mediaType === 'audio' && mode === 'ctft' && (
         <div className="space-y-4">
-          <div className="grid grid-cols-1 gap-3 rounded-md border border-slate-200 bg-slate-50 p-3 md:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3 md:grid-cols-3">
             <div>
-              <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+              <label className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
                 Frequency-Domain Filter (Applied Before IFFT)
               </label>
               <select
                 value={audioFilterMode}
                 onChange={(e) => setAudioFilterMode(e.target.value as AudioSpectralFilterMode)}
-                className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                className="w-full rounded border border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] px-2.5 py-1.5 text-xs"
               >
                 <option value="none">Identity All-Pass (Exact IFFT Reconstruction)</option>
                 <option value="lowpass">Low-Pass Filter (Below f_c)</option>
@@ -433,44 +433,44 @@ export function MediaTransformStudio({
 
           {audioCtftRes && (
             <>
-              <div className="rounded border border-cyan-200 bg-cyan-50/70 px-3 py-2 text-xs text-cyan-950">
+              <div className="rounded border border-cyan-200 dark:border-cyan-400/30 bg-cyan-50/70 dark:bg-cyan-500/15 px-3 py-2 text-xs text-cyan-950 dark:text-cyan-100">
                 {audioCtftRes.fftCtftRelationNote}
               </div>
 
               <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-6">
-                <div className="rounded bg-slate-50 p-2">
-                  <div className="text-[10px] text-slate-500">Sampling Freq (fs)</div>
-                  <div className="font-mono text-xs font-semibold text-slate-900">
+                <div className="rounded bg-slate-50 dark:bg-[#162033] p-2">
+                  <div className="text-[10px] text-slate-500 dark:text-slate-400">Sampling Freq (fs)</div>
+                  <div className="font-mono text-xs font-semibold text-slate-900 dark:text-slate-100">
                     {audioCtftRes.sampleRate.toLocaleString()} Hz
                   </div>
                 </div>
-                <div className="rounded bg-slate-50 p-2">
-                  <div className="text-[10px] text-slate-500">Freq Resolution (Δf)</div>
-                  <div className="font-mono text-xs font-semibold text-slate-900">
+                <div className="rounded bg-slate-50 dark:bg-[#162033] p-2">
+                  <div className="text-[10px] text-slate-500 dark:text-slate-400">Freq Resolution (Δf)</div>
+                  <div className="font-mono text-xs font-semibold text-slate-900 dark:text-slate-100">
                     {audioCtftRes.frequencyResolutionHz.toFixed(2)} Hz
                   </div>
                 </div>
-                <div className="rounded bg-slate-50 p-2">
-                  <div className="text-[10px] text-slate-500">BW Before → After</div>
-                  <div className="font-mono text-xs font-semibold text-slate-900">
+                <div className="rounded bg-slate-50 dark:bg-[#162033] p-2">
+                  <div className="text-[10px] text-slate-500 dark:text-slate-400">BW Before → After</div>
+                  <div className="font-mono text-xs font-semibold text-slate-900 dark:text-slate-100">
                     {audioCtftRes.bandwidthBeforeHz.toFixed(0)} → {audioCtftRes.bandwidthAfterHz.toFixed(0)} Hz
                   </div>
                 </div>
-                <div className="rounded bg-slate-50 p-2">
-                  <div className="text-[10px] text-slate-500">Preserved Duration</div>
-                  <div className="font-mono text-xs font-semibold text-slate-900">
+                <div className="rounded bg-slate-50 dark:bg-[#162033] p-2">
+                  <div className="text-[10px] text-slate-500 dark:text-slate-400">Preserved Duration</div>
+                  <div className="font-mono text-xs font-semibold text-slate-900 dark:text-slate-100">
                     {audioCtftRes.durationSec.toFixed(2)} s
                   </div>
                 </div>
-                <div className="rounded bg-slate-50 p-2">
-                  <div className="text-[10px] text-slate-500">IFFT SNR</div>
-                  <div className="font-mono text-xs font-semibold text-emerald-700">
+                <div className="rounded bg-slate-50 dark:bg-[#162033] p-2">
+                  <div className="text-[10px] text-slate-500 dark:text-slate-400">IFFT SNR</div>
+                  <div className="font-mono text-xs font-semibold text-emerald-700 dark:text-emerald-300">
                     {audioCtftRes.snrDb.toFixed(1)} dB
                   </div>
                 </div>
-                <div className="rounded bg-slate-50 p-2">
-                  <div className="text-[10px] text-slate-500">Correlation ρ</div>
-                  <div className="font-mono text-xs font-semibold text-blue-700">
+                <div className="rounded bg-slate-50 dark:bg-[#162033] p-2">
+                  <div className="text-[10px] text-slate-500 dark:text-slate-400">Correlation ρ</div>
+                  <div className="font-mono text-xs font-semibold text-blue-700 dark:text-sky-300">
                     {audioCtftRes.correlation.toFixed(4)}
                   </div>
                 </div>
@@ -478,8 +478,8 @@ export function MediaTransformStudio({
 
               {/* Separate Audio Players for Original and Reconstructed Audio */}
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2">
-                  <div className="text-xs font-semibold text-slate-800">
+                <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3 space-y-2">
+                  <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">
                     1. Original Audio ({audioCtftRes.durationSec.toFixed(2)} s @ {audioCtftRes.sampleRate} Hz)
                   </div>
                   {audioCtftOrigUrl && (
@@ -492,8 +492,8 @@ export function MediaTransformStudio({
                     />
                   )}
                 </div>
-                <div className="rounded-md border border-blue-200 bg-blue-50/50 p-3 space-y-2">
-                  <div className="text-xs font-semibold text-blue-900">
+                <div className="rounded-md border border-blue-200 dark:border-sky-400/30 bg-blue-50/50 dark:bg-sky-500/12 p-3 space-y-2">
+                  <div className="text-xs font-semibold text-blue-900 dark:text-sky-200">
                     2. Inverse Fourier Transform Reconstructed Audio (Full {audioCtftRes.durationSec.toFixed(2)} s)
                   </div>
                   {audioCtftRecUrl && (
@@ -573,15 +573,15 @@ export function MediaTransformStudio({
       {/* ==================== AUDIO HILBERT TRANSFORM ==================== */}
       {mediaType === 'audio' && mode === 'hilbert' && (
         <div className="space-y-4">
-          <div className="grid grid-cols-1 gap-3 rounded-md border border-slate-200 bg-slate-50 p-3 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3 md:grid-cols-2">
             <div>
-              <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+              <label className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
                 Processed / Reconstructed Audio Output Mode
               </label>
               <select
                 value={hilbertMode}
                 onChange={(e) => setHilbertMode(e.target.value as AudioHilbertProcessedMode)}
-                className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                className="w-full rounded border border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] px-2.5 py-1.5 text-xs"
               >
                 <option value="inverse-hilbert">Exact Inverse Hilbert Reconstruction (−H&#123;H&#123;x(t)&#125;&#125;)</option>
                 <option value="envelope-am">Analytic Envelope |z(t)| = √(x² + H&#123;x&#125;²)</option>
@@ -605,33 +605,33 @@ export function MediaTransformStudio({
           {audioHilbRes && (
             <>
               <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
-                <div className="rounded bg-slate-50 p-2">
-                  <div className="text-[10px] text-slate-500">Preserved Duration</div>
-                  <div className="font-mono text-xs font-semibold text-slate-900">
+                <div className="rounded bg-slate-50 dark:bg-[#162033] p-2">
+                  <div className="text-[10px] text-slate-500 dark:text-slate-400">Preserved Duration</div>
+                  <div className="font-mono text-xs font-semibold text-slate-900 dark:text-slate-100">
                     {audioHilbRes.durationSec.toFixed(2)} s
                   </div>
                 </div>
-                <div className="rounded bg-slate-50 p-2">
-                  <div className="text-[10px] text-slate-500">Sample Rate</div>
-                  <div className="font-mono text-xs font-semibold text-slate-900">
+                <div className="rounded bg-slate-50 dark:bg-[#162033] p-2">
+                  <div className="text-[10px] text-slate-500 dark:text-slate-400">Sample Rate</div>
+                  <div className="font-mono text-xs font-semibold text-slate-900 dark:text-slate-100">
                     {audioHilbRes.sampleRate.toLocaleString()} Hz
                   </div>
                 </div>
-                <div className="rounded bg-slate-50 p-2">
-                  <div className="text-[10px] text-slate-500">Quadrature Orthogonality</div>
-                  <div className="font-mono text-xs font-semibold text-teal-700">
+                <div className="rounded bg-slate-50 dark:bg-[#162033] p-2">
+                  <div className="text-[10px] text-slate-500 dark:text-slate-400">Quadrature Orthogonality</div>
+                  <div className="font-mono text-xs font-semibold text-teal-700 dark:text-teal-300">
                     {audioHilbRes.quadratureOrthogonality.toFixed(4)}
                   </div>
                 </div>
-                <div className="rounded bg-slate-50 p-2">
-                  <div className="text-[10px] text-slate-500">Output SNR</div>
-                  <div className="font-mono text-xs font-semibold text-emerald-700">
+                <div className="rounded bg-slate-50 dark:bg-[#162033] p-2">
+                  <div className="text-[10px] text-slate-500 dark:text-slate-400">Output SNR</div>
+                  <div className="font-mono text-xs font-semibold text-emerald-700 dark:text-emerald-300">
                     {audioHilbRes.snrReconstructionDb.toFixed(1)} dB
                   </div>
                 </div>
-                <div className="rounded bg-slate-50 p-2">
-                  <div className="text-[10px] text-slate-500">Correlation ρ</div>
-                  <div className="font-mono text-xs font-semibold text-blue-700">
+                <div className="rounded bg-slate-50 dark:bg-[#162033] p-2">
+                  <div className="text-[10px] text-slate-500 dark:text-slate-400">Correlation ρ</div>
+                  <div className="font-mono text-xs font-semibold text-blue-700 dark:text-sky-300">
                     {audioHilbRes.correlationReconstruction.toFixed(4)}
                   </div>
                 </div>
@@ -639,8 +639,8 @@ export function MediaTransformStudio({
 
               {/* Three separate full-duration audio players */}
               <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
-                <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2">
-                  <div className="text-xs font-semibold text-slate-800">
+                <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3 space-y-2">
+                  <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">
                     1. Original Audio x(t)
                   </div>
                   {audioHilbOrigUrl && (
@@ -653,8 +653,8 @@ export function MediaTransformStudio({
                     />
                   )}
                 </div>
-                <div className="rounded-md border border-teal-200 bg-teal-50/50 p-3 space-y-2">
-                  <div className="text-xs font-semibold text-teal-900">
+                <div className="rounded-md border border-teal-200 dark:border-teal-400/30 bg-teal-50/50 dark:bg-teal-500/12 p-3 space-y-2">
+                  <div className="text-xs font-semibold text-teal-900 dark:text-teal-200">
                     2. Hilbert-Transformed Audio H&#123;x(t)&#125;
                   </div>
                   {audioHilbQuadUrl && (
@@ -667,8 +667,8 @@ export function MediaTransformStudio({
                     />
                   )}
                 </div>
-                <div className="rounded-md border border-emerald-200 bg-emerald-50/50 p-3 space-y-2">
-                  <div className="text-xs font-semibold text-emerald-900">
+                <div className="rounded-md border border-emerald-200 dark:border-emerald-400/30 bg-emerald-50/50 dark:bg-emerald-500/12 p-3 space-y-2">
+                  <div className="text-xs font-semibold text-emerald-900 dark:text-emerald-200">
                     3. Reconstructed / Processed Audio
                   </div>
                   {audioHilbRecUrl && (
@@ -764,9 +764,9 @@ export function MediaTransformStudio({
       {/* ==================== VIDEO 2D CTFT + IFFT ==================== */}
       {mediaType === 'video' && mode === 'ctft' && (
         <div className="space-y-4">
-          <div className="grid grid-cols-1 gap-3 rounded-md border border-slate-200 bg-slate-50 p-3 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3 md:grid-cols-2">
             <div>
-              <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+              <label className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
                 2D Spatial Frequency Filter
               </label>
               <select
@@ -774,7 +774,7 @@ export function MediaTransformStudio({
                 onChange={(e) =>
                   setVideoFilterType(e.target.value as 'none' | 'lowpass' | 'highpass')
                 }
-                className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                className="w-full rounded border border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] px-2.5 py-1.5 text-xs"
               >
                 <option value="none">All-Pass (Exact 2D IFFT Video Reconstruction)</option>
                 <option value="lowpass">2D Spatial Low-Pass (Blur / Bandwidth Limit)</option>
@@ -798,40 +798,40 @@ export function MediaTransformStudio({
           {videoCtftRes && activeOrigFrame && (
             <>
               <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
-                <div className="rounded bg-slate-50 p-2">
-                  <div className="text-[10px] text-slate-500">Video Duration / Frames</div>
-                  <div className="font-mono text-xs font-semibold text-slate-900">
+                <div className="rounded bg-slate-50 dark:bg-[#162033] p-2">
+                  <div className="text-[10px] text-slate-500 dark:text-slate-400">Video Duration / Frames</div>
+                  <div className="font-mono text-xs font-semibold text-slate-900 dark:text-slate-100">
                     {videoCtftRes.durationSec.toFixed(2)} s · {videoCtftRes.frameCount} frames
                   </div>
                 </div>
-                <div className="rounded bg-slate-50 p-2">
-                  <div className="text-[10px] text-slate-500">Resolution &amp; Channel</div>
-                  <div className="font-mono text-xs font-semibold text-slate-900">
+                <div className="rounded bg-slate-50 dark:bg-[#162033] p-2">
+                  <div className="text-[10px] text-slate-500 dark:text-slate-400">Resolution &amp; Channel</div>
+                  <div className="font-mono text-xs font-semibold text-slate-900 dark:text-slate-100">
                     {videoCtftRes.resolution} ({videoComponent.toUpperCase()})
                   </div>
                 </div>
-                <div className="rounded bg-slate-50 p-2">
-                  <div className="text-[10px] text-slate-500">Avg PSNR</div>
-                  <div className="font-mono text-xs font-semibold text-emerald-700">
+                <div className="rounded bg-slate-50 dark:bg-[#162033] p-2">
+                  <div className="text-[10px] text-slate-500 dark:text-slate-400">Avg PSNR</div>
+                  <div className="font-mono text-xs font-semibold text-emerald-700 dark:text-emerald-300">
                     {videoCtftRes.avgPsnrDb.toFixed(2)} dB
                   </div>
                 </div>
-                <div className="rounded bg-slate-50 p-2">
-                  <div className="text-[10px] text-slate-500">Avg SSIM</div>
-                  <div className="font-mono text-xs font-semibold text-blue-700">
+                <div className="rounded bg-slate-50 dark:bg-[#162033] p-2">
+                  <div className="text-[10px] text-slate-500 dark:text-slate-400">Avg SSIM</div>
+                  <div className="font-mono text-xs font-semibold text-blue-700 dark:text-sky-300">
                     {videoCtftRes.avgSsim.toFixed(4)}
                   </div>
                 </div>
-                <div className="rounded bg-slate-50 p-2">
-                  <div className="text-[10px] text-slate-500">Avg RMSE</div>
-                  <div className="font-mono text-xs font-semibold text-slate-900">
+                <div className="rounded bg-slate-50 dark:bg-[#162033] p-2">
+                  <div className="text-[10px] text-slate-500 dark:text-slate-400">Avg RMSE</div>
+                  <div className="font-mono text-xs font-semibold text-slate-900 dark:text-slate-100">
                     {videoCtftRes.avgRmse.toFixed(3)}
                   </div>
                 </div>
               </div>
 
               {/* Synchronized Sequence Video Player Controls */}
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-slate-200 bg-slate-50 px-3 py-2">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] px-3 py-2">
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
@@ -840,7 +840,7 @@ export function MediaTransformStudio({
                         clampedSeqIdx > 0 ? clampedSeqIdx - 1 : Math.max(0, videoFrames.length - 1)
                       )
                     }
-                    className="rounded border border-slate-300 bg-white p-1.5 text-slate-700 hover:bg-slate-100"
+                    className="rounded border border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] p-1.5 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
                   >
                     <SkipBack className="h-3.5 w-3.5" />
                   </button>
@@ -859,7 +859,7 @@ export function MediaTransformStudio({
                   <button
                     type="button"
                     onClick={() => setSeqIdx((clampedSeqIdx + 1) % Math.max(1, videoFrames.length))}
-                    className="rounded border border-slate-300 bg-white p-1.5 text-slate-700 hover:bg-slate-100"
+                    className="rounded border border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] p-1.5 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
                   >
                     <SkipForward className="h-3.5 w-3.5" />
                   </button>
@@ -874,7 +874,7 @@ export function MediaTransformStudio({
                     onChange={(e) => setSeqIdx(Number(e.target.value))}
                     className="lab-slider flex-1"
                   />
-                  <span className="font-mono text-[11px] text-slate-700 tabular-nums whitespace-nowrap">
+                  <span className="font-mono text-[11px] text-slate-700 dark:text-slate-300 tabular-nums whitespace-nowrap">
                     Frame {clampedSeqIdx + 1}/{videoFrames.length} · t ={' '}
                     {activeOrigFrame.timestampSec.toFixed(2)} s
                   </span>
@@ -883,28 +883,28 @@ export function MediaTransformStudio({
 
               {/* Three Synchronized Video Canvases */}
               <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-                <div className="rounded-md border border-slate-200 bg-slate-50 p-2.5 space-y-1.5">
-                  <div className="text-[11px] font-semibold text-slate-800">
+                <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-2.5 space-y-1.5">
+                  <div className="text-[11px] font-semibold text-slate-800 dark:text-slate-200">
                     Original Frame #{clampedSeqIdx + 1}
                   </div>
                   <canvas
                     ref={origVidCanvasRef}
-                    className="w-full max-h-52 rounded border border-slate-200 bg-slate-900 object-contain"
+                    className="w-full max-h-52 rounded border border-slate-200 dark:border-slate-700/60 bg-slate-900 object-contain"
                     style={{ imageRendering: 'pixelated' }}
                   />
                 </div>
-                <div className="rounded-md border border-cyan-200 bg-cyan-50/40 p-2.5 space-y-1.5">
-                  <div className="text-[11px] font-semibold text-cyan-900">
+                <div className="rounded-md border border-cyan-200 dark:border-cyan-400/30 bg-cyan-50/40 dark:bg-cyan-500/10 p-2.5 space-y-1.5">
+                  <div className="text-[11px] font-semibold text-cyan-900 dark:text-cyan-200">
                     2D FFT Centered Log-Magnitude |F(u,v)|
                   </div>
                   <canvas
                     ref={midVidCanvasRef}
-                    className="w-full max-h-52 rounded border border-cyan-200 bg-slate-950 object-contain"
+                    className="w-full max-h-52 rounded border border-cyan-200 dark:border-cyan-400/30 bg-slate-950 object-contain"
                     style={{ imageRendering: 'pixelated' }}
                   />
                 </div>
-                <div className="rounded-md border border-emerald-200 bg-emerald-50/40 p-2.5 space-y-1.5">
-                  <div className="flex items-center justify-between text-[11px] font-semibold text-emerald-900">
+                <div className="rounded-md border border-emerald-200 dark:border-emerald-400/30 bg-emerald-50/40 dark:bg-emerald-500/10 p-2.5 space-y-1.5">
+                  <div className="flex items-center justify-between text-[11px] font-semibold text-emerald-900 dark:text-emerald-200">
                     <span>2D IFFT Reconstructed Frame</span>
                     {videoCtftRes.frames[clampedSeqIdx] && (
                       <span className="font-mono">
@@ -914,7 +914,7 @@ export function MediaTransformStudio({
                   </div>
                   <canvas
                     ref={recVidCanvasRef}
-                    className="w-full max-h-52 rounded border border-emerald-200 bg-slate-900 object-contain"
+                    className="w-full max-h-52 rounded border border-emerald-200 dark:border-emerald-400/30 bg-slate-900 object-contain"
                     style={{ imageRendering: 'pixelated' }}
                   />
                 </div>
@@ -929,19 +929,19 @@ export function MediaTransformStudio({
         <div className="space-y-4">
           {videoHilbRes && activeOrigFrame && (
             <>
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-slate-200 bg-slate-50 px-3 py-2">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] px-3 py-2">
                 <div className="flex items-center gap-2">
-                  <span className="text-[11px] font-semibold text-slate-600">
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">
                     Transformed Display:
                   </span>
-                  <div className="flex items-center gap-1 rounded bg-slate-200/70 p-0.5">
+                  <div className="flex items-center gap-1 rounded bg-slate-200/70 dark:bg-slate-800/80 p-0.5">
                     <button
                       type="button"
                       onClick={() => setVideoHilbLayer('quadrature')}
                       className={`rounded px-2 py-0.5 text-[11px] font-medium ${
                         videoHilbLayer === 'quadrature'
-                          ? 'bg-white text-slate-900 shadow-xs'
-                          : 'text-slate-600'
+                          ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs'
+                          : 'text-slate-600 dark:text-slate-400'
                       }`}
                     >
                       Quadrature H&#123;frame&#125;
@@ -951,8 +951,8 @@ export function MediaTransformStudio({
                       onClick={() => setVideoHilbLayer('envelope')}
                       className={`rounded px-2 py-0.5 text-[11px] font-medium ${
                         videoHilbLayer === 'envelope'
-                          ? 'bg-white text-slate-900 shadow-xs'
-                          : 'text-slate-600'
+                          ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs'
+                          : 'text-slate-600 dark:text-slate-400'
                       }`}
                     >
                       Analytic Envelope |z|
@@ -960,7 +960,7 @@ export function MediaTransformStudio({
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] text-slate-700 tabular-nums">
+                <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] text-slate-700 dark:text-slate-300 tabular-nums">
                   <span>Frames: {videoHilbRes.frameCount}</span>
                   <span>Duration: {videoHilbRes.durationSec.toFixed(2)} s</span>
                   <span>Avg PSNR: {videoHilbRes.avgPsnrDb.toFixed(1)} dB</span>
@@ -969,7 +969,7 @@ export function MediaTransformStudio({
               </div>
 
               {/* Synchronized Sequence Video Player Controls */}
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-slate-200 bg-slate-50 px-3 py-2">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] px-3 py-2">
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
@@ -978,7 +978,7 @@ export function MediaTransformStudio({
                         clampedSeqIdx > 0 ? clampedSeqIdx - 1 : Math.max(0, videoFrames.length - 1)
                       )
                     }
-                    className="rounded border border-slate-300 bg-white p-1.5 text-slate-700 hover:bg-slate-100"
+                    className="rounded border border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] p-1.5 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
                   >
                     <SkipBack className="h-3.5 w-3.5" />
                   </button>
@@ -997,7 +997,7 @@ export function MediaTransformStudio({
                   <button
                     type="button"
                     onClick={() => setSeqIdx((clampedSeqIdx + 1) % Math.max(1, videoFrames.length))}
-                    className="rounded border border-slate-300 bg-white p-1.5 text-slate-700 hover:bg-slate-100"
+                    className="rounded border border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] p-1.5 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
                   >
                     <SkipForward className="h-3.5 w-3.5" />
                   </button>
@@ -1012,7 +1012,7 @@ export function MediaTransformStudio({
                     onChange={(e) => setSeqIdx(Number(e.target.value))}
                     className="lab-slider flex-1"
                   />
-                  <span className="font-mono text-[11px] text-slate-700 tabular-nums whitespace-nowrap">
+                  <span className="font-mono text-[11px] text-slate-700 dark:text-slate-300 tabular-nums whitespace-nowrap">
                     Frame {clampedSeqIdx + 1}/{videoFrames.length} · t ={' '}
                     {activeOrigFrame.timestampSec.toFixed(2)} s
                   </span>
@@ -1021,35 +1021,35 @@ export function MediaTransformStudio({
 
               {/* Three Synchronized Video Canvases */}
               <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-                <div className="rounded-md border border-slate-200 bg-slate-50 p-2.5 space-y-1.5">
-                  <div className="text-[11px] font-semibold text-slate-800">
+                <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-2.5 space-y-1.5">
+                  <div className="text-[11px] font-semibold text-slate-800 dark:text-slate-200">
                     Original Frame #{clampedSeqIdx + 1}
                   </div>
                   <canvas
                     ref={origVidCanvasRef}
-                    className="w-full max-h-52 rounded border border-slate-200 bg-slate-900 object-contain"
+                    className="w-full max-h-52 rounded border border-slate-200 dark:border-slate-700/60 bg-slate-900 object-contain"
                     style={{ imageRendering: 'pixelated' }}
                   />
                 </div>
-                <div className="rounded-md border border-teal-200 bg-teal-50/40 p-2.5 space-y-1.5">
-                  <div className="text-[11px] font-semibold text-teal-900">
+                <div className="rounded-md border border-teal-200 dark:border-teal-400/30 bg-teal-50/40 dark:bg-teal-500/10 p-2.5 space-y-1.5">
+                  <div className="text-[11px] font-semibold text-teal-900 dark:text-teal-200">
                     {videoHilbLayer === 'quadrature'
                       ? 'Hilbert Quadrature H{frame}'
                       : 'Analytic Envelope |z|'}
                   </div>
                   <canvas
                     ref={midVidCanvasRef}
-                    className="w-full max-h-52 rounded border border-teal-200 bg-slate-950 object-contain"
+                    className="w-full max-h-52 rounded border border-teal-200 dark:border-teal-400/30 bg-slate-950 object-contain"
                     style={{ imageRendering: 'pixelated' }}
                   />
                 </div>
-                <div className="rounded-md border border-emerald-200 bg-emerald-50/40 p-2.5 space-y-1.5">
-                  <div className="text-[11px] font-semibold text-emerald-900">
+                <div className="rounded-md border border-emerald-200 dark:border-emerald-400/30 bg-emerald-50/40 dark:bg-emerald-500/10 p-2.5 space-y-1.5">
+                  <div className="text-[11px] font-semibold text-emerald-900 dark:text-emerald-200">
                     Hilbert-Reconstructed Frame (mean − H&#123;H&#123;x&#125;&#125;)
                   </div>
                   <canvas
                     ref={recVidCanvasRef}
-                    className="w-full max-h-52 rounded border border-emerald-200 bg-slate-900 object-contain"
+                    className="w-full max-h-52 rounded border border-emerald-200 dark:border-emerald-400/30 bg-slate-900 object-contain"
                     style={{ imageRendering: 'pixelated' }}
                   />
                 </div>

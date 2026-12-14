@@ -696,16 +696,16 @@ export function AMModulationLab() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-slate-200 bg-white px-5 py-4">
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] px-5 py-4 shadow-[var(--card-shadow)]">
         <div>
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-blue-700">
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-blue-700 dark:text-sky-300">
             <Radio className="h-3.5 w-3.5" />
             <span>AM Modulation, Sampling, Channel &amp; Receiver Laboratory</span>
           </div>
-          <h1 className="mt-0.5 text-xl font-bold text-slate-900">
+          <h1 className="mt-0.5 text-xl font-bold text-slate-900 dark:text-slate-100">
             AM Modulation, Parallel Sampling, Impaired Channel &amp; Receiver Lab
           </h1>
-          <p className="mt-0.5 text-xs text-slate-600">
+          <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
             Input m(t) → 1. AM Transmitter s_tx(t) → [2. Sampling (Parallel)] &amp; [3. Communication Channel → 4. Receiver m̂(t)].
           </p>
         </div>
@@ -714,10 +714,10 @@ export function AMModulationLab() {
           <div
             className={`rounded-md border px-3 py-1.5 text-xs font-medium tabular-nums ${
               modulationRegime === 'Over-modulated'
-                ? 'border-rose-200 bg-rose-50 text-rose-900'
+                ? 'border-rose-200 dark:border-rose-400/30 bg-rose-50 dark:bg-rose-500/12 text-rose-900 dark:text-rose-200'
                 : modulationRegime === 'Critical (100%)'
-                  ? 'border-blue-200 bg-blue-50 text-blue-900'
-                  : 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                  ? 'border-blue-200 dark:border-sky-400/30 bg-blue-50 dark:bg-sky-500/12 text-blue-900 dark:text-sky-200'
+                  : 'border-emerald-200 dark:border-emerald-400/30 bg-emerald-50 dark:bg-emerald-500/12 text-emerald-800 dark:text-emerald-300'
             }`}
           >
             {modulationRegime} (μ_eff = {effMu.toFixed(2)} · {(effMu * 100).toFixed(0)}%)
@@ -730,7 +730,7 @@ export function AMModulationLab() {
               setMathMode('classic');
               setConfig(createDefaultAmEndToEndConfig('math'));
             }}
-            className="flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
+            className="flex items-center gap-1.5 rounded-md border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#1B263B] whitespace-nowrap shrink-0"
           >
             <RotateCcw className="h-3.5 w-3.5" />
             Reset Defaults
@@ -739,8 +739,8 @@ export function AMModulationLab() {
       </div>
 
       {/* Stage Navigation */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-5 py-3">
-        <div className="text-xs font-medium text-slate-600">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] px-5 py-3 shadow-[var(--card-shadow)]">
+        <div className="text-xs font-medium text-slate-600 dark:text-slate-400">
           {activeTab === 'tx' && 'Stage 1: Input Message & AM Transmitter'}
           {activeTab === 'sampling' && 'Stage 2: Sampling (Fed by AM Transmitter Output)'}
           {activeTab === 'channel' && 'Stage 3: Communication Channel (Fed by AM Transmitter Output)'}
@@ -748,7 +748,7 @@ export function AMModulationLab() {
           {activeTab === 'tests' && 'Automated AM Verification Suite'}
         </div>
 
-        <div className="flex flex-wrap items-center gap-1 rounded-md bg-slate-100 p-1">
+        <div className="flex flex-wrap items-center gap-1 rounded-md bg-slate-100 dark:bg-[#1E293B] p-1">
           {(
             [
               { id: 'tx', label: '1. AM Transmitter' },
@@ -764,8 +764,8 @@ export function AMModulationLab() {
               onClick={() => setActiveTab(tab.id)}
               className={`rounded px-3 py-1 text-xs font-medium whitespace-nowrap transition-colors ${
                 activeTab === tab.id
-                  ? 'bg-white text-blue-700 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white dark:bg-[#131C2E] text-blue-700 dark:text-sky-300 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
               }`}
             >
               {tab.label}
@@ -777,15 +777,15 @@ export function AMModulationLab() {
       {/* Main Split Workspace */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* Left Controls Sidebar — Strictly Stage-Scoped */}
-        <aside className="space-y-5 rounded-lg border border-slate-200 bg-white p-5 lg:col-span-4">
+        <aside className="space-y-5 rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-5 lg:col-span-4 shadow-[var(--card-shadow)]">
           {/* Input Message Source Configuration — Exclusively in AM Transmitter */}
           {activeTab === 'tx' && (
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 Input Message
               </span>
-              <span className="rounded bg-slate-100 px-2 py-0.5 font-mono text-[10px] font-medium text-slate-600">
+              <span className="rounded bg-slate-100 dark:bg-[#1E293B] px-2 py-0.5 font-mono text-[10px] font-medium text-slate-600 dark:text-slate-400">
                 TX Source
               </span>
             </div>
@@ -798,15 +798,15 @@ export function AMModulationLab() {
             {inputSource === 'math' && (
               <div className="space-y-3">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-medium text-slate-700">Waveform Mode</span>
-                  <div className="flex items-center gap-1 rounded bg-slate-100 p-0.5">
+                  <span className="text-xs font-medium text-slate-700 dark:text-slate-300">Waveform Mode</span>
+                  <div className="flex items-center gap-1 rounded bg-slate-100 dark:bg-[#1E293B] p-0.5">
                     <button
                       type="button"
                       onClick={() => setMathMode('classic')}
                       className={`rounded px-2 py-0.5 text-[11px] font-medium ${
                         mathMode === 'classic'
-                          ? 'bg-white text-slate-900 shadow-xs'
-                          : 'text-slate-600'
+                          ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs'
+                          : 'text-slate-600 dark:text-slate-400'
                       }`}
                     >
                       Preset (3)
@@ -816,8 +816,8 @@ export function AMModulationLab() {
                       onClick={() => setMathMode('ct')}
                       className={`rounded px-2 py-0.5 text-[11px] font-medium ${
                         mathMode === 'ct'
-                          ? 'bg-white text-blue-700 shadow-xs'
-                          : 'text-slate-600'
+                          ? 'bg-white dark:bg-[#131C2E] text-blue-700 dark:text-sky-300 shadow-xs'
+                          : 'text-slate-600 dark:text-slate-400'
                       }`}
                     >
                       All CT &amp; Expr
@@ -827,7 +827,7 @@ export function AMModulationLab() {
 
                 {mathMode === 'classic' ? (
                   <>
-                    <div className="grid grid-cols-3 gap-1 rounded bg-slate-100 p-0.5">
+                    <div className="grid grid-cols-3 gap-1 rounded bg-slate-100 dark:bg-[#1E293B] p-0.5">
                       {(['sinusoid', 'triangle', 'square'] as MathMessageWaveform[]).map(
                         (wf) => (
                           <button
@@ -836,8 +836,8 @@ export function AMModulationLab() {
                             onClick={() => patchTx({ messageWaveform: wf })}
                             className={`rounded px-2 py-0.5 text-[11px] font-medium capitalize ${
                               config.tx.messageWaveform === wf
-                                ? 'bg-white text-slate-900 shadow-xs'
-                                : 'text-slate-600 hover:text-slate-900'
+                                ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs'
+                                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                             }`}
                           >
                             {wf === 'sinusoid' ? 'Sine' : wf}
@@ -893,13 +893,13 @@ export function AMModulationLab() {
                   onMessageBandwidthChange={(v) => patchTx({ messageBandwidthHz: v })}
                 />
                 {audioData.channels >= 2 && (
-                  <label className="flex items-center justify-between gap-2 rounded border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700 cursor-pointer">
+                  <label className="flex items-center justify-between gap-2 rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] px-3 py-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
                     <span>Preserve Full Stereo (L + R) Recovery</span>
                     <input
                       type="checkbox"
                       checked={preserveStereo}
                       onChange={(e) => setPreserveStereo(e.target.checked)}
-                      className="h-4 w-4 rounded border-slate-300 text-blue-600"
+                      className="h-4 w-4 rounded border-slate-300 dark:border-slate-600/70 text-blue-600 dark:text-sky-400"
                     />
                   </label>
                 )}
@@ -936,33 +936,33 @@ export function AMModulationLab() {
           )}
 
           {activeTab === 'sampling' && (
-            <div className="rounded-md border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700 space-y-1">
-              <div className="font-semibold text-slate-900">
+            <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3 text-xs text-slate-700 dark:text-slate-300 space-y-1">
+              <div className="font-semibold text-slate-900 dark:text-slate-100">
                 Connected Input: AM Transmitter Output s_tx(t)
               </div>
-              <div className="font-mono text-[11px] text-slate-600 tabular-nums">
+              <div className="font-mono text-[11px] text-slate-600 dark:text-slate-400 tabular-nums">
                 Source: {inputSource.toUpperCase()} · fc={fc} Hz · μ_eff={effMu.toFixed(2)} · RMS={e2e.stage1Tx.stats.transmitted.rmsV.toFixed(3)} V
               </div>
             </div>
           )}
 
           {activeTab === 'channel' && (
-            <div className="rounded-md border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700 space-y-1">
-              <div className="font-semibold text-slate-900">
+            <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3 text-xs text-slate-700 dark:text-slate-300 space-y-1">
+              <div className="font-semibold text-slate-900 dark:text-slate-100">
                 Connected Input: AM Transmitter Output s_tx(t)
               </div>
-              <div className="font-mono text-[11px] text-slate-600 tabular-nums">
+              <div className="font-mono text-[11px] text-slate-600 dark:text-slate-400 tabular-nums">
                 Direct TX → Channel · P_tx={e2e.stage1Tx.stats.transmitted.meanPowerW.toFixed(4)} W · fc={fc} Hz
               </div>
             </div>
           )}
 
           {activeTab === 'receiver' && (
-            <div className="rounded-md border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700 space-y-1">
-              <div className="font-semibold text-slate-900">
+            <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3 text-xs text-slate-700 dark:text-slate-300 space-y-1">
+              <div className="font-semibold text-slate-900 dark:text-slate-100">
                 Connected Input: Communication Channel Output r(t)
               </div>
-              <div className="font-mono text-[11px] text-slate-600 tabular-nums">
+              <div className="font-mono text-[11px] text-slate-600 dark:text-slate-400 tabular-nums">
                 Channel → RX · P_rx={e2e.stage3Channel.stats.finalOutput.meanPowerW.toFixed(4)} W · g={e2e.stage3Channel.rawChannel.effectiveGain.toFixed(2)}×
               </div>
             </div>
@@ -970,17 +970,17 @@ export function AMModulationLab() {
 
           {/* STAGE 1 SIDEBAR: STRICTLY TRANSMITTER ONLY (ZERO CHANNEL CONTROLS!) */}
           {activeTab === 'tx' && (
-            <div className="space-y-3 border-t border-slate-100 pt-4">
+            <div className="space-y-3 border-t border-slate-100 dark:border-slate-700/50 pt-4">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                   1. AM Transmitter (No Channel)
                 </span>
-                <span className="rounded bg-blue-50 px-2 py-0.5 font-mono text-[10px] font-semibold text-blue-700">
+                <span className="rounded bg-blue-50 dark:bg-sky-500/12 px-2 py-0.5 font-mono text-[10px] font-semibold text-blue-700 dark:text-sky-300">
                   Stage 1
                 </span>
               </div>
 
-              <div className="grid grid-cols-2 gap-1 rounded-md bg-slate-100 p-1">
+              <div className="grid grid-cols-2 gap-1 rounded-md bg-slate-100 dark:bg-[#1E293B] p-1">
                 {(
                   [
                     { id: 'square-law', label: 'Square-Law' },
@@ -993,8 +993,8 @@ export function AMModulationLab() {
                     onClick={() => patchTx({ method: m.id })}
                     className={`rounded px-2 py-1 text-xs font-medium transition-colors ${
                       config.tx.method === m.id
-                        ? 'bg-white text-blue-700 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
+                        ? 'bg-white dark:bg-[#131C2E] text-blue-700 dark:text-sky-300 shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                     }`}
                   >
                     {m.label}
@@ -1043,8 +1043,8 @@ export function AMModulationLab() {
               />
 
               {config.tx.method === 'square-law' ? (
-                <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2.5">
-                  <div className="text-[11px] font-semibold text-slate-800">
+                <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3 space-y-2.5">
+                  <div className="text-[11px] font-semibold text-slate-800 dark:text-slate-200">
                     Square-Law Coefficients (a1·v + a2·v²)
                   </div>
                   <ControlSlider
@@ -1083,8 +1083,8 @@ export function AMModulationLab() {
                   />
                 </div>
               ) : (
-                <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2.5">
-                  <div className="text-[11px] font-semibold text-slate-800">
+                <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3 space-y-2.5">
+                  <div className="text-[11px] font-semibold text-slate-800 dark:text-slate-200">
                     Switching Modulator Parameters
                   </div>
                   <ControlSlider
@@ -1110,17 +1110,17 @@ export function AMModulationLab() {
                 </div>
               )}
 
-              <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2.5">
+              <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-slate-800">
+                  <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
                     Modulation Depth &amp; RF BPF
                   </span>
-                  <label className="flex items-center gap-1.5 text-[11px] text-slate-600 cursor-pointer">
+                  <label className="flex items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-400 cursor-pointer">
                     <input
                       type="checkbox"
                       checked={config.tx.linkModulationIndex}
                       onChange={(e) => patchTx({ linkModulationIndex: e.target.checked })}
-                      className="rounded border-slate-300 text-blue-600"
+                      className="rounded border-slate-300 dark:border-slate-600/70 text-blue-600 dark:text-sky-400"
                     />
                     <span>Link μ</span>
                   </label>
@@ -1147,8 +1147,8 @@ export function AMModulationLab() {
                       onClick={() => handleMuChange(preset.val)}
                       className={`rounded border px-2 py-1 text-[11px] font-medium ${
                         Math.abs(config.tx.modulationIndex - preset.val) < 0.04
-                          ? 'border-blue-600 bg-white text-blue-700'
-                          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+                          ? 'border-blue-600 dark:border-sky-400 bg-white dark:bg-[#131C2E] text-blue-700 dark:text-sky-300'
+                          : 'border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
                       }`}
                     >
                       μ={preset.val.toFixed(1)} ({preset.label})
@@ -1170,24 +1170,24 @@ export function AMModulationLab() {
           )}
 
           {activeTab === 'sampling' && (
-            <div className="space-y-3 border-t border-slate-100 pt-4">
+            <div className="space-y-3 border-t border-slate-100 dark:border-slate-700/50 pt-4">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                   2. Sampling Branch Controls
                 </span>
-                <span className="rounded bg-blue-50 px-2 py-0.5 font-mono text-[10px] font-semibold text-blue-700">
+                <span className="rounded bg-blue-50 dark:bg-sky-500/12 px-2 py-0.5 font-mono text-[10px] font-semibold text-blue-700 dark:text-sky-300">
                   Parallel Branch
                 </span>
               </div>
 
-              <div className="flex items-center justify-between gap-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-2">
-                <div className="text-xs font-medium text-slate-800">
+              <div className="flex items-center justify-between gap-2 rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] px-3 py-2">
+                <div className="text-xs font-medium text-slate-800 dark:text-slate-200">
                   Experiment Status:{' '}
                   <span
                     className={
                       config.sampling.enabled
-                        ? 'font-semibold text-emerald-700'
-                        : 'font-semibold text-slate-500'
+                        ? 'font-semibold text-emerald-700 dark:text-emerald-300'
+                        : 'font-semibold text-slate-500 dark:text-slate-400'
                     }
                   >
                     {config.sampling.enabled ? 'Active' : 'Stopped'}
@@ -1198,7 +1198,7 @@ export function AMModulationLab() {
                   onClick={() => patchSampling({ enabled: !config.sampling.enabled })}
                   className={`rounded px-2.5 py-1 text-xs font-semibold transition-colors ${
                     config.sampling.enabled
-                      ? 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+                      ? 'border border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
                       : 'bg-blue-600 text-white hover:bg-blue-700'
                   }`}
                 >
@@ -1243,8 +1243,8 @@ export function AMModulationLab() {
               />
 
               <div>
-                <div className="text-xs font-medium text-slate-700 mb-1">Sampling Mode</div>
-                <div className="grid grid-cols-2 gap-1 rounded bg-slate-100 p-0.5">
+                <div className="text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Sampling Mode</div>
+                <div className="grid grid-cols-2 gap-1 rounded bg-slate-100 dark:bg-[#1E293B] p-0.5">
                   {(
                     [
                       { id: 'instantaneous', label: 'Instantaneous' },
@@ -1257,8 +1257,8 @@ export function AMModulationLab() {
                       onClick={() => patchSampling({ samplingMode: sm.id })}
                       className={`rounded px-2 py-1 text-[11px] font-medium ${
                         config.sampling.samplingMode === sm.id
-                          ? 'bg-white text-blue-700 shadow-xs'
-                          : 'text-slate-600'
+                          ? 'bg-white dark:bg-[#131C2E] text-blue-700 dark:text-sky-300 shadow-xs'
+                          : 'text-slate-600 dark:text-slate-400'
                       }`}
                     >
                       {sm.label}
@@ -1268,10 +1268,10 @@ export function AMModulationLab() {
               </div>
 
               <div>
-                <div className="text-xs font-medium text-slate-700 mb-1">
+                <div className="text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                   Reconstruction Preview Method
                 </div>
-                <div className="grid grid-cols-3 gap-1 rounded bg-slate-100 p-0.5">
+                <div className="grid grid-cols-3 gap-1 rounded bg-slate-100 dark:bg-[#1E293B] p-0.5">
                   {(['sinc', 'linear', 'zoh'] as ReconstructionMethod[]).map((rm) => (
                     <button
                       key={rm}
@@ -1279,8 +1279,8 @@ export function AMModulationLab() {
                       onClick={() => patchSampling({ reconstructionMethod: rm })}
                       className={`rounded px-2 py-1 text-[11px] font-medium uppercase ${
                         config.sampling.reconstructionMethod === rm
-                          ? 'bg-white text-blue-700 shadow-xs'
-                          : 'text-slate-600'
+                          ? 'bg-white dark:bg-[#131C2E] text-blue-700 dark:text-sky-300 shadow-xs'
+                          : 'text-slate-600 dark:text-slate-400'
                       }`}
                     >
                       {rm}
@@ -1290,7 +1290,7 @@ export function AMModulationLab() {
               </div>
 
               <div className="space-y-1.5 pt-1">
-                <div className="text-[11px] font-semibold text-slate-600">
+                <div className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">
                   Quick Sampling Presets
                 </div>
                 <div className="grid grid-cols-2 gap-1.5">
@@ -1302,7 +1302,7 @@ export function AMModulationLab() {
                         reconstructionMethod: 'sinc',
                       })
                     }
-                    className="rounded border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-medium text-emerald-800 hover:bg-emerald-100"
+                    className="rounded border border-emerald-200 dark:border-emerald-400/30 bg-emerald-50 dark:bg-emerald-500/12 px-2 py-1 text-[11px] font-medium text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-500/25"
                   >
                     Oversampled (2× Nyq)
                   </button>
@@ -1314,7 +1314,7 @@ export function AMModulationLab() {
                         reconstructionMethod: 'sinc',
                       })
                     }
-                    className="rounded border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-medium text-amber-800 hover:bg-amber-100"
+                    className="rounded border border-amber-200 dark:border-amber-400/30 bg-amber-50 dark:bg-amber-500/12 px-2 py-1 text-[11px] font-medium text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-500/25"
                   >
                     Critical (fs = 2fmax)
                   </button>
@@ -1326,7 +1326,7 @@ export function AMModulationLab() {
                         reconstructionMethod: 'sinc',
                       })
                     }
-                    className="rounded border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] font-medium text-rose-800 hover:bg-rose-100"
+                    className="rounded border border-rose-200 dark:border-rose-400/30 bg-rose-50 dark:bg-rose-500/12 px-2 py-1 text-[11px] font-medium text-rose-800 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-500/25"
                   >
                     Undersampled (Alias)
                   </button>
@@ -1338,7 +1338,7 @@ export function AMModulationLab() {
                         reconstructionMethod: 'sinc',
                       })
                     }
-                    className="rounded border border-rose-300 bg-rose-100 px-2 py-1 text-[11px] font-medium text-rose-900 hover:bg-rose-200"
+                    className="rounded border border-rose-300 dark:border-rose-400/40 bg-rose-100 dark:bg-rose-500/20 px-2 py-1 text-[11px] font-medium text-rose-900 dark:text-rose-200 hover:bg-rose-200 dark:hover:bg-rose-500/30"
                   >
                     Severe Aliasing
                   </button>
@@ -1349,12 +1349,12 @@ export function AMModulationLab() {
 
           {/* STAGE 3 SIDEBAR: COMMUNICATION CHANNEL */}
           {activeTab === 'channel' && (
-            <div className="space-y-3 border-t border-slate-100 pt-4">
+            <div className="space-y-3 border-t border-slate-100 dark:border-slate-700/50 pt-4">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                   3. Communication Channel
                 </span>
-                <span className="rounded bg-blue-50 px-2 py-0.5 font-mono text-[10px] font-semibold text-blue-700">
+                <span className="rounded bg-blue-50 dark:bg-sky-500/12 px-2 py-0.5 font-mono text-[10px] font-semibold text-blue-700 dark:text-sky-300">
                   Stage 3
                 </span>
               </div>
@@ -1454,17 +1454,17 @@ export function AMModulationLab() {
 
           {/* STAGE 4 SIDEBAR: RECEIVER ARCHITECTURE */}
           {activeTab === 'receiver' && (
-            <div className="space-y-3 border-t border-slate-100 pt-4">
+            <div className="space-y-3 border-t border-slate-100 dark:border-slate-700/50 pt-4">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                   4. Receiver Architecture
                 </span>
-                <span className="rounded bg-blue-50 px-2 py-0.5 font-mono text-[10px] font-semibold text-blue-700">
+                <span className="rounded bg-blue-50 dark:bg-sky-500/12 px-2 py-0.5 font-mono text-[10px] font-semibold text-blue-700 dark:text-sky-300">
                   Stage 4
                 </span>
               </div>
 
-              <div className="grid grid-cols-2 gap-1 rounded-md bg-slate-100 p-1">
+              <div className="grid grid-cols-2 gap-1 rounded-md bg-slate-100 dark:bg-[#1E293B] p-1">
                 {(
                   [
                     { id: 'envelope', label: 'Envelope (R·C·Vγ)' },
@@ -1482,8 +1482,8 @@ export function AMModulationLab() {
                     }
                     className={`rounded px-2 py-1 text-xs font-medium transition-colors ${
                       config.receiver.method === rm.id
-                        ? 'bg-white text-blue-700 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
+                        ? 'bg-white dark:bg-[#131C2E] text-blue-700 dark:text-sky-300 shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                     }`}
                   >
                     {rm.label}
@@ -1545,19 +1545,19 @@ export function AMModulationLab() {
                     decimals={0}
                     onChange={(lpfOrder) => patchEnvelope({ lpfOrder })}
                   />
-                  <label className="flex cursor-pointer items-center justify-between gap-2 rounded border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
+                  <label className="flex cursor-pointer items-center justify-between gap-2 rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] px-3 py-2 text-xs text-slate-700 dark:text-slate-300">
                     <span>Receiver AGC Front-End Compensation</span>
                     <input
                       type="checkbox"
                       checked={config.receiver.envelope.agcEnabled}
                       onChange={(e) => patchEnvelope({ agcEnabled: e.target.checked })}
-                      className="h-4 w-4 rounded border-slate-300 text-blue-600"
+                      className="h-4 w-4 rounded border-slate-300 dark:border-slate-600/70 text-blue-600 dark:text-sky-400"
                     />
                   </label>
                 </div>
               ) : (
-                <div className="rounded-md border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600 space-y-2">
-                  <div className="font-semibold text-slate-800">
+                <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3 text-xs text-slate-600 dark:text-slate-400 space-y-2">
+                  <div className="font-semibold text-slate-800 dark:text-slate-200">
                     9-Stage Superheterodyne Active
                   </div>
                   <p className="text-[11px] leading-relaxed">
@@ -1589,10 +1589,10 @@ export function AMModulationLab() {
           {/* Active Signal Flow Summary */}
           <div
             className={`space-y-1.5 text-[11px] text-slate-600 ${
-              activeTab === 'tests' ? '' : 'border-t border-slate-100 pt-3'
+              activeTab === 'tests' ? '' : 'border-t border-slate-100 dark:border-slate-700/50 pt-3'
             }`}
           >
-            <div className="font-semibold uppercase tracking-wider text-slate-500">
+            <div className="font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               Signal Flow Architecture Summary
             </div>
             <div className="font-mono space-y-1">
@@ -1709,7 +1709,7 @@ export function AMModulationLab() {
 
                   {/* Expandable Block Overview across key Superheterodyne Stages */}
                   <div className="space-y-2">
-                    <div className="text-xs font-semibold uppercase tracking-wider text-slate-600">
+                    <div className="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">
                       Expandable Superheterodyne Block Cascade
                     </div>
                     {(() => {
@@ -1799,7 +1799,7 @@ export function AMModulationLab() {
           )}
 
           {activeTab === 'tests' && (
-            <div className="rounded-lg border border-slate-200 bg-white p-5">
+            <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-5 shadow-[var(--card-shadow)]">
               <TestReportPanel
                 title="Conventional AM &amp; Superheterodyne Verification Suite"
                 subtitle="Validates AM sidebands, over-modulation, quadrature null, audio/video links, multi-noise channel effects, sampling/aliasing, and 9-stage superheterodyne recovery."

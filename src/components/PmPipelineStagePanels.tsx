@@ -165,16 +165,16 @@ export function PmAnalysisStagePanel({
   return (
     <div className="space-y-4">
       {/* Stage 1 Header & Calculated Parameters */}
-      <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+      <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-4 space-y-3 shadow-[var(--card-shadow)]">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-700/50 pb-3">
           <div>
             <div className="flex items-center gap-2">
-              <Activity className="h-4 w-4 text-blue-600" />
-              <h2 className="text-sm font-semibold text-slate-900">
+              <Activity className="h-4 w-4 text-blue-600 dark:text-sky-400" />
+              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                 Stage 1: Message Input &amp; Instantaneous Angle Analysis
               </h2>
             </div>
-            <p className="mt-0.5 text-xs text-slate-500">
+            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
               Source: {sourceDesc} · Automatically feeds Stage 2 PM Transmitter (kp ={' '}
               {config.tx.kpRadPerV.toFixed(2)} rad/V, fc = {analysis.carrierFrequencyHz.toFixed(0)} Hz).
             </p>
@@ -182,10 +182,10 @@ export function PmAnalysisStagePanel({
           <span
             className={`rounded border px-2.5 py-1 font-mono text-xs font-semibold ${
               analysis.regime === 'NBPM'
-                ? 'border-sky-200 bg-sky-50 text-sky-800'
+                ? 'border-sky-200 dark:border-sky-400/30 bg-sky-50 dark:bg-sky-500/12 text-sky-800 dark:text-sky-200'
                 : analysis.regime === 'Transition'
-                  ? 'border-amber-200 bg-amber-50 text-amber-800'
-                  : 'border-violet-200 bg-violet-50 text-violet-800'
+                  ? 'border-amber-200 dark:border-amber-400/30 bg-amber-50 dark:bg-amber-500/12 text-amber-800 dark:text-amber-300'
+                  : 'border-violet-200 dark:border-violet-400/30 bg-violet-50 dark:bg-violet-500/12 text-violet-800 dark:text-violet-300'
             }`}
           >
             {analysis.regime} (βp = {analysis.modulationIndexBetaP.toFixed(3)} rad)
@@ -193,72 +193,72 @@ export function PmAnalysisStagePanel({
         </div>
 
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6 font-mono tabular-nums">
-          <div className="rounded border border-slate-200 bg-slate-50/70 p-2.5">
-            <div className="text-[11px] font-sans font-medium text-slate-500">
+          <div className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 p-2.5">
+            <div className="text-[11px] font-sans font-medium text-slate-500 dark:text-slate-400">
               Message Amplitude (Am)
             </div>
-            <div className="mt-0.5 text-sm font-bold text-slate-900">
+            <div className="mt-0.5 text-sm font-bold text-slate-900 dark:text-slate-100">
               {analysis.messageAmplitudeV.toFixed(3)} V
             </div>
-            <div className="text-[10px] text-slate-500">
+            <div className="text-[10px] text-slate-500 dark:text-slate-400">
               RMS {analysis.messageRmsV.toFixed(3)} V
             </div>
           </div>
 
-          <div className="rounded border border-slate-200 bg-slate-50/70 p-2.5">
-            <div className="text-[11px] font-sans font-medium text-slate-500">
+          <div className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 p-2.5">
+            <div className="text-[11px] font-sans font-medium text-slate-500 dark:text-slate-400">
               Message Freq (fm / W)
             </div>
-            <div className="mt-0.5 text-sm font-bold text-slate-900">
+            <div className="mt-0.5 text-sm font-bold text-slate-900 dark:text-slate-100">
               {analysis.messageFrequencyHz.toFixed(1)} Hz
             </div>
-            <div className="text-[10px] text-slate-500">
+            <div className="text-[10px] text-slate-500 dark:text-slate-400">
               BW ≈ {analysis.messageBandwidthHz.toFixed(1)} Hz
             </div>
           </div>
 
-          <div className="rounded border border-violet-200 bg-violet-50/60 p-2.5">
-            <div className="text-[11px] font-sans font-medium text-violet-700">
+          <div className="rounded border border-violet-200 dark:border-violet-400/30 bg-violet-50/60 dark:bg-violet-500/12 p-2.5">
+            <div className="text-[11px] font-sans font-medium text-violet-700 dark:text-violet-300">
               Max Phase Dev (Δφ_max)
             </div>
-            <div className="mt-0.5 text-sm font-bold text-violet-900">
+            <div className="mt-0.5 text-sm font-bold text-violet-900 dark:text-violet-200">
               {analysis.maxPhaseDeviationRad.toFixed(3)} rad
             </div>
-            <div className="text-[10px] text-violet-700">
+            <div className="text-[10px] text-violet-700 dark:text-violet-300">
               {((analysis.maxPhaseDeviationRad * 180) / Math.PI).toFixed(1)}°
             </div>
           </div>
 
-          <div className="rounded border border-amber-200 bg-amber-50/60 p-2.5">
-            <div className="text-[11px] font-sans font-medium text-amber-800">
+          <div className="rounded border border-amber-200 dark:border-amber-400/30 bg-amber-50/60 dark:bg-amber-500/12 p-2.5">
+            <div className="text-[11px] font-sans font-medium text-amber-800 dark:text-amber-300">
               Max Freq Dev (Δf_max)
             </div>
-            <div className="mt-0.5 text-sm font-bold text-amber-900">
+            <div className="mt-0.5 text-sm font-bold text-amber-900 dark:text-amber-200">
               {analysis.maxFreqDeviationHz.toFixed(2)} Hz
             </div>
-            <div className="text-[10px] text-amber-700">(kp/2π)·max|dm/dt|</div>
+            <div className="text-[10px] text-amber-700 dark:text-amber-300">(kp/2π)·max|dm/dt|</div>
           </div>
 
-          <div className="rounded border border-slate-200 bg-slate-50/70 p-2.5">
-            <div className="text-[11px] font-sans font-medium text-slate-500">
+          <div className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 p-2.5">
+            <div className="text-[11px] font-sans font-medium text-slate-500 dark:text-slate-400">
               Carrier Freq (fc)
             </div>
-            <div className="mt-0.5 text-sm font-bold text-slate-900">
+            <div className="mt-0.5 text-sm font-bold text-slate-900 dark:text-slate-100">
               {analysis.carrierFrequencyHz.toFixed(0)} Hz
             </div>
-            <div className="text-[10px] text-slate-500">
+            <div className="text-[10px] text-slate-500 dark:text-slate-400">
               φc = {config.tx.carrierPhaseDeg.toFixed(0)}°
             </div>
           </div>
 
-          <div className="rounded border border-blue-200 bg-blue-50/60 p-2.5">
-            <div className="text-[11px] font-sans font-medium text-blue-700">
+          <div className="rounded border border-blue-200 dark:border-sky-400/30 bg-blue-50/60 dark:bg-sky-500/12 p-2.5">
+            <div className="text-[11px] font-sans font-medium text-blue-700 dark:text-sky-300">
               Modulation Index (βp)
             </div>
-            <div className="mt-0.5 text-sm font-bold text-blue-900">
+            <div className="mt-0.5 text-sm font-bold text-blue-900 dark:text-sky-200">
               {analysis.modulationIndexBetaP.toFixed(3)} rad
             </div>
-            <div className="text-[10px] text-blue-700">
+            <div className="text-[10px] text-blue-700 dark:text-sky-300">
               Carson BW ≈ {analysis.carsonBandwidthHz.toFixed(1)} Hz
             </div>
           </div>
@@ -267,7 +267,7 @@ export function PmAnalysisStagePanel({
 
       {/* 1. Original Message Signal & Spectrum */}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-        <div className="rounded-lg border border-slate-200 bg-white p-3">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
           <PlotlyChart
             height={275}
             data={[
@@ -288,17 +288,17 @@ export function PmAnalysisStagePanel({
           />
         </div>
 
-        <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-2">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 space-y-2 shadow-[var(--card-shadow)]">
           <div className="flex items-center justify-between px-1">
-            <span className="text-xs font-semibold text-slate-800">
+            <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
               Message Magnitude Spectrum |M(f)|
             </span>
-            <div className="flex items-center gap-1 rounded bg-slate-100 p-0.5">
+            <div className="flex items-center gap-1 rounded bg-slate-100 dark:bg-[#1E293B] p-0.5">
               <button
                 type="button"
                 onClick={() => setSpecScale('linear')}
                 className={`rounded px-2 py-0.5 text-[11px] font-medium ${
-                  specScale === 'linear' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                  specScale === 'linear' ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs' : 'text-slate-600 dark:text-slate-400'
                 }`}
               >
                 Linear (V)
@@ -307,7 +307,7 @@ export function PmAnalysisStagePanel({
                 type="button"
                 onClick={() => setSpecScale('db')}
                 className={`rounded px-2 py-0.5 text-[11px] font-medium ${
-                  specScale === 'db' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                  specScale === 'db' ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs' : 'text-slate-600 dark:text-slate-400'
                 }`}
               >
                 Log (dBV)
@@ -341,19 +341,19 @@ export function PmAnalysisStagePanel({
 
       {/* 2. Instantaneous Phase & Message-Dependent Phase Contribution */}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-        <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-2">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 space-y-2 shadow-[var(--card-shadow)]">
           <div className="flex items-center justify-between px-1">
-            <span className="text-xs font-semibold text-slate-800">
+            <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
               B1. Total Instantaneous Phase φ_i(t) = 2π·fc·t + φc + kp·m(t)
             </span>
-            <div className="flex items-center gap-1 rounded bg-slate-100 p-0.5">
+            <div className="flex items-center gap-1 rounded bg-slate-100 dark:bg-[#1E293B] p-0.5">
               <button
                 type="button"
                 onClick={() => setPhaseViewMode('wrapped')}
                 className={`rounded px-2 py-0.5 text-[11px] font-medium ${
                   phaseViewMode === 'wrapped'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600'
+                    ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400'
                 }`}
               >
                 Wrapped [−π, π]
@@ -363,8 +363,8 @@ export function PmAnalysisStagePanel({
                 onClick={() => setPhaseViewMode('unwrapped')}
                 className={`rounded px-2 py-0.5 text-[11px] font-medium ${
                   phaseViewMode === 'unwrapped'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600'
+                    ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400'
                 }`}
               >
                 Unwrapped
@@ -390,7 +390,7 @@ export function PmAnalysisStagePanel({
           />
         </div>
 
-        <div className="rounded-lg border border-slate-200 bg-white p-3">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
           <PlotlyChart
             height={280}
             data={[
@@ -416,7 +416,7 @@ export function PmAnalysisStagePanel({
 
       {/* 3. Phase Deviation & Instantaneous Frequency Deviation */}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-        <div className="rounded-lg border border-slate-200 bg-white p-3">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
           <PlotlyChart
             height={275}
             data={[
@@ -441,7 +441,7 @@ export function PmAnalysisStagePanel({
           />
         </div>
 
-        <div className="rounded-lg border border-slate-200 bg-white p-3">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
           <PlotlyChart
             height={275}
             data={[
@@ -467,7 +467,7 @@ export function PmAnalysisStagePanel({
 
       {/* 4. Instantaneous Frequency & Message Derivative */}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-        <div className="rounded-lg border border-slate-200 bg-white p-3">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
           <PlotlyChart
             height={275}
             data={[
@@ -498,7 +498,7 @@ export function PmAnalysisStagePanel({
           />
         </div>
 
-        <div className="rounded-lg border border-slate-200 bg-white p-3">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
           <PlotlyChart
             height={275}
             data={[
@@ -651,64 +651,64 @@ export function PmTransmitterStagePanel({
   return (
     <div className="space-y-4">
       {/* Stage 2 Summary + Direct vs Indirect Equivalence */}
-      <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+      <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-4 space-y-3 shadow-[var(--card-shadow)]">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-700/50 pb-3">
           <div>
             <div className="flex items-center gap-2">
-              <Radio className="h-4 w-4 text-blue-600" />
-              <h2 className="text-sm font-semibold text-slate-900">
+              <Radio className="h-4 w-4 text-blue-600 dark:text-sky-400" />
+              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                 Stage 2: PM Transmitter ({tx.method === 'direct' ? 'Direct PM Modulator' : 'Indirect VCO-Based PM Modulator'})
               </h2>
             </div>
-            <p className="mt-0.5 text-xs text-slate-500">
+            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
               Both Direct PM and Differentiator + VCO Indirect PM run simultaneously so you can verify exact phase-modulation equivalence and inspect every block.
             </p>
           </div>
-          <span className="rounded border border-emerald-200 bg-emerald-50 px-2.5 py-1 font-mono text-xs font-semibold text-emerald-800">
+          <span className="rounded border border-emerald-200 dark:border-emerald-400/30 bg-emerald-50 dark:bg-emerald-500/12 px-2.5 py-1 font-mono text-xs font-semibold text-emerald-800 dark:text-emerald-300">
             Direct vs Indirect ρ = {tx.directVsIndirectCorrelation.toFixed(5)} · max|Δs| ={' '}
             {tx.directVsIndirectMaxDiffV.toFixed(4)} V
           </span>
         </div>
 
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 font-mono tabular-nums">
-          <div className="rounded border border-slate-200 bg-slate-50/70 p-2.5">
-            <div className="text-[11px] font-sans font-medium text-slate-500">
+          <div className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 p-2.5">
+            <div className="text-[11px] font-sans font-medium text-slate-500 dark:text-slate-400">
               Modulation Index (βp)
             </div>
-            <div className="mt-0.5 text-sm font-bold text-slate-900">
+            <div className="mt-0.5 text-sm font-bold text-slate-900 dark:text-slate-100">
               {tx.betaP.toFixed(3)} rad
             </div>
-            <div className="text-[10px] text-slate-500">kp = {config.tx.kpRadPerV.toFixed(2)} rad/V</div>
+            <div className="text-[10px] text-slate-500 dark:text-slate-400">kp = {config.tx.kpRadPerV.toFixed(2)} rad/V</div>
           </div>
 
-          <div className="rounded border border-slate-200 bg-slate-50/70 p-2.5">
-            <div className="text-[11px] font-sans font-medium text-slate-500">
+          <div className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 p-2.5">
+            <div className="text-[11px] font-sans font-medium text-slate-500 dark:text-slate-400">
               Peak Phase &amp; Freq Dev
             </div>
-            <div className="mt-0.5 text-sm font-bold text-slate-900">
+            <div className="mt-0.5 text-sm font-bold text-slate-900 dark:text-slate-100">
               {tx.peakPhaseDevRad.toFixed(2)} rad · {tx.peakFreqDevHz.toFixed(1)} Hz
             </div>
-            <div className="text-[10px] text-slate-500">fc = {fc.toFixed(0)} Hz</div>
+            <div className="text-[10px] text-slate-500 dark:text-slate-400">fc = {fc.toFixed(0)} Hz</div>
           </div>
 
-          <div className="rounded border border-slate-200 bg-slate-50/70 p-2.5">
-            <div className="text-[11px] font-sans font-medium text-slate-500">
+          <div className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 p-2.5">
+            <div className="text-[11px] font-sans font-medium text-slate-500 dark:text-slate-400">
               Carson Bandwidth
             </div>
-            <div className="mt-0.5 text-sm font-bold text-slate-900">
+            <div className="mt-0.5 text-sm font-bold text-slate-900 dark:text-slate-100">
               {tx.carsonBandwidthHz.toFixed(1)} Hz
             </div>
-            <div className="text-[10px] text-slate-500">2(βp + 1)W</div>
+            <div className="text-[10px] text-slate-500 dark:text-slate-400">2(βp + 1)W</div>
           </div>
 
-          <div className="rounded border border-slate-200 bg-slate-50/70 p-2.5">
-            <div className="text-[11px] font-sans font-medium text-slate-500">
+          <div className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 p-2.5">
+            <div className="text-[11px] font-sans font-medium text-slate-500 dark:text-slate-400">
               Constant Envelope Check
             </div>
-            <div className="mt-0.5 text-sm font-bold text-slate-900">
+            <div className="mt-0.5 text-sm font-bold text-slate-900 dark:text-slate-100">
               {tx.stats.transmitted.peakV.toFixed(3)} V
             </div>
-            <div className="text-[10px] text-slate-500">
+            <div className="text-[10px] text-slate-500 dark:text-slate-400">
               Ripple {tx.envelopeVariationPct.toFixed(2)}%
             </div>
           </div>
@@ -716,31 +716,31 @@ export function PmTransmitterStagePanel({
       </div>
 
       {/* NBPM vs WBPM Dynamic Classification Panel + Presets */}
-      <div className="rounded-lg border border-blue-200 bg-blue-50/60 p-4 space-y-3">
+      <div className="rounded-lg border border-blue-200 dark:border-sky-400/30 bg-blue-50/60 dark:bg-sky-500/12 p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h3 className="text-sm font-semibold text-slate-900">
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
               NBPM vs. WBPM Classification Panel — Active Regime:{' '}
               <span
                 className={
                   tx.regime === 'NBPM'
-                    ? 'text-sky-700'
+                    ? 'text-sky-700 dark:text-sky-300'
                     : tx.regime === 'Transition'
-                      ? 'text-amber-700'
-                      : 'text-violet-700'
+                      ? 'text-amber-700 dark:text-amber-300'
+                      : 'text-violet-700 dark:text-violet-300'
                 }
               >
                 {tx.regime} (βp = {tx.betaP.toFixed(3)} rad)
               </span>
             </h3>
-            <p className="mt-0.5 text-xs text-slate-700">
+            <p className="mt-0.5 text-xs text-slate-700 dark:text-slate-300">
               NBPM vs. WBPM depends strictly on the <span className="font-semibold">modulation index βp = kp·Am</span> (phase deviation depth), <span className="font-semibold">not</span> carrier frequency fc alone. When βp ≪ 1, only J₀ and ±J₁ sidebands carry significant energy (Carson BW ≈ 2fm); as βp grows ≥ 1, higher-order Bessel sidebands Jn(βp) spread widely across fc ± n·fm.
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-600">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">
             Quick βp Presets:
           </span>
           {[
@@ -757,8 +757,8 @@ export function PmTransmitterStagePanel({
               onClick={() => onSelectPresetBeta(preset.beta)}
               className={`rounded border px-2.5 py-1 font-mono text-[11px] font-medium transition ${
                 Math.abs(tx.betaP - preset.beta) < 0.04
-                  ? 'border-blue-600 bg-blue-600 text-white'
-                  : 'border-slate-300 bg-white text-slate-700 hover:border-blue-400'
+                  ? 'border-blue-600 dark:border-sky-400 bg-blue-600 text-white'
+                  : 'border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] text-slate-700 dark:text-slate-300 hover:border-blue-400 dark:hover:border-sky-400/70'
               }`}
             >
               {preset.label}
@@ -769,7 +769,7 @@ export function PmTransmitterStagePanel({
 
       {/* Stage 2 Core Graphs: Message & Gain, Carrier & Phase Dev, Instantaneous Freq, Direct vs Indirect */}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-        <div className="rounded-lg border border-slate-200 bg-white p-3">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
           <PlotlyChart
             height={265}
             data={[
@@ -798,7 +798,7 @@ export function PmTransmitterStagePanel({
           />
         </div>
 
-        <div className="rounded-lg border border-slate-200 bg-white p-3">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
           <PlotlyChart
             height={265}
             data={[
@@ -821,7 +821,7 @@ export function PmTransmitterStagePanel({
           />
         </div>
 
-        <div className="rounded-lg border border-slate-200 bg-white p-3">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
           <PlotlyChart
             height={265}
             data={[
@@ -850,7 +850,7 @@ export function PmTransmitterStagePanel({
           />
         </div>
 
-        <div className="rounded-lg border border-slate-200 bg-white p-3">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
           <PlotlyChart
             height={265}
             data={[
@@ -882,17 +882,17 @@ export function PmTransmitterStagePanel({
 
       {/* Direct PM vs Indirect VCO-Based PM Waveform Overlay + Spectrum */}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-        <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-2">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 space-y-2 shadow-[var(--card-shadow)]">
           <div className="flex items-center justify-between px-1">
-            <span className="text-xs font-semibold text-slate-800">
+            <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
               5. Direct PM Output vs. Indirect (VCO-Based) PM Output
             </span>
-            <label className="flex items-center gap-1.5 text-[11px] font-medium text-slate-700 cursor-pointer">
+            <label className="flex items-center gap-1.5 text-[11px] font-medium text-slate-700 dark:text-slate-300 cursor-pointer">
               <input
                 type="checkbox"
                 checked={zoomRf}
                 onChange={(e) => setZoomRf(e.target.checked)}
-                className="rounded border-slate-300 text-blue-600"
+                className="rounded border-slate-300 dark:border-slate-600/70 text-blue-600 dark:text-sky-400"
               />
               <span>Zoom RF Cycles</span>
             </label>
@@ -924,18 +924,18 @@ export function PmTransmitterStagePanel({
           />
         </div>
 
-        <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-2">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 space-y-2 shadow-[var(--card-shadow)]">
           <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-            <span className="text-xs font-semibold text-slate-800">
+            <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
               6. PM Passband Magnitude Spectrum (Direct, Indirect &amp; Selected TX)
             </span>
             <div className="flex items-center gap-1.5">
-              <div className="flex items-center gap-0.5 rounded bg-slate-100 p-0.5">
+              <div className="flex items-center gap-0.5 rounded bg-slate-100 dark:bg-[#1E293B] p-0.5">
                 <button
                   type="button"
                   onClick={() => setSpecDomain('double')}
                   className={`rounded px-2 py-0.5 text-[10px] font-medium ${
-                    specDomain === 'double' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                    specDomain === 'double' ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs' : 'text-slate-600 dark:text-slate-400'
                   }`}
                 >
                   Double-Sided
@@ -944,18 +944,18 @@ export function PmTransmitterStagePanel({
                   type="button"
                   onClick={() => setSpecDomain('single')}
                   className={`rounded px-2 py-0.5 text-[10px] font-medium ${
-                    specDomain === 'single' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                    specDomain === 'single' ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs' : 'text-slate-600 dark:text-slate-400'
                   }`}
                 >
                   Single-Sided
                 </button>
               </div>
-              <div className="flex items-center gap-0.5 rounded bg-slate-100 p-0.5">
+              <div className="flex items-center gap-0.5 rounded bg-slate-100 dark:bg-[#1E293B] p-0.5">
                 <button
                   type="button"
                   onClick={() => setSpecScale('linear')}
                   className={`rounded px-2 py-0.5 text-[10px] font-medium ${
-                    specScale === 'linear' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                    specScale === 'linear' ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs' : 'text-slate-600 dark:text-slate-400'
                   }`}
                 >
                   Linear
@@ -964,7 +964,7 @@ export function PmTransmitterStagePanel({
                   type="button"
                   onClick={() => setSpecScale('db')}
                   className={`rounded px-2 py-0.5 text-[10px] font-medium ${
-                    specScale === 'db' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                    specScale === 'db' ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs' : 'text-slate-600 dark:text-slate-400'
                   }`}
                 >
                   dBV
@@ -1013,13 +1013,13 @@ export function PmTransmitterStagePanel({
 
       {/* Bessel Sideband Distribution (for sinusoidal PM) */}
       {isSingleSinusoid && (
-        <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-3">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-4 space-y-3 shadow-[var(--card-shadow)]">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="text-sm font-semibold text-slate-900">
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                 Bessel Function Sideband Distribution — Ac·|Jn(βp)| (βp = {tx.betaP.toFixed(3)})
               </h3>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-500 dark:text-slate-400">
                 Carrier J₀ null targets occur near βp ≈ {KNOWN_J0_NULL_BETAS.map((b) => b.toFixed(2)).join(', ')}. Active carrier component: {tx.besselCarrierAmpV.toFixed(3)} V.
               </p>
             </div>
@@ -1036,9 +1036,9 @@ export function PmTransmitterStagePanel({
               }}
             />
 
-            <div className="max-h-60 overflow-y-auto rounded border border-slate-200">
-              <table className="min-w-full divide-y divide-slate-200 text-xs font-mono tabular-nums">
-                <thead className="sticky top-0 bg-slate-50 text-left text-[10px] font-semibold uppercase text-slate-600">
+            <div className="max-h-60 overflow-y-auto rounded border border-slate-200 dark:border-slate-700/60">
+              <table className="min-w-full divide-y divide-slate-200 dark:divide-slate-700/60 text-xs font-mono tabular-nums">
+                <thead className="sticky top-0 bg-slate-50 dark:bg-[#162033] text-left text-[10px] font-semibold uppercase text-slate-600 dark:text-slate-400">
                   <tr>
                     <th className="px-3 py-2">Order n</th>
                     <th className="px-3 py-2">Jn(βp)</th>
@@ -1046,13 +1046,13 @@ export function PmTransmitterStagePanel({
                     <th className="px-3 py-2">Freqs (Hz)</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-700/50">
                   {tx.besselRows.map((row) => (
                     <tr key={row.order}>
-                      <td className="px-3 py-1.5 font-semibold text-slate-800">n = {row.order}</td>
-                      <td className="px-3 py-1.5 text-slate-700">{row.jn.toFixed(4)}</td>
-                      <td className="px-3 py-1.5 text-slate-900">{row.amplitudeV.toFixed(4)}</td>
-                      <td className="px-3 py-1.5 text-slate-600">
+                      <td className="px-3 py-1.5 font-semibold text-slate-800 dark:text-slate-200">n = {row.order}</td>
+                      <td className="px-3 py-1.5 text-slate-700 dark:text-slate-300">{row.jn.toFixed(4)}</td>
+                      <td className="px-3 py-1.5 text-slate-900 dark:text-slate-100">{row.amplitudeV.toFixed(4)}</td>
+                      <td className="px-3 py-1.5 text-slate-600 dark:text-slate-400">
                         {row.order === 0
                           ? `${row.upperFreqHz.toFixed(0)}`
                           : `${row.lowerFreqHz.toFixed(0)}, ${row.upperFreqHz.toFixed(0)}`}
@@ -1069,8 +1069,8 @@ export function PmTransmitterStagePanel({
       {/* Expandable Processing Blocks: Direct PM & Indirect VCO PM */}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
         <div className="space-y-2.5">
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-600">
-            <Layers className="h-3.5 w-3.5 text-blue-600" />
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">
+            <Layers className="h-3.5 w-3.5 text-blue-600 dark:text-sky-400" />
             <span>Direct PM Modulator Blocks</span>
           </div>
 
@@ -1161,8 +1161,8 @@ export function PmTransmitterStagePanel({
         </div>
 
         <div className="space-y-2.5">
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-600">
-            <Layers className="h-3.5 w-3.5 text-cyan-600" />
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">
+            <Layers className="h-3.5 w-3.5 text-cyan-600 dark:text-cyan-400" />
             <span>Indirect PM Modulator (VCO-Based) Blocks</span>
           </div>
 
@@ -1347,53 +1347,53 @@ export function PmChannelStagePanel({
 
   return (
     <div className="space-y-4">
-      <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+      <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-4 space-y-3 shadow-[var(--card-shadow)]">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-700/50 pb-3">
           <div>
-            <h2 className="text-sm font-semibold text-slate-900">
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
               Stage 3: PM Communication Channel (TX Output s_tx(t) → Both Receivers r(t))
             </h2>
-            <p className="mt-0.5 text-xs text-slate-500">
+            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
               Real channel propagation DSP: gain/attenuation, passband bandwidth limit, phase distortion, frequency drift, AWGN, thermal noise (kTB), impulse noise, and narrowband interference.
             </p>
           </div>
-          <span className="rounded border border-slate-200 bg-slate-50 px-2.5 py-1 font-mono text-xs font-medium text-slate-700">
+          <span className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] px-2.5 py-1 font-mono text-xs font-medium text-slate-700 dark:text-slate-300">
             {channel.mode === 'ideal' ? 'IDEAL CHANNEL' : 'IMPAIRED CHANNEL'}
           </span>
         </div>
 
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6 font-mono tabular-nums">
-          <div className="rounded border border-slate-200 bg-slate-50/70 p-2.5">
-            <div className="text-[11px] font-sans font-medium text-slate-500">Signal Power (TX→RX)</div>
-            <div className="mt-0.5 text-xs font-bold text-slate-900">
+          <div className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 p-2.5">
+            <div className="text-[11px] font-sans font-medium text-slate-500 dark:text-slate-400">Signal Power (TX→RX)</div>
+            <div className="mt-0.5 text-xs font-bold text-slate-900 dark:text-slate-100">
               {fmtPower(ch.transmittedPowerW)} → {fmtPower(channel.stats.finalOutput.meanPowerW)}
             </div>
           </div>
-          <div className="rounded border border-slate-200 bg-slate-50/70 p-2.5">
-            <div className="text-[11px] font-sans font-medium text-slate-500">Total Noise Power</div>
-            <div className="mt-0.5 text-xs font-bold text-slate-900">{fmtPower(ch.noisePowerW)}</div>
+          <div className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 p-2.5">
+            <div className="text-[11px] font-sans font-medium text-slate-500 dark:text-slate-400">Total Noise Power</div>
+            <div className="mt-0.5 text-xs font-bold text-slate-900 dark:text-slate-100">{fmtPower(ch.noisePowerW)}</div>
           </div>
-          <div className="rounded border border-slate-200 bg-slate-50/70 p-2.5">
-            <div className="text-[11px] font-sans font-medium text-slate-500">Input SNR</div>
-            <div className="mt-0.5 text-xs font-bold text-slate-900">
+          <div className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 p-2.5">
+            <div className="text-[11px] font-sans font-medium text-slate-500 dark:text-slate-400">Input SNR</div>
+            <div className="mt-0.5 text-xs font-bold text-slate-900 dark:text-slate-100">
               {Number.isFinite(ch.inputSnrDb) ? `${ch.inputSnrDb.toFixed(2)} dB` : 'Noise-Free'}
             </div>
           </div>
-          <div className="rounded border border-slate-200 bg-slate-50/70 p-2.5">
-            <div className="text-[11px] font-sans font-medium text-slate-500">Output SNR</div>
-            <div className="mt-0.5 text-xs font-bold text-slate-900">
+          <div className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 p-2.5">
+            <div className="text-[11px] font-sans font-medium text-slate-500 dark:text-slate-400">Output SNR</div>
+            <div className="mt-0.5 text-xs font-bold text-slate-900 dark:text-slate-100">
               {Number.isFinite(ch.outputSnrDb) ? `${ch.outputSnrDb.toFixed(2)} dB` : 'Noise-Free'}
             </div>
           </div>
-          <div className="rounded border border-slate-200 bg-slate-50/70 p-2.5">
-            <div className="text-[11px] font-sans font-medium text-slate-500">Channel Bandwidth</div>
-            <div className="mt-0.5 text-xs font-bold text-slate-900">
+          <div className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 p-2.5">
+            <div className="text-[11px] font-sans font-medium text-slate-500 dark:text-slate-400">Channel Bandwidth</div>
+            <div className="mt-0.5 text-xs font-bold text-slate-900 dark:text-slate-100">
               {Number.isFinite(ch.effectiveBandwidthHz) ? `${ch.effectiveBandwidthHz.toFixed(0)} Hz` : 'Unlimited'}
             </div>
           </div>
-          <div className="rounded border border-slate-200 bg-slate-50/70 p-2.5">
-            <div className="text-[11px] font-sans font-medium text-slate-500">Gain / Phase / Drift</div>
-            <div className="mt-0.5 text-xs font-bold text-slate-900">
+          <div className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 p-2.5">
+            <div className="text-[11px] font-sans font-medium text-slate-500 dark:text-slate-400">Gain / Phase / Drift</div>
+            <div className="mt-0.5 text-xs font-bold text-slate-900 dark:text-slate-100">
               {ch.effectiveGain.toFixed(2)}× · {ch.phaseDistortionDeg.toFixed(0)}° ·{' '}
               {channel.channelFreqOffsetHz.toFixed(0)} Hz
             </div>
@@ -1403,7 +1403,7 @@ export function PmChannelStagePanel({
 
       {/* Main Channel Plots: Time Overlay, Noise Breakdown, Spectrum Overlay */}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-        <div className="rounded-lg border border-slate-200 bg-white p-3">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
           <PlotlyChart
             height={275}
             data={[
@@ -1432,7 +1432,7 @@ export function PmChannelStagePanel({
           />
         </div>
 
-        <div className="rounded-lg border border-slate-200 bg-white p-3">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
           <PlotlyChart
             height={275}
             data={noiseData}
@@ -1447,7 +1447,7 @@ export function PmChannelStagePanel({
         </div>
       </div>
 
-      <div className="rounded-lg border border-slate-200 bg-white p-3">
+      <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
         <PlotlyChart
           height={275}
           data={[
@@ -1478,8 +1478,8 @@ export function PmChannelStagePanel({
 
       {/* Sequential Channel Stage Blocks */}
       <div className="space-y-2.5">
-        <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-600">
-          <Layers className="h-3.5 w-3.5 text-blue-600" />
+        <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">
+          <Layers className="h-3.5 w-3.5 text-blue-600 dark:text-sky-400" />
           <span>Channel Stage-by-Stage Signals (Time &amp; Spectrum After Every Block)</span>
         </div>
 
@@ -1732,23 +1732,23 @@ export function PmPllReceiverPanel({
   return (
     <div className="space-y-4">
       {/* PLL Telemetry Banner */}
-      <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-4 space-y-3">
+      <div className="rounded-lg border border-emerald-200 dark:border-emerald-400/30 bg-emerald-50/70 dark:bg-emerald-500/15 p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             {tm.locked ? (
-              <Lock className="h-4 w-4 text-emerald-700" />
+              <Lock className="h-4 w-4 text-emerald-700 dark:text-emerald-300" />
             ) : (
-              <Unlock className="h-4 w-4 text-amber-700" />
+              <Unlock className="h-4 w-4 text-amber-700 dark:text-amber-300" />
             )}
-            <h2 className="text-sm font-semibold text-slate-900">
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
               Receiver A: Closed-Loop PLL Phase Demodulator
             </h2>
           </div>
           <span
             className={`inline-flex items-center gap-1 rounded border px-2.5 py-0.5 font-mono text-[11px] font-semibold ${
               tm.locked
-                ? 'border-emerald-300 bg-emerald-100 text-emerald-900'
-                : 'border-amber-300 bg-amber-100 text-amber-900'
+                ? 'border-emerald-300 dark:border-emerald-400/40 bg-emerald-100 dark:bg-emerald-500/20 text-emerald-900 dark:text-emerald-200'
+                : 'border-amber-300 dark:border-amber-400/40 bg-amber-100 dark:bg-amber-500/20 text-amber-900 dark:text-amber-200'
             }`}
           >
             {tm.locked && <CheckCircle2 className="h-3 w-3" />}
@@ -1757,36 +1757,36 @@ export function PmPllReceiverPanel({
         </div>
 
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6 font-mono text-xs tabular-nums">
-          <div className="rounded border border-emerald-200 bg-white p-2">
-            <div className="text-[10px] text-slate-500">Estimated Carrier f̂_c</div>
-            <div className="font-bold text-slate-900">{tm.estimatedCarrierFreqHz.toFixed(2)} Hz</div>
-            <div className="text-[10px] text-slate-500">Target {tm.targetRxFreqHz.toFixed(1)} Hz</div>
+          <div className="rounded border border-emerald-200 dark:border-emerald-400/30 bg-white dark:bg-[#131C2E] p-2">
+            <div className="text-[10px] text-slate-500 dark:text-slate-400">Estimated Carrier f̂_c</div>
+            <div className="font-bold text-slate-900 dark:text-slate-100">{tm.estimatedCarrierFreqHz.toFixed(2)} Hz</div>
+            <div className="text-[10px] text-slate-500 dark:text-slate-400">Target {tm.targetRxFreqHz.toFixed(1)} Hz</div>
           </div>
-          <div className="rounded border border-emerald-200 bg-white p-2">
-            <div className="text-[10px] text-slate-500">Estimated Phase φ̂₀</div>
-            <div className="font-bold text-slate-900">{tm.estimatedPhaseDeg.toFixed(1)}°</div>
-            <div className="text-[10px] text-slate-500">Init {config.pll.initialPhaseDeg.toFixed(0)}°</div>
+          <div className="rounded border border-emerald-200 dark:border-emerald-400/30 bg-white dark:bg-[#131C2E] p-2">
+            <div className="text-[10px] text-slate-500 dark:text-slate-400">Estimated Phase φ̂₀</div>
+            <div className="font-bold text-slate-900 dark:text-slate-100">{tm.estimatedPhaseDeg.toFixed(1)}°</div>
+            <div className="text-[10px] text-slate-500 dark:text-slate-400">Init {config.pll.initialPhaseDeg.toFixed(0)}°</div>
           </div>
-          <div className="rounded border border-emerald-200 bg-white p-2">
-            <div className="text-[10px] text-slate-500">Residual Freq Error</div>
-            <div className="font-bold text-slate-900">{tm.residualFreqErrorHz.toFixed(2)} Hz</div>
+          <div className="rounded border border-emerald-200 dark:border-emerald-400/30 bg-white dark:bg-[#131C2E] p-2">
+            <div className="text-[10px] text-slate-500 dark:text-slate-400">Residual Freq Error</div>
+            <div className="font-bold text-slate-900 dark:text-slate-100">{tm.residualFreqErrorHz.toFixed(2)} Hz</div>
           </div>
-          <div className="rounded border border-emerald-200 bg-white p-2">
-            <div className="text-[10px] text-slate-500">Residual Phase Error</div>
-            <div className="font-bold text-slate-900">{tm.residualPhaseErrorDeg.toFixed(2)}°</div>
+          <div className="rounded border border-emerald-200 dark:border-emerald-400/30 bg-white dark:bg-[#131C2E] p-2">
+            <div className="text-[10px] text-slate-500 dark:text-slate-400">Residual Phase Error</div>
+            <div className="font-bold text-slate-900 dark:text-slate-100">{tm.residualPhaseErrorDeg.toFixed(2)}°</div>
           </div>
-          <div className="rounded border border-emerald-200 bg-white p-2">
-            <div className="text-[10px] text-slate-500">Steady Corr (ρ) / SNR</div>
-            <div className="font-bold text-emerald-700">
+          <div className="rounded border border-emerald-200 dark:border-emerald-400/30 bg-white dark:bg-[#131C2E] p-2">
+            <div className="text-[10px] text-slate-500 dark:text-slate-400">Steady Corr (ρ) / SNR</div>
+            <div className="font-bold text-emerald-700 dark:text-emerald-300">
               {pll.metrics.steadyCorrelation.toFixed(4)} ·{' '}
               {Number.isFinite(pll.metrics.steadyOutputSnrDb)
                 ? `${pll.metrics.steadyOutputSnrDb.toFixed(1)} dB`
                 : '∞'}
             </div>
           </div>
-          <div className="rounded border border-emerald-200 bg-white p-2">
-            <div className="text-[10px] text-slate-500">MSE / RMSE / Acq</div>
-            <div className="font-bold text-slate-900">
+          <div className="rounded border border-emerald-200 dark:border-emerald-400/30 bg-white dark:bg-[#131C2E] p-2">
+            <div className="text-[10px] text-slate-500 dark:text-slate-400">MSE / RMSE / Acq</div>
+            <div className="font-bold text-slate-900 dark:text-slate-100">
               {pll.metrics.rmse.toFixed(4)} V ·{' '}
               {tm.acquisitionTimeMs !== null ? `${tm.acquisitionTimeMs.toFixed(1)} ms` : '—'}
             </div>
@@ -1826,7 +1826,7 @@ export function PmPllReceiverPanel({
 
       {/* PLL Internal Loop & Demodulation Plots */}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-        <div className="rounded-lg border border-slate-200 bg-white p-3">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
           <PlotlyChart
             height={265}
             data={[
@@ -1855,7 +1855,7 @@ export function PmPllReceiverPanel({
           />
         </div>
 
-        <div className="rounded-lg border border-slate-200 bg-white p-3">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
           <PlotlyChart
             height={265}
             data={[
@@ -1884,7 +1884,7 @@ export function PmPllReceiverPanel({
           />
         </div>
 
-        <div className="rounded-lg border border-slate-200 bg-white p-3">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
           <PlotlyChart
             height={265}
             data={[
@@ -1915,7 +1915,7 @@ export function PmPllReceiverPanel({
           />
         </div>
 
-        <div className="rounded-lg border border-slate-200 bg-white p-3">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
           <PlotlyChart
             height={265}
             data={[
@@ -1936,7 +1936,7 @@ export function PmPllReceiverPanel({
           />
         </div>
 
-        <div className="rounded-lg border border-slate-200 bg-white p-3">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
           <PlotlyChart
             height={265}
             data={[
@@ -1965,7 +1965,7 @@ export function PmPllReceiverPanel({
           />
         </div>
 
-        <div className="rounded-lg border border-slate-200 bg-white p-3">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
           <PlotlyChart
             height={265}
             data={[
@@ -1995,7 +1995,7 @@ export function PmPllReceiverPanel({
         </div>
       </div>
 
-      <div className="rounded-lg border border-slate-200 bg-white p-3">
+      <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
         <PlotlyChart
           height={280}
           data={[
@@ -2026,8 +2026,8 @@ export function PmPllReceiverPanel({
 
       {/* Expandable PLL Block Outputs */}
       <div className="space-y-2.5">
-        <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-600">
-          <Layers className="h-3.5 w-3.5 text-emerald-600" />
+        <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">
+          <Layers className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
           <span>Expandable PLL Stage-by-Stage Block Outputs</span>
         </div>
 
@@ -2223,51 +2223,51 @@ export function PmDiscReceiverPanel({
 
   return (
     <div className="space-y-4">
-      <div className="rounded-lg border border-pink-200 bg-pink-50/70 p-4 space-y-3">
+      <div className="rounded-lg border border-pink-200 dark:border-pink-400/30 bg-pink-50/70 dark:bg-pink-500/15 p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Sliders className="h-4 w-4 text-pink-700" />
-            <h2 className="text-sm font-semibold text-slate-900">
+            <Sliders className="h-4 w-4 text-pink-700 dark:text-pink-300" />
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
               Receiver B: Differentiator + FM Discriminator + Integrator &amp; DC Restoration
             </h2>
           </div>
-          <span className="rounded border border-pink-200 bg-white px-2.5 py-0.5 font-mono text-[11px] font-semibold text-pink-800">
+          <span className="rounded border border-pink-200 dark:border-pink-400/30 bg-white dark:bg-[#131C2E] px-2.5 py-0.5 font-mono text-[11px] font-semibold text-pink-800 dark:text-pink-300">
             Corr ρ = {disc.metrics.correlation.toFixed(4)} · RMSE = {disc.metrics.rmse.toFixed(4)} V
           </span>
         </div>
 
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6 font-mono text-xs tabular-nums">
-          <div className="rounded border border-pink-200 bg-white p-2">
-            <div className="text-[10px] text-slate-500">Correlation (ρ)</div>
-            <div className="font-bold text-pink-700">{disc.metrics.correlation.toFixed(4)}</div>
+          <div className="rounded border border-pink-200 dark:border-pink-400/30 bg-white dark:bg-[#131C2E] p-2">
+            <div className="text-[10px] text-slate-500 dark:text-slate-400">Correlation (ρ)</div>
+            <div className="font-bold text-pink-700 dark:text-pink-300">{disc.metrics.correlation.toFixed(4)}</div>
           </div>
-          <div className="rounded border border-pink-200 bg-white p-2">
-            <div className="text-[10px] text-slate-500">RMSE / MSE</div>
-            <div className="font-bold text-slate-900">{disc.metrics.rmse.toFixed(4)} V</div>
+          <div className="rounded border border-pink-200 dark:border-pink-400/30 bg-white dark:bg-[#131C2E] p-2">
+            <div className="text-[10px] text-slate-500 dark:text-slate-400">RMSE / MSE</div>
+            <div className="font-bold text-slate-900 dark:text-slate-100">{disc.metrics.rmse.toFixed(4)} V</div>
           </div>
-          <div className="rounded border border-pink-200 bg-white p-2">
-            <div className="text-[10px] text-slate-500">Output SNR</div>
-            <div className="font-bold text-slate-900">
+          <div className="rounded border border-pink-200 dark:border-pink-400/30 bg-white dark:bg-[#131C2E] p-2">
+            <div className="text-[10px] text-slate-500 dark:text-slate-400">Output SNR</div>
+            <div className="font-bold text-slate-900 dark:text-slate-100">
               {Number.isFinite(disc.metrics.outputSnrDb)
                 ? `${disc.metrics.outputSnrDb.toFixed(1)} dB`
                 : '∞'}
             </div>
           </div>
-          <div className="rounded border border-pink-200 bg-white p-2">
-            <div className="text-[10px] text-slate-500">Detected fc</div>
-            <div className="font-bold text-slate-900">
+          <div className="rounded border border-pink-200 dark:border-pink-400/30 bg-white dark:bg-[#131C2E] p-2">
+            <div className="text-[10px] text-slate-500 dark:text-slate-400">Detected fc</div>
+            <div className="font-bold text-slate-900 dark:text-slate-100">
               {disc.metrics.estimatedCarrierFreqHz.toFixed(1)} Hz
             </div>
           </div>
-          <div className="rounded border border-pink-200 bg-white p-2">
-            <div className="text-[10px] text-slate-500">Peak Δf̂ Detected</div>
-            <div className="font-bold text-slate-900">
+          <div className="rounded border border-pink-200 dark:border-pink-400/30 bg-white dark:bg-[#131C2E] p-2">
+            <div className="text-[10px] text-slate-500 dark:text-slate-400">Peak Δf̂ Detected</div>
+            <div className="font-bold text-slate-900 dark:text-slate-100">
               {disc.metrics.peakDetectedFreqDevHz.toFixed(1)} Hz
             </div>
           </div>
-          <div className="rounded border border-pink-200 bg-white p-2">
-            <div className="text-[10px] text-slate-500">Recovery Delay</div>
-            <div className="font-bold text-slate-900">{disc.metrics.recoveryDelayMs.toFixed(2)} ms</div>
+          <div className="rounded border border-pink-200 dark:border-pink-400/30 bg-white dark:bg-[#131C2E] p-2">
+            <div className="text-[10px] text-slate-500 dark:text-slate-400">Recovery Delay</div>
+            <div className="font-bold text-slate-900 dark:text-slate-100">{disc.metrics.recoveryDelayMs.toFixed(2)} ms</div>
           </div>
         </div>
       </div>
@@ -2304,7 +2304,7 @@ export function PmDiscReceiverPanel({
 
       {/* Stage-by-Stage Discriminator Plots */}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-        <div className="rounded-lg border border-slate-200 bg-white p-3">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
           <PlotlyChart
             height={265}
             data={[
@@ -2333,7 +2333,7 @@ export function PmDiscReceiverPanel({
           />
         </div>
 
-        <div className="rounded-lg border border-slate-200 bg-white p-3">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
           <PlotlyChart
             height={265}
             data={[
@@ -2362,7 +2362,7 @@ export function PmDiscReceiverPanel({
           />
         </div>
 
-        <div className="rounded-lg border border-slate-200 bg-white p-3">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
           <PlotlyChart
             height={265}
             data={[
@@ -2391,7 +2391,7 @@ export function PmDiscReceiverPanel({
           />
         </div>
 
-        <div className="rounded-lg border border-slate-200 bg-white p-3">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
           <PlotlyChart
             height={265}
             data={[
@@ -2421,7 +2421,7 @@ export function PmDiscReceiverPanel({
         </div>
       </div>
 
-      <div className="rounded-lg border border-slate-200 bg-white p-3">
+      <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
         <PlotlyChart
           height={280}
           data={[
@@ -2452,8 +2452,8 @@ export function PmDiscReceiverPanel({
 
       {/* Expandable Discriminator Block Outputs */}
       <div className="space-y-2.5">
-        <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-600">
-          <Layers className="h-3.5 w-3.5 text-pink-600" />
+        <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">
+          <Layers className="h-3.5 w-3.5 text-pink-600 dark:text-pink-400" />
           <span>Expandable Differentiator + FM Discriminator Block Outputs</span>
         </div>
 
@@ -2644,88 +2644,88 @@ export function PmReceiverComparisonPanel({
 
   return (
     <div className="space-y-4">
-      <div className="rounded-lg border border-blue-200 bg-blue-50/70 p-4 space-y-2">
+      <div className="rounded-lg border border-blue-200 dark:border-sky-400/30 bg-blue-50/70 dark:bg-sky-500/15 p-4 space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <GitCompare className="h-4 w-4 text-blue-700" />
-            <h2 className="text-sm font-semibold text-slate-900">
+            <GitCompare className="h-4 w-4 text-blue-700 dark:text-sky-300" />
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
               Parallel Receiver Comparison — PLL Demodulator vs. Differentiator + FM Discriminator
             </h2>
           </div>
-          <span className="rounded border border-blue-200 bg-white px-2.5 py-0.5 font-mono text-[11px] font-semibold text-blue-800">
+          <span className="rounded border border-blue-200 dark:border-sky-400/30 bg-white dark:bg-[#131C2E] px-2.5 py-0.5 font-mono text-[11px] font-semibold text-blue-800 dark:text-sky-300">
             Shared Input r(t) · PLL {pll.telemetry.lockStatusLabel}
           </span>
         </div>
-        <p className="text-xs text-slate-700">
+        <p className="text-xs text-slate-700 dark:text-slate-300">
           Both receivers process the exact same impaired Channel output r(t) in parallel and are evaluated against Stage 1 original message m(t) over identical measurement intervals.
         </p>
       </div>
 
       {/* Metrics Comparison Table */}
-      <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
-        <table className="min-w-full divide-y divide-slate-200 text-xs">
-          <thead className="bg-slate-50 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-600">
+      <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] shadow-[var(--card-shadow)]">
+        <table className="min-w-full divide-y divide-slate-200 dark:divide-slate-700/60 text-xs">
+          <thead className="bg-slate-50 dark:bg-[#162033] text-left text-[11px] font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">
             <tr>
               <th className="px-4 py-2.5">Performance Metric</th>
-              <th className="px-4 py-2.5 text-emerald-700">PLL Demodulator (Full Window)</th>
-              <th className="px-4 py-2.5 text-teal-700">PLL (Post-Acquisition Steady State)</th>
-              <th className="px-4 py-2.5 text-pink-700">Differentiator + FM Discriminator</th>
+              <th className="px-4 py-2.5 text-emerald-700 dark:text-emerald-300">PLL Demodulator (Full Window)</th>
+              <th className="px-4 py-2.5 text-teal-700 dark:text-teal-300">PLL (Post-Acquisition Steady State)</th>
+              <th className="px-4 py-2.5 text-pink-700 dark:text-pink-300">Differentiator + FM Discriminator</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100 font-mono tabular-nums">
+          <tbody className="divide-y divide-slate-100 dark:divide-slate-700/50 font-mono tabular-nums">
             <tr>
-              <td className="px-4 py-2 font-sans font-medium text-slate-700">Mean Squared Error (MSE)</td>
-              <td className="px-4 py-2 text-slate-900">{pll.metrics.mse.toExponential(3)} V²</td>
-              <td className="px-4 py-2 text-slate-900">{pll.metrics.steadyMse.toExponential(3)} V²</td>
-              <td className="px-4 py-2 text-slate-900">{disc.metrics.mse.toExponential(3)} V²</td>
+              <td className="px-4 py-2 font-sans font-medium text-slate-700 dark:text-slate-300">Mean Squared Error (MSE)</td>
+              <td className="px-4 py-2 text-slate-900 dark:text-slate-100">{pll.metrics.mse.toExponential(3)} V²</td>
+              <td className="px-4 py-2 text-slate-900 dark:text-slate-100">{pll.metrics.steadyMse.toExponential(3)} V²</td>
+              <td className="px-4 py-2 text-slate-900 dark:text-slate-100">{disc.metrics.mse.toExponential(3)} V²</td>
             </tr>
             <tr>
-              <td className="px-4 py-2 font-sans font-medium text-slate-700">Root Mean Squared Error (RMSE)</td>
-              <td className="px-4 py-2 text-slate-900">{pll.metrics.rmse.toFixed(4)} V</td>
-              <td className="px-4 py-2 text-slate-900">{pll.metrics.steadyRmse.toFixed(4)} V</td>
-              <td className="px-4 py-2 text-slate-900">{disc.metrics.rmse.toFixed(4)} V</td>
+              <td className="px-4 py-2 font-sans font-medium text-slate-700 dark:text-slate-300">Root Mean Squared Error (RMSE)</td>
+              <td className="px-4 py-2 text-slate-900 dark:text-slate-100">{pll.metrics.rmse.toFixed(4)} V</td>
+              <td className="px-4 py-2 text-slate-900 dark:text-slate-100">{pll.metrics.steadyRmse.toFixed(4)} V</td>
+              <td className="px-4 py-2 text-slate-900 dark:text-slate-100">{disc.metrics.rmse.toFixed(4)} V</td>
             </tr>
             <tr>
-              <td className="px-4 py-2 font-sans font-medium text-slate-700">Correlation Coefficient (ρ)</td>
-              <td className="px-4 py-2 font-semibold text-emerald-700">
+              <td className="px-4 py-2 font-sans font-medium text-slate-700 dark:text-slate-300">Correlation Coefficient (ρ)</td>
+              <td className="px-4 py-2 font-semibold text-emerald-700 dark:text-emerald-300">
                 {pll.metrics.correlation.toFixed(4)}
               </td>
-              <td className="px-4 py-2 font-semibold text-teal-700">
+              <td className="px-4 py-2 font-semibold text-teal-700 dark:text-teal-300">
                 {pll.metrics.steadyCorrelation.toFixed(4)}
               </td>
-              <td className="px-4 py-2 font-semibold text-pink-700">
+              <td className="px-4 py-2 font-semibold text-pink-700 dark:text-pink-300">
                 {disc.metrics.correlation.toFixed(4)}
               </td>
             </tr>
             <tr>
-              <td className="px-4 py-2 font-sans font-medium text-slate-700">Output SNR</td>
-              <td className="px-4 py-2 text-slate-900">
+              <td className="px-4 py-2 font-sans font-medium text-slate-700 dark:text-slate-300">Output SNR</td>
+              <td className="px-4 py-2 text-slate-900 dark:text-slate-100">
                 {Number.isFinite(pll.metrics.outputSnrDb)
                   ? `${pll.metrics.outputSnrDb.toFixed(2)} dB`
                   : '∞'}
               </td>
-              <td className="px-4 py-2 text-slate-900">
+              <td className="px-4 py-2 text-slate-900 dark:text-slate-100">
                 {Number.isFinite(pll.metrics.steadyOutputSnrDb)
                   ? `${pll.metrics.steadyOutputSnrDb.toFixed(2)} dB`
                   : '∞'}
               </td>
-              <td className="px-4 py-2 text-slate-900">
+              <td className="px-4 py-2 text-slate-900 dark:text-slate-100">
                 {Number.isFinite(disc.metrics.outputSnrDb)
                   ? `${disc.metrics.outputSnrDb.toFixed(2)} dB`
                   : '∞'}
               </td>
             </tr>
             <tr>
-              <td className="px-4 py-2 font-sans font-medium text-slate-700">
+              <td className="px-4 py-2 font-sans font-medium text-slate-700 dark:text-slate-300">
                 Recovery / Acquisition Delay
               </td>
-              <td className="px-4 py-2 text-slate-900">
+              <td className="px-4 py-2 text-slate-900 dark:text-slate-100">
                 {pll.metrics.recoveryDelayMs !== null
                   ? `${pll.metrics.recoveryDelayMs.toFixed(2)} ms`
                   : 'Not Locked'}
               </td>
-              <td className="px-4 py-2 text-slate-900">{pll.telemetry.lockStatusLabel}</td>
-              <td className="px-4 py-2 text-slate-900">
+              <td className="px-4 py-2 text-slate-900 dark:text-slate-100">{pll.telemetry.lockStatusLabel}</td>
+              <td className="px-4 py-2 text-slate-900 dark:text-slate-100">
                 {disc.metrics.recoveryDelayMs.toFixed(2)} ms
               </td>
             </tr>
@@ -2737,12 +2737,12 @@ export function PmReceiverComparisonPanel({
       {inputSource === 'audio' && (
         <div className="space-y-3">
           {fullAudioProgress && (
-            <div className="rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-900">
+            <div className="rounded-md border border-blue-200 dark:border-sky-400/30 bg-blue-50 dark:bg-sky-500/12 px-3 py-2 text-xs text-blue-900 dark:text-sky-200">
               {fullAudioProgress.detail} ({fullAudioProgress.pct}%)
             </div>
           )}
           {fullAudioError && (
-            <div className="rounded border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
+            <div className="rounded border border-rose-200 dark:border-rose-400/30 bg-rose-50 dark:bg-rose-500/12 px-3 py-2 text-xs text-rose-800 dark:text-rose-300">
               {fullAudioError}
             </div>
           )}
@@ -2769,45 +2769,45 @@ export function PmReceiverComparisonPanel({
 
       {/* Video Comparison Metrics when Video is Active */}
       {inputSource === 'video' && fullVideoResult && (
-        <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-2">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-4 space-y-2 shadow-[var(--card-shadow)]">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-semibold text-slate-900">
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
               Full Video Quality: PLL vs. Differentiator + FM Discriminator ({fullVideoResult.metrics.processedFrames} Frames)
             </h3>
             {fullVideoProgress && (
-              <span className="font-mono text-xs text-blue-700">{fullVideoProgress.pct}%</span>
+              <span className="font-mono text-xs text-blue-700 dark:text-sky-300">{fullVideoProgress.pct}%</span>
             )}
           </div>
           {fullVideoError && (
-            <div className="rounded border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs text-rose-800">
+            <div className="rounded border border-rose-200 dark:border-rose-400/30 bg-rose-50 dark:bg-rose-500/12 px-3 py-1.5 text-xs text-rose-800 dark:text-rose-300">
               {fullVideoError}
             </div>
           )}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 font-mono text-xs tabular-nums">
-            <div className="rounded border border-emerald-100 bg-emerald-50 p-2.5">
-              <div className="text-[10px] text-emerald-700">PLL Avg PSNR / SSIM</div>
-              <div className="font-bold text-slate-900">
+            <div className="rounded border border-emerald-100 dark:border-emerald-400/25 bg-emerald-50 dark:bg-emerald-500/12 p-2.5">
+              <div className="text-[10px] text-emerald-700 dark:text-emerald-300">PLL Avg PSNR / SSIM</div>
+              <div className="font-bold text-slate-900 dark:text-slate-100">
                 {fullVideoResult.metrics.pllAvgPsnrDb.toFixed(2)} dB (SSIM{' '}
                 {fullVideoResult.metrics.pllAvgSsim.toFixed(3)})
               </div>
             </div>
-            <div className="rounded border border-pink-100 bg-pink-50 p-2.5">
-              <div className="text-[10px] text-pink-700">Discriminator Avg PSNR / SSIM</div>
-              <div className="font-bold text-slate-900">
+            <div className="rounded border border-pink-100 dark:border-pink-400/25 bg-pink-50 dark:bg-pink-500/12 p-2.5">
+              <div className="text-[10px] text-pink-700 dark:text-pink-300">Discriminator Avg PSNR / SSIM</div>
+              <div className="font-bold text-slate-900 dark:text-slate-100">
                 {fullVideoResult.metrics.discAvgPsnrDb.toFixed(2)} dB (SSIM{' '}
                 {fullVideoResult.metrics.discAvgSsim.toFixed(3)})
               </div>
             </div>
-            <div className="rounded border border-slate-200 bg-slate-50 p-2.5">
-              <div className="text-[10px] text-slate-500">Frame #{selectedFrameIdx + 1} PSNR</div>
-              <div className="font-bold text-slate-900">
+            <div className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-2.5">
+              <div className="text-[10px] text-slate-500 dark:text-slate-400">Frame #{selectedFrameIdx + 1} PSNR</div>
+              <div className="font-bold text-slate-900 dark:text-slate-100">
                 PLL {fullVideoResult.pllVideoCompat.frames[selectedFrameIdx]?.psnrDb.toFixed(1) ?? '—'} ·
                 Disc {fullVideoResult.discVideoCompat.frames[selectedFrameIdx]?.psnrDb.toFixed(1) ?? '—'} dB
               </div>
             </div>
-            <div className="rounded border border-slate-200 bg-slate-50 p-2.5">
-              <div className="text-[10px] text-slate-500">PLL Locked Frames</div>
-              <div className="font-bold text-slate-900">
+            <div className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-2.5">
+              <div className="text-[10px] text-slate-500 dark:text-slate-400">PLL Locked Frames</div>
+              <div className="font-bold text-slate-900 dark:text-slate-100">
                 {fullVideoResult.metrics.pllLockedFrames}/{fullVideoResult.metrics.processedFrames}
               </div>
             </div>
@@ -2816,7 +2816,7 @@ export function PmReceiverComparisonPanel({
       )}
 
       {/* Waveform Overlay */}
-      <div className="rounded-lg border border-slate-200 bg-white p-3">
+      <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
         <PlotlyChart
           height={310}
           data={[
@@ -2857,7 +2857,7 @@ export function PmReceiverComparisonPanel({
 
       {/* Spectra & Error Comparison */}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-        <div className="rounded-lg border border-slate-200 bg-white p-3">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
           <PlotlyChart
             height={270}
             data={[
@@ -2894,7 +2894,7 @@ export function PmReceiverComparisonPanel({
           />
         </div>
 
-        <div className="rounded-lg border border-slate-200 bg-white p-3">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
           <PlotlyChart
             height={270}
             data={[

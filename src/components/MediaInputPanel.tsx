@@ -39,8 +39,8 @@ export function InputSourceSelector({ value, onChange, compact = false }: InputS
     <div
       className={
         compact
-          ? 'flex flex-wrap gap-1 rounded-md bg-slate-100 p-1'
-          : 'grid grid-cols-3 gap-1 rounded-md bg-slate-100 p-1'
+          ? 'flex flex-wrap gap-1 rounded-md bg-slate-100 dark:bg-[#1E293B] p-1'
+          : 'grid grid-cols-3 gap-1 rounded-md bg-slate-100 dark:bg-[#1E293B] p-1'
       }
       role="tablist"
       aria-label="Message Input Source"
@@ -60,8 +60,8 @@ export function InputSourceSelector({ value, onChange, compact = false }: InputS
               : ''
           } ${
             value === id
-              ? 'bg-white text-blue-700 shadow-xs'
-              : 'text-slate-600 hover:text-slate-900'
+              ? 'bg-white dark:bg-[#131C2E] text-blue-700 dark:text-sky-300 shadow-xs'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
           }`}
         >
           <Icon className="h-3.5 w-3.5 shrink-0" />
@@ -133,22 +133,22 @@ export function AudioSourceControls({
   };
 
   return (
-    <div className="space-y-3 border-t border-slate-100 pt-4">
+    <div className="space-y-3 border-t border-slate-100 dark:border-slate-700/50 pt-4">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+        <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
           Audio Input (Web Audio API)
         </span>
         <button
           type="button"
           onClick={onLoadSample}
-          className="text-[11px] font-medium text-blue-700 hover:underline whitespace-nowrap"
+          className="text-[11px] font-medium text-blue-700 dark:text-sky-300 hover:underline whitespace-nowrap"
         >
           Load Stereo Sample
         </button>
       </div>
 
-      <label className="flex cursor-pointer items-center justify-center gap-2 rounded-md border border-dashed border-slate-300 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700 hover:border-blue-400 hover:bg-blue-50/40">
-        <Upload className="h-3.5 w-3.5 text-slate-500" />
+      <label className="flex cursor-pointer items-center justify-center gap-2 rounded-md border border-dashed border-slate-300 dark:border-slate-600/70 bg-slate-50 dark:bg-[#162033] px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:border-blue-400 dark:hover:border-sky-400/70 hover:bg-blue-50/40 dark:hover:bg-sky-500/15">
+        <Upload className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
         <span>Upload Audio (WAV, MP3, OGG, FLAC, M4A)</span>
         <input
           type="file"
@@ -163,13 +163,13 @@ export function AudioSourceControls({
       </label>
 
       {audioError && (
-        <div className="rounded border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] text-rose-800">
+        <div className="rounded border border-rose-200 dark:border-rose-400/30 bg-rose-50 dark:bg-rose-500/12 px-2.5 py-1.5 text-[11px] text-rose-800 dark:text-rose-300">
           {audioError}
         </div>
       )}
 
-      <div className="rounded-md border border-slate-200 bg-slate-50 p-2.5 text-[11px] text-slate-600 space-y-1">
-        <div className="font-semibold text-slate-900 truncate">{audioData.fileName}</div>
+      <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-2.5 text-[11px] text-slate-600 dark:text-slate-400 space-y-1">
+        <div className="font-semibold text-slate-900 dark:text-slate-100 truncate">{audioData.fileName}</div>
         <div className="font-mono tabular-nums">
           fs = {audioData.sampleRate.toLocaleString()} Hz · {audioData.channels} ch ·{' '}
           {audioData.durationSec.toFixed(2)} s · {audioData.left.length.toLocaleString()} samples
@@ -178,21 +178,21 @@ export function AudioSourceControls({
       </div>
 
       <div>
-        <div className="mb-1 flex items-center justify-between text-[11px] font-medium text-slate-600">
+        <div className="mb-1 flex items-center justify-between text-[11px] font-medium text-slate-600 dark:text-slate-400">
           <span>Inspection Channel</span>
           {onPreserveStereoChange && audioData.channels >= 2 && (
-            <label className="flex items-center gap-1.5 text-[11px] text-slate-700 cursor-pointer">
+            <label className="flex items-center gap-1.5 text-[11px] text-slate-700 dark:text-slate-300 cursor-pointer">
               <input
                 type="checkbox"
                 checked={Boolean(preserveStereo)}
                 onChange={(e) => onPreserveStereoChange(e.target.checked)}
-                className="rounded border-slate-300 text-blue-600"
+                className="rounded border-slate-300 dark:border-slate-600/70 text-blue-600 dark:text-sky-400"
               />
               <span>Preserve Stereo L+R Recovery</span>
             </label>
           )}
         </div>
-        <div className="grid grid-cols-3 gap-1 rounded-md bg-slate-100 p-1">
+        <div className="grid grid-cols-3 gap-1 rounded-md bg-slate-100 dark:bg-[#1E293B] p-1">
           {(['mono', 'left', 'right'] as AudioChannelChoice[]).map((ch) => (
             <button
               key={ch}
@@ -201,8 +201,8 @@ export function AudioSourceControls({
               onClick={() => onChannelChange(ch)}
               className={`rounded px-2 py-1 text-xs font-semibold capitalize disabled:opacity-40 ${
                 audioChannel === ch
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
               }`}
             >
               {ch}
@@ -212,15 +212,15 @@ export function AudioSourceControls({
       </div>
 
       {origPlayUrl && (
-        <div className="rounded-md border border-slate-200 bg-white p-2.5 space-y-1.5">
+        <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-2.5 space-y-1.5">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold text-slate-800">
+            <span className="text-[11px] font-semibold text-slate-800 dark:text-slate-200">
               Original Channel Playback
             </span>
             <button
               type="button"
               onClick={togglePlay}
-              className="flex items-center gap-1 rounded bg-slate-900 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-slate-800"
+              className="flex items-center gap-1 rounded bg-slate-900 dark:bg-sky-600 dark:shadow-[0_0_12px_rgba(56,189,248,0.3)] px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-slate-800 dark:hover:bg-sky-500"
             >
               {isPlaying ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
               {isPlaying ? 'Pause' : 'Play'}
@@ -335,22 +335,22 @@ export function VideoSourceControls({
   const maxScan = extractionMode === 'vertical' ? maxW : maxH;
 
   return (
-    <div className="space-y-3 border-t border-slate-100 pt-4">
+    <div className="space-y-3 border-t border-slate-100 dark:border-slate-700/50 pt-4">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+        <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
           Video Input (HTML5 + Canvas)
         </span>
         <button
           type="button"
           onClick={onLoadSample}
-          className="text-[11px] font-medium text-blue-700 hover:underline whitespace-nowrap"
+          className="text-[11px] font-medium text-blue-700 dark:text-sky-300 hover:underline whitespace-nowrap"
         >
           Load Test Video
         </button>
       </div>
 
-      <label className="flex cursor-pointer items-center justify-center gap-2 rounded-md border border-dashed border-slate-300 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700 hover:border-blue-400 hover:bg-blue-50/40">
-        <Upload className="h-3.5 w-3.5 text-slate-500" />
+      <label className="flex cursor-pointer items-center justify-center gap-2 rounded-md border border-dashed border-slate-300 dark:border-slate-600/70 bg-slate-50 dark:bg-[#162033] px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:border-blue-400 dark:hover:border-sky-400/70 hover:bg-blue-50/40 dark:hover:bg-sky-500/15">
+        <Upload className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
         <span>Upload Video (MP4 / WebM)</span>
         <input
           type="file"
@@ -365,19 +365,19 @@ export function VideoSourceControls({
       </label>
 
       {videoProgress !== null && (
-        <div className="rounded bg-blue-50 px-2.5 py-1.5 text-[11px] font-medium text-blue-800">
+        <div className="rounded bg-blue-50 dark:bg-sky-500/12 px-2.5 py-1.5 text-[11px] font-medium text-blue-800 dark:text-sky-300">
           Extracting frames via HTML5 Canvas… {videoProgress}%
         </div>
       )}
 
       {videoError && (
-        <div className="rounded border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] text-rose-800">
+        <div className="rounded border border-rose-200 dark:border-rose-400/30 bg-rose-50 dark:bg-rose-500/12 px-2.5 py-1.5 text-[11px] text-rose-800 dark:text-rose-300">
           {videoError}
         </div>
       )}
 
-      <div className="rounded-md border border-slate-200 bg-slate-50 p-2.5 text-[11px] text-slate-600 space-y-1">
-        <div className="font-semibold text-slate-900 truncate">{videoMeta.fileName}</div>
+      <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-2.5 text-[11px] text-slate-600 dark:text-slate-400 space-y-1">
+        <div className="font-semibold text-slate-900 dark:text-slate-100 truncate">{videoMeta.fileName}</div>
         <div className="font-mono tabular-nums">
           {videoMeta.extractWidth}×{videoMeta.extractHeight} px (native {videoMeta.nativeWidth}×
           {videoMeta.nativeHeight}) · {frames.length} frames ·{' '}
@@ -414,8 +414,8 @@ export function VideoSourceControls({
       />
 
       <div>
-        <div className="mb-1 text-[11px] font-medium text-slate-600">Signal Extraction Mode</div>
-        <div className="grid grid-cols-3 gap-1 rounded-md bg-slate-100 p-1">
+        <div className="mb-1 text-[11px] font-medium text-slate-600 dark:text-slate-400">Signal Extraction Mode</div>
+        <div className="grid grid-cols-3 gap-1 rounded-md bg-slate-100 dark:bg-[#1E293B] p-1">
           {(
             [
               { id: 'horizontal', label: 'Row Scan' },
@@ -429,8 +429,8 @@ export function VideoSourceControls({
               onClick={() => onExtractionModeChange(m.id)}
               className={`rounded px-1.5 py-1 text-[11px] font-semibold transition-colors whitespace-nowrap ${
                 extractionMode === m.id
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
               }`}
             >
               {m.label}
@@ -440,8 +440,8 @@ export function VideoSourceControls({
       </div>
 
       {extractionMode === 'temporal-roi' ? (
-        <div className="rounded-md border border-slate-200 bg-slate-50 p-2.5 space-y-2.5">
-          <div className="text-[11px] font-semibold text-slate-700">
+        <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-2.5 space-y-2.5">
+          <div className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
             Track Pixel / Region Across Frames (1..{frames.length})
           </div>
           <ControlSlider
@@ -490,8 +490,8 @@ export function VideoSourceControls({
       )}
 
       <div>
-        <div className="mb-1 text-[11px] font-medium text-slate-600">Component Signal</div>
-        <div className="grid grid-cols-5 gap-1 rounded-md bg-slate-100 p-1">
+        <div className="mb-1 text-[11px] font-medium text-slate-600 dark:text-slate-400">Component Signal</div>
+        <div className="grid grid-cols-5 gap-1 rounded-md bg-slate-100 dark:bg-[#1E293B] p-1">
           {(
             [
               ['luminance', 'Y'],
@@ -507,8 +507,8 @@ export function VideoSourceControls({
               onClick={() => onVideoComponentChange(comp)}
               className={`rounded px-1.5 py-1 text-[11px] font-semibold ${
                 videoComponent === comp
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
               }`}
             >
               {label}
@@ -574,22 +574,22 @@ export function AudioPlaybackComparisonCard({
   };
 
   return (
-    <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-3">
+    <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-4 space-y-3 shadow-[var(--card-shadow)]">
       <div>
-        <h2 className="text-sm font-semibold text-slate-900">{title}</h2>
-        <p className="text-[11px] text-slate-500">{subtitle}</p>
+        <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">{title}</h2>
+        <p className="text-[11px] text-slate-500 dark:text-slate-400">{subtitle}</p>
       </div>
 
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-        <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2">
+        <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3 space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-800">
+            <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
               Original Audio ({channelLabel})
             </span>
             <button
               type="button"
               onClick={() => togglePlay('orig')}
-              className="flex items-center gap-1 rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
+              className="flex items-center gap-1 rounded border border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
             >
               {playingOrig ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
               {playingOrig ? 'Pause' : 'Play'}
@@ -608,13 +608,13 @@ export function AudioPlaybackComparisonCard({
           )}
         </div>
 
-        <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2">
+        <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3 space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-800">{recoveredLabel}</span>
+            <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">{recoveredLabel}</span>
             <button
               type="button"
               onClick={() => togglePlay('rec')}
-              className="flex items-center gap-1 rounded border border-blue-600 bg-blue-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-blue-700"
+              className="flex items-center gap-1 rounded border border-blue-600 dark:border-sky-400 bg-blue-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-blue-700"
             >
               {playingRec ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
               {playingRec ? 'Pause' : 'Play'}
@@ -634,7 +634,7 @@ export function AudioPlaybackComparisonCard({
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-4 text-[11px] font-mono text-slate-600 tabular-nums">
+      <div className="flex flex-wrap items-center gap-4 text-[11px] font-mono text-slate-600 dark:text-slate-400 tabular-nums">
         <span>Audio Correlation ρ = {correlation.toFixed(4)}</span>
         <span>Output SNR = {outputSnrDb.toFixed(1)} dB</span>
         <span>Clip RMSE = {rmse.toFixed(4)}</span>
@@ -718,11 +718,11 @@ export function VideoTransmissionStageCard({
   }, [activeFrame, reconstructedRgba, extractionMode, scanPosition, roiX, roiY, roiRadius]);
 
   return (
-    <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-3">
+    <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-4 space-y-3 shadow-[var(--card-shadow)]">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-sm font-semibold text-slate-900">{title}</h2>
-          <p className="text-[11px] text-slate-500">{subtitle}</p>
+          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">{title}</h2>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400">{subtitle}</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -733,7 +733,7 @@ export function VideoTransmissionStageCard({
                 selectedFrameIdx > 0 ? selectedFrameIdx - 1 : Math.max(0, framesLength - 1)
               )
             }
-            className="rounded border border-slate-200 bg-white p-1.5 text-slate-700 hover:bg-slate-50"
+            className="rounded border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-1.5 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#1B263B]"
             title="Previous Frame"
           >
             <SkipBack className="h-3.5 w-3.5" />
@@ -741,7 +741,7 @@ export function VideoTransmissionStageCard({
           <button
             type="button"
             onClick={onToggleStepping}
-            className="flex items-center gap-1 rounded border border-blue-600 bg-blue-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-blue-700 whitespace-nowrap"
+            className="flex items-center gap-1 rounded border border-blue-600 dark:border-sky-400 bg-blue-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-blue-700 whitespace-nowrap"
           >
             {isSteppingFrames ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
             {isSteppingFrames ? 'Pause Frames' : 'Process Successive Frames'}
@@ -749,7 +749,7 @@ export function VideoTransmissionStageCard({
           <button
             type="button"
             onClick={() => onFrameIdxChange((selectedFrameIdx + 1) % Math.max(1, framesLength))}
-            className="rounded border border-slate-200 bg-white p-1.5 text-slate-700 hover:bg-slate-50"
+            className="rounded border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-1.5 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#1B263B]"
             title="Next Frame"
           >
             <SkipForward className="h-3.5 w-3.5" />
@@ -758,9 +758,9 @@ export function VideoTransmissionStageCard({
       </div>
 
       {videoObjectUrl && (
-        <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2">
+        <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span className="font-semibold text-slate-800">
+            <span className="font-semibold text-slate-800 dark:text-slate-200">
               Uploaded HTML5 Video Player (Play / Pause / Seek)
             </span>
             <button
@@ -770,7 +770,7 @@ export function VideoTransmissionStageCard({
                   videoRef.current.currentTime = activeFrame.timestampSec;
                 }
               }}
-              className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+              className="rounded border border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] px-2 py-0.5 text-[11px] font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
             >
               Seek Video to Frame #{selectedFrameIdx + 1} ({activeFrame.timestampSec.toFixed(2)} s)
             </button>
@@ -780,7 +780,7 @@ export function VideoTransmissionStageCard({
             src={videoObjectUrl}
             controls
             playsInline
-            className="w-full max-h-52 rounded border border-slate-200 bg-black"
+            className="w-full max-h-52 rounded border border-slate-200 dark:border-slate-700/60 bg-black"
           />
         </div>
       )}
@@ -788,12 +788,12 @@ export function VideoTransmissionStageCard({
       <div
         className={`grid grid-cols-1 gap-4 ${reconstructedRgba ? 'sm:grid-cols-2' : 'sm:grid-cols-1'}`}
       >
-        <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2">
+        <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3 space-y-2">
           <div className="flex items-center justify-between text-xs">
-            <span className="font-semibold text-slate-800">
+            <span className="font-semibold text-slate-800 dark:text-slate-200">
               Original Frame #{selectedFrameIdx + 1} ({activeFrame.timestampSec.toFixed(2)} s)
             </span>
-            <span className="font-mono text-[11px] text-slate-500">
+            <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
               {extractionMode === 'temporal-roi'
                 ? `ROI (${roiX},${roiY}) r=${roiRadius}`
                 : extractionMode === 'horizontal'
@@ -803,27 +803,27 @@ export function VideoTransmissionStageCard({
           </div>
           <canvas
             ref={origCanvasRef}
-            className="w-full max-h-56 rounded border border-slate-200 bg-slate-900 object-contain"
+            className="w-full max-h-56 rounded border border-slate-200 dark:border-slate-700/60 bg-slate-900 object-contain"
             style={{ imageRendering: 'pixelated' }}
           />
         </div>
 
         {reconstructedRgba && (
-          <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2">
+          <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-3 space-y-2">
             <div className="flex items-center justify-between text-xs">
-              <span className="font-semibold text-slate-800">
+              <span className="font-semibold text-slate-800 dark:text-slate-200">
                 {reconstructedLabel ??
                   `Reconstructed Frame (${videoComponent === 'rgb' ? 'RGB' : 'Luminance'})`}
               </span>
               {framePsnrDb !== undefined && (
-                <span className="font-mono text-[11px] text-emerald-700 tabular-nums">
+                <span className="font-mono text-[11px] text-emerald-700 dark:text-emerald-300 tabular-nums">
                   PSNR {framePsnrDb.toFixed(1)} dB
                 </span>
               )}
             </div>
             <canvas
               ref={recCanvasRef}
-              className="w-full max-h-56 rounded border border-slate-200 bg-slate-900 object-contain"
+              className="w-full max-h-56 rounded border border-slate-200 dark:border-slate-700/60 bg-slate-900 object-contain"
               style={{ imageRendering: 'pixelated' }}
             />
           </div>
@@ -831,7 +831,7 @@ export function VideoTransmissionStageCard({
       </div>
 
       {frameMse !== undefined && framePsnrDb !== undefined && frameCorrelation !== undefined && (
-        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-600 tabular-nums">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-600 dark:text-slate-400 tabular-nums">
           <span>Frame MSE = {frameMse.toFixed(5)}</span>
           <span>Frame PSNR = {framePsnrDb.toFixed(2)} dB</span>
           <span>Frame Correlation ρ = {frameCorrelation.toFixed(4)}</span>

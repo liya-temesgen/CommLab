@@ -416,10 +416,10 @@ export function FourierSeriesPanel({
   return (
     <div className="space-y-5">
       {/* Mode & Equations Banner */}
-      <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-3">
+      <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-4 space-y-3 shadow-[var(--card-shadow)]">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-sm font-semibold text-slate-900">
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
               Fourier Series Synthesis &amp; Harmonic Decomposition
               {effectiveSource === 'audio'
                 ? ' — Audio Periodic Segment'
@@ -427,7 +427,7 @@ export function FourierSeriesPanel({
                   ? ' — Video Frame Luminance / RGB'
                   : ' — Periodic Signals'}
             </h2>
-            <p className="mt-0.5 text-xs text-slate-600">
+            <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
               Computes real trigonometric (<span className="font-mono">a₀, aₙ, bₙ</span>) and complex
               exponential (<span className="font-mono">Cₙ</span>) coefficients over fundamental period{' '}
               <span className="font-mono">T₀ = 1/f₀</span>.
@@ -444,14 +444,14 @@ export function FourierSeriesPanel({
                 />
               </div>
             )}
-            <div className="flex items-center gap-1 rounded-md bg-slate-100 p-0.5">
+            <div className="flex items-center gap-1 rounded-md bg-slate-100 dark:bg-[#1E293B] p-0.5">
               <button
                 type="button"
                 onClick={() => setSeriesView('trig')}
                 className={`rounded px-2.5 py-1 text-xs font-medium whitespace-nowrap ${
                   seriesView === 'trig'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                 }`}
               >
                 Trigonometric (aₙ, bₙ)
@@ -461,8 +461,8 @@ export function FourierSeriesPanel({
                 onClick={() => setSeriesView('complex')}
                 className={`rounded px-2.5 py-1 text-xs font-medium whitespace-nowrap ${
                   seriesView === 'complex'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                 }`}
               >
                 Complex Exponential (Cₙ)
@@ -471,7 +471,7 @@ export function FourierSeriesPanel({
             <button
               type="button"
               onClick={() => setParams(DEFAULT_FOURIER_SERIES_PARAMS)}
-              className="flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              className="flex items-center gap-1 rounded-md border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#1B263B]"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               Reset
@@ -481,12 +481,12 @@ export function FourierSeriesPanel({
 
         {/* Periodic Extension Context Banner for Audio / Video */}
         {effectiveSource === 'audio' && audioPeriodicSeg && (
-          <div className="rounded-md border border-cyan-200 bg-cyan-50/70 px-3 py-2 text-xs text-cyan-950 leading-relaxed">
+          <div className="rounded-md border border-cyan-200 dark:border-cyan-400/30 bg-cyan-50/70 dark:bg-cyan-500/15 px-3 py-2 text-xs text-cyan-950 dark:text-cyan-100 leading-relaxed">
             <strong>Periodic Extension Note:</strong> {audioPeriodicSeg.periodicExtensionNote}
           </div>
         )}
         {effectiveSource === 'video' && activeVideoFrame && (
-          <div className="rounded-md border border-cyan-200 bg-cyan-50/70 px-3 py-2 text-xs text-cyan-950 leading-relaxed">
+          <div className="rounded-md border border-cyan-200 dark:border-cyan-400/30 bg-cyan-50/70 dark:bg-cyan-500/15 px-3 py-2 text-xs text-cyan-950 dark:text-cyan-100 leading-relaxed">
             <strong>Video Frame Fourier Series:</strong> Fourier Series applies to periodic functions or
             periodic extensions of bounded intervals. Each row/scanline across Frame #
             {activeVideoFrame.index + 1} ({activeVideoFrame.width}×{activeVideoFrame.height} px,{' '}
@@ -497,9 +497,9 @@ export function FourierSeriesPanel({
         )}
 
         {/* Presets for Gibbs Phenomenon & Symmetry (math mode) */}
-        <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-2.5">
-          <span className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500 mr-1">
-            <FlaskConical className="h-3.5 w-3.5 text-blue-600" />
+        <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-100 dark:border-slate-700/50 pt-2.5">
+          <span className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mr-1">
+            <FlaskConical className="h-3.5 w-3.5 text-blue-600 dark:text-sky-400" />
             Experiments:
           </span>
           {presets.map((p) => (
@@ -507,7 +507,7 @@ export function FourierSeriesPanel({
               key={p.label}
               type="button"
               onClick={p.apply}
-              className="rounded border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:border-blue-400 hover:bg-blue-50/60 hover:text-blue-800 transition-colors"
+              className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] px-2.5 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-300 hover:border-blue-400 dark:hover:border-sky-400/70 hover:bg-blue-50/60 dark:hover:bg-sky-500/15 hover:text-blue-800 dark:hover:text-sky-200 transition-colors"
             >
               {p.label}
             </button>
@@ -518,13 +518,13 @@ export function FourierSeriesPanel({
       {/* Controls + Main Charts */}
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
         {/* Left Fourier Series Controls */}
-        <div className="space-y-4 rounded-lg border border-slate-200 bg-white p-4 xl:col-span-4">
+        <div className="space-y-4 rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-4 xl:col-span-4 shadow-[var(--card-shadow)]">
           {effectiveSource === 'math' && (
             <>
               <div className="space-y-1.5">
                 <label
                   htmlFor="fs-signal-select"
-                  className="text-xs font-semibold uppercase tracking-wider text-slate-500 block"
+                  className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 block"
                 >
                   Periodic Signal Type
                 </label>
@@ -534,7 +534,7 @@ export function FourierSeriesPanel({
                   onChange={(e) =>
                     updateParam('signalType', e.target.value as FourierSeriesSignalType)
                   }
-                  className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-900 focus:border-blue-600 focus:outline-none"
+                  className="w-full rounded-md border border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] px-3 py-2 text-xs font-medium text-slate-900 dark:text-slate-100 focus:border-blue-600 dark:focus:border-sky-400 focus:outline-none"
                 >
                   {FS_SIGNAL_OPTIONS.map((opt) => (
                     <option key={opt.id} value={opt.id}>
@@ -547,7 +547,7 @@ export function FourierSeriesPanel({
               <div className="space-y-1.5">
                 <label
                   htmlFor="fs-symmetry-select"
-                  className="text-xs font-semibold uppercase tracking-wider text-slate-500 block"
+                  className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 block"
                 >
                   Signal Symmetry
                 </label>
@@ -557,7 +557,7 @@ export function FourierSeriesPanel({
                   onChange={(e) =>
                     updateParam('symmetry', e.target.value as FourierSeriesSymmetry)
                   }
-                  className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-900 focus:border-blue-600 focus:outline-none"
+                  className="w-full rounded-md border border-slate-300 dark:border-slate-600/70 bg-white dark:bg-[#131C2E] px-3 py-2 text-xs font-medium text-slate-900 dark:text-slate-100 focus:border-blue-600 dark:focus:border-sky-400 focus:outline-none"
                 >
                   {SYMMETRY_OPTIONS.map((opt) => (
                     <option key={opt.id} value={opt.id}>
@@ -571,8 +571,8 @@ export function FourierSeriesPanel({
 
           {effectiveSource === 'audio' && audioData && (
             <div className="space-y-3">
-              <div className="rounded-md border border-slate-200 bg-slate-50 p-2.5 text-[11px] text-slate-700">
-                <div className="font-semibold text-slate-900 truncate">{audioData.fileName}</div>
+              <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-2.5 text-[11px] text-slate-700 dark:text-slate-300">
+                <div className="font-semibold text-slate-900 dark:text-slate-100 truncate">{audioData.fileName}</div>
                 <div className="font-mono mt-0.5">
                   fs = {audioData.sampleRate.toLocaleString()} Hz · Duration{' '}
                   {audioData.durationSec.toFixed(2)} s
@@ -580,7 +580,7 @@ export function FourierSeriesPanel({
               </div>
 
               {onAudioChannelChange && (
-                <div className="grid grid-cols-3 gap-1 rounded-md bg-slate-100 p-1">
+                <div className="grid grid-cols-3 gap-1 rounded-md bg-slate-100 dark:bg-[#1E293B] p-1">
                   {(['mono', 'left', 'right'] as AudioChannelChoice[]).map((ch) => (
                     <button
                       key={ch}
@@ -589,8 +589,8 @@ export function FourierSeriesPanel({
                       onClick={() => onAudioChannelChange(ch)}
                       className={`rounded px-2 py-1 text-xs font-semibold capitalize disabled:opacity-40 ${
                         audioChannel === ch
-                          ? 'bg-white text-slate-900 shadow-xs'
-                          : 'text-slate-600 hover:text-slate-900'
+                          ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                       }`}
                     >
                       {ch}
@@ -646,10 +646,10 @@ export function FourierSeriesPanel({
 
               {onVideoComponentChange && (
                 <div>
-                  <div className="mb-1 text-[11px] font-medium text-slate-600">
+                  <div className="mb-1 text-[11px] font-medium text-slate-600 dark:text-slate-400">
                     Frame Component for Reconstruction
                   </div>
-                  <div className="grid grid-cols-5 gap-1 rounded-md bg-slate-100 p-1">
+                  <div className="grid grid-cols-5 gap-1 rounded-md bg-slate-100 dark:bg-[#1E293B] p-1">
                     {(
                       [
                         ['luminance', 'Y'],
@@ -665,8 +665,8 @@ export function FourierSeriesPanel({
                         onClick={() => onVideoComponentChange(comp)}
                         className={`rounded px-1.5 py-1 text-[11px] font-semibold ${
                           videoComponent === comp
-                            ? 'bg-white text-slate-900 shadow-xs'
-                            : 'text-slate-600 hover:text-slate-900'
+                            ? 'bg-white dark:bg-[#131C2E] text-slate-900 dark:text-slate-100 shadow-xs'
+                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                         }`}
                       >
                         {label}
@@ -787,12 +787,12 @@ export function FourierSeriesPanel({
             </>
           )}
 
-          <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer pt-1">
+          <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer pt-1">
             <input
               type="checkbox"
               checked={showErrorPlot}
               onChange={(e) => setShowErrorPlot(e.target.checked)}
-              className="rounded border-slate-300 text-blue-600"
+              className="rounded border-slate-300 dark:border-slate-600/70 text-blue-600 dark:text-sky-400"
             />
             <span>Show Reconstruction Error Plot e_N(t)</span>
           </label>
@@ -801,18 +801,18 @@ export function FourierSeriesPanel({
         {/* Right Charts & Metrics */}
         <div className="space-y-4 xl:col-span-8">
           {/* Quantitative Readouts */}
-          <div className="grid grid-cols-2 gap-3 rounded-lg border border-slate-200 bg-white p-4 sm:grid-cols-5">
-            <div className="rounded bg-slate-50 p-2.5">
-              <div className="text-[11px] text-slate-500">DC Term (a₀/2 = C₀)</div>
-              <div className="mt-0.5 font-mono text-sm font-semibold text-slate-900 tabular-nums">
+          <div className="grid grid-cols-2 gap-3 rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-4 sm:grid-cols-5 shadow-[var(--card-shadow)]">
+            <div className="rounded bg-slate-50 dark:bg-[#162033] p-2.5">
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">DC Term (a₀/2 = C₀)</div>
+              <div className="mt-0.5 font-mono text-sm font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
                 {fsResult.c0.toFixed(4)} {ampUnitLabel}
               </div>
             </div>
-            <div className="rounded bg-slate-50 p-2.5">
-              <div className="text-[11px] text-slate-500">
+            <div className="rounded bg-slate-50 dark:bg-[#162033] p-2.5">
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">
                 {effectiveSource === 'video' ? 'Frame Spatial Harmonics' : 'Fundamental (f₀ / T₀)'}
               </div>
-              <div className="mt-0.5 font-mono text-sm font-semibold text-slate-900 tabular-nums">
+              <div className="mt-0.5 font-mono text-sm font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
                 {effectiveSource === 'video'
                   ? `N = ${params.numHarmonics} cyc/row`
                   : `${fsResult.fundamentalFreqHz.toFixed(1)} Hz / ${(
@@ -820,23 +820,23 @@ export function FourierSeriesPanel({
                     ).toFixed(1)} ms`}
               </div>
             </div>
-            <div className="rounded bg-slate-50 p-2.5">
-              <div className="text-[11px] text-slate-500">Reconstruction RMSE</div>
-              <div className="mt-0.5 font-mono text-sm font-semibold text-slate-900 tabular-nums">
+            <div className="rounded bg-slate-50 dark:bg-[#162033] p-2.5">
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">Reconstruction RMSE</div>
+              <div className="mt-0.5 font-mono text-sm font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
                 {fsResult.rmse.toFixed(4)} {ampUnitLabel}
               </div>
             </div>
-            <div className="rounded bg-slate-50 p-2.5">
-              <div className="text-[11px] text-slate-500">Max |Error|</div>
-              <div className="mt-0.5 font-mono text-sm font-semibold text-slate-900 tabular-nums">
+            <div className="rounded bg-slate-50 dark:bg-[#162033] p-2.5">
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">Max |Error|</div>
+              <div className="mt-0.5 font-mono text-sm font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
                 {fsResult.maxAbsError.toFixed(4)} {ampUnitLabel}
               </div>
             </div>
-            <div className="rounded bg-slate-50 p-2.5">
-              <div className="text-[11px] text-slate-500">
+            <div className="rounded bg-slate-50 dark:bg-[#162033] p-2.5">
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">
                 {effectiveSource === 'video' && videoFrameFS ? 'Frame PSNR' : 'Gibbs Overshoot'}
               </div>
-              <div className="mt-0.5 font-mono text-sm font-semibold text-amber-700 tabular-nums">
+              <div className="mt-0.5 font-mono text-sm font-semibold text-amber-700 dark:text-amber-300 tabular-nums">
                 {effectiveSource === 'video' && videoFrameFS
                   ? `${videoFrameFS.psnrDb.toFixed(2)} dB`
                   : fsResult.isDiscontinuous
@@ -848,36 +848,36 @@ export function FourierSeriesPanel({
 
           {/* Video Frame Side-by-Side Fourier Series Reconstruction */}
           {effectiveSource === 'video' && activeVideoFrame && videoFrameFS && (
-            <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-3">
+            <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-4 space-y-3 shadow-[var(--card-shadow)]">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span className="font-semibold text-slate-900">
+                <span className="font-semibold text-slate-900 dark:text-slate-100">
                   2D Frame Fourier Series Harmonic Reconstruction — Frame #{activeVideoFrame.index + 1} (N ={' '}
                   {videoFrameFS.numHarmonics} Harmonics, {videoComponent.toUpperCase()})
                 </span>
-                <span className="font-mono text-slate-600 tabular-nums">
+                <span className="font-mono text-slate-600 dark:text-slate-400 tabular-nums">
                   Frame MSE = {videoFrameFS.mse.toFixed(2)} · RMSE = {videoFrameFS.rmse.toFixed(2)} · PSNR ={' '}
                   {videoFrameFS.psnrDb.toFixed(2)} dB
                 </span>
               </div>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div className="rounded-md border border-slate-200 bg-slate-50 p-2.5 space-y-1.5">
-                  <div className="text-[11px] font-semibold text-slate-700">
+                <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-2.5 space-y-1.5">
+                  <div className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
                     Original Frame #{activeVideoFrame.index + 1} (t ={' '}
                     {activeVideoFrame.timestampSec.toFixed(2)} s)
                   </div>
                   <canvas
                     ref={origCanvasRef}
-                    className="w-full max-h-56 rounded border border-slate-200 bg-slate-900 object-contain"
+                    className="w-full max-h-56 rounded border border-slate-200 dark:border-slate-700/60 bg-slate-900 object-contain"
                     style={{ imageRendering: 'pixelated' }}
                   />
                 </div>
-                <div className="rounded-md border border-slate-200 bg-slate-50 p-2.5 space-y-1.5">
-                  <div className="text-[11px] font-semibold text-slate-700">
+                <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-2.5 space-y-1.5">
+                  <div className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
                     Fourier Series Reconstructed Frame (N = {videoFrameFS.numHarmonics} harmonics)
                   </div>
                   <canvas
                     ref={recCanvasRef}
-                    className="w-full max-h-56 rounded border border-slate-200 bg-slate-900 object-contain"
+                    className="w-full max-h-56 rounded border border-slate-200 dark:border-slate-700/60 bg-slate-900 object-contain"
                     style={{ imageRendering: 'pixelated' }}
                   />
                 </div>
@@ -988,16 +988,16 @@ export function FourierSeriesPanel({
       </div>
 
       {/* Fourier Series Coefficient Table */}
-      <div className="rounded-lg border border-slate-200 bg-white overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-2.5">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-700">
+      <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] overflow-hidden shadow-[var(--card-shadow)]">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] px-4 py-2.5">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300">
             Computed Fourier Series Coefficients (Trigonometric &amp; Complex Exponential)
           </h3>
-          <span className="font-mono text-[11px] text-slate-600">{fsResult.equationSummary}</span>
+          <span className="font-mono text-[11px] text-slate-600 dark:text-slate-400">{fsResult.equationSummary}</span>
         </div>
         <div className="max-h-72 overflow-auto">
-          <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
-            <thead className="sticky top-0 bg-slate-50 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+          <table className="min-w-full divide-y divide-slate-200 dark:divide-slate-700/60 text-left text-xs">
+            <thead className="sticky top-0 bg-slate-50 dark:bg-[#162033] text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               <tr>
                 <th className="px-4 py-2">Harmonic n</th>
                 <th className="px-4 py-2">Freq n·f₀</th>
@@ -1009,17 +1009,17 @@ export function FourierSeriesPanel({
                 <th className="px-4 py-2">∠C_n (deg)</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 bg-white font-mono tabular-nums">
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-700/50 bg-white dark:bg-[#131C2E] font-mono tabular-nums">
               {fsResult.coefficients.slice(0, 25).map((c) => (
-                <tr key={c.n} className="hover:bg-slate-50/70">
-                  <td className="px-4 py-1.5 font-semibold text-slate-900">{c.n}</td>
-                  <td className="px-4 py-1.5 text-slate-700">{c.freqHz.toFixed(2)}</td>
-                  <td className="px-4 py-1.5 text-slate-900">{c.an.toFixed(5)}</td>
-                  <td className="px-4 py-1.5 text-slate-900">{c.bn.toFixed(5)}</td>
-                  <td className="px-4 py-1.5 text-slate-700">{c.cnRe.toFixed(5)}</td>
-                  <td className="px-4 py-1.5 text-slate-700">{c.cnIm.toFixed(5)}</td>
-                  <td className="px-4 py-1.5 font-semibold text-blue-700">{c.cnMag.toFixed(5)}</td>
-                  <td className="px-4 py-1.5 text-teal-700">{c.cnPhaseDeg.toFixed(1)}°</td>
+                <tr key={c.n} className="hover:bg-slate-50/70 dark:hover:bg-[#1B263B]/80">
+                  <td className="px-4 py-1.5 font-semibold text-slate-900 dark:text-slate-100">{c.n}</td>
+                  <td className="px-4 py-1.5 text-slate-700 dark:text-slate-300">{c.freqHz.toFixed(2)}</td>
+                  <td className="px-4 py-1.5 text-slate-900 dark:text-slate-100">{c.an.toFixed(5)}</td>
+                  <td className="px-4 py-1.5 text-slate-900 dark:text-slate-100">{c.bn.toFixed(5)}</td>
+                  <td className="px-4 py-1.5 text-slate-700 dark:text-slate-300">{c.cnRe.toFixed(5)}</td>
+                  <td className="px-4 py-1.5 text-slate-700 dark:text-slate-300">{c.cnIm.toFixed(5)}</td>
+                  <td className="px-4 py-1.5 font-semibold text-blue-700 dark:text-sky-300">{c.cnMag.toFixed(5)}</td>
+                  <td className="px-4 py-1.5 text-teal-700 dark:text-teal-300">{c.cnPhaseDeg.toFixed(1)}°</td>
                 </tr>
               ))}
             </tbody>
@@ -1028,9 +1028,9 @@ export function FourierSeriesPanel({
       </div>
 
       {/* Gibbs Phenomenon & Fourier Series vs Fourier Transform Explanation */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 rounded-lg border border-slate-200 bg-white p-5 text-xs leading-relaxed text-slate-700">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-5 text-xs leading-relaxed text-slate-700 dark:text-slate-300 shadow-[var(--card-shadow)]">
         <div className="space-y-2">
-          <h3 className="text-sm font-semibold text-slate-900">
+          <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
             Fourier Series vs. Fourier Transform
           </h3>
           <p>
@@ -1048,8 +1048,8 @@ export function FourierSeriesPanel({
           </p>
         </div>
 
-        <div className="space-y-2 rounded-md border border-slate-200 bg-slate-50 p-4">
-          <h3 className="text-sm font-semibold text-slate-900">
+        <div className="space-y-2 rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-4">
+          <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
             Gibbs Phenomenon &amp; Convergence Behavior
           </h3>
           <p>

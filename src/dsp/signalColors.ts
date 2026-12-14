@@ -4,13 +4,13 @@
  * comparison charts, legends, and tooltips.
  */
 export const SIGNAL_COLORS = {
-  originalMessage: '#7c3aed', // Purple
-  transmittedSignal: '#2563eb', // Blue
-  channelOutput: '#ea580c', // Orange
+  originalMessage: '#7c3aed', // Purple / Violet
+  transmittedSignal: '#0284c7', // Electric Blue
+  channelOutput: '#ea580c', // Coral-Amber
   noise: '#dc2626', // Red
-  recoveredSignal: '#059669', // Green
+  recoveredSignal: '#059669', // Emerald
   localOscillator: '#0d9488', // Teal
-  ifSignal: '#0e7490', // Dark cyan
+  ifSignal: '#0e7490', // Deep cyan
   // Supporting neutral / analytical tones
   secondaryAccent: '#4f46e5',
   filterResponse: '#475569',
@@ -18,7 +18,7 @@ export const SIGNAL_COLORS = {
 
 export const SIGNAL_FILLS = {
   originalMessage: 'rgba(124, 58, 237, 0.10)',
-  transmittedSignal: 'rgba(37, 99, 235, 0.10)',
+  transmittedSignal: 'rgba(2, 132, 199, 0.10)',
   channelOutput: 'rgba(234, 88, 12, 0.10)',
   noise: 'rgba(220, 38, 38, 0.08)',
   recoveredSignal: 'rgba(5, 150, 105, 0.10)',
