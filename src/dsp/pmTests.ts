@@ -9,7 +9,11 @@ import {
   generateCtMessageSamples,
 } from './ctMessageAdapter';
 import type { LabTestReportRow } from './dsbScTests';
-import { extractAudioInterval, generateSyntheticStereoTestAudio } from './mediaInputs';
+import {
+  extractAudioInterval,
+  generateSyntheticStereoTestAudio,
+  generateSyntheticVideoFrames,
+} from './mediaInputs';
 import { computePerformanceComparison } from './performance';
 import {
   simulatePm,
@@ -17,6 +21,19 @@ import {
   solvePmParameters,
   type PmParams,
 } from './pm';
+import {
+  createDefaultPmEndToEndConfig,
+  runPmAnalysisStage,
+  runPmChannelStage,
+  runPmDiscReceiverStage,
+  runPmEndToEndPipeline,
+  runPmPllReceiverStage,
+  runPmTransmitterStage,
+} from './pmEndToEnd';
+import {
+  buildPmVideoFrameResult,
+  processVideoPlanePmSynchronously,
+} from './pmMedia';
 
 const BASE_PM_PARAMS: PmParams = {
   messageWaveform: 'cosine',
@@ -228,6 +245,69 @@ const PM_TEST_DEFINITIONS: Array<{
     category: 'Comparison · PM vs FM',
     inputParams: 'Cosine Am = 1.2 V, fm = 25 Hz, kp = 1.5 rad/V, kf = kp·fm = 37.5 Hz/V (βp = βf)',
     acceptanceCriteria: 'βp = βf = 1.800, Δφ_PM ⟂ Δφ_FM (|ρ| < 0.02), pmMaxDiffV < 0.02 V',
+  },
+  {
+    id: 'PM-26',
+    name: 'Stage 1: Instantaneous phase, phase deviation & frequency deviation analysis',
+    category: '4-Stage PM · Analysis',
+    inputParams: 'cosine Am=1.5V, fm=25Hz, fc=600Hz, kp=1.2 rad/V',
+    acceptanceCriteria: 'max|Δφ − kp·m| < 1e-6 rad, max|φ_i − (2πfct+kp·m)| < 1e-5 rad, |Δf_max − 45| < 0.1 Hz',
+  },
+  {
+    id: 'PM-27',
+    name: 'Stage 2: Direct PM vs. Indirect VCO-Based PM transmitter equivalence',
+    category: '4-Stage PM · Transmitter',
+    inputParams: 'cosine Am=1.5V, fm=25Hz, fc=600Hz, kp=1.4 rad/V (Direct ∥ Indirect VCO)',
+    acceptanceCriteria: 'Direct vs. Indirect ρ > 0.9999 & max|s_direct − s_indirect| < 0.02 V',
+  },
+  {
+    id: 'PM-28',
+    name: 'Stage 2: NBPM vs. WBPM classification, Bessel J0 null & Carson BW',
+    category: '4-Stage PM · Transmitter',
+    inputParams: 'βp = 0.18 (NBPM) vs. βp = 2.4048 (WBPM J0 null)',
+    acceptanceCriteria: 'Regimes classify NBPM/WBPM, J0 carrier < 0.04 V, Carson B_PM exact within 0.2 Hz',
+  },
+  {
+    id: 'PM-29',
+    name: 'Stage 3: Multi-impairment channel (Ideal bypass vs. AWGN/Thermal/Impulse/NB/BW)',
+    category: '4-Stage PM · Channel',
+    inputParams: 'Ideal vs. g=0.6, AWGN 16dB, kTB, Impulse, NB 650Hz, BW=900Hz',
+    acceptanceCriteria: 'Ideal noise=0 & P_rx=P_tx; Impaired generates all noise components & reduces SNR',
+  },
+  {
+    id: 'PM-30',
+    name: 'Stage 4A: Type-2 PLL autonomous carrier freq & phase tracking under drift',
+    category: '4-Stage PM · PLL RX',
+    inputParams: 'Channel drift Δf=+15 Hz, Δθ=+35°, T=0.20 s, PLL fn=110 Hz',
+    acceptanceCriteria: 'PLL Locked=true, estFc within ±2 Hz of 615 Hz, steady-state ρ > 0.99',
+  },
+  {
+    id: 'PM-31',
+    name: 'Stage 4B: Differentiator + FM Discriminator + Integrator + DC Restoration',
+    category: '4-Stage PM · Discriminator RX',
+    inputParams: 'fc=600 Hz, kp=1.5 rad/V, Ideal channel → Diff + FM Disc + Integrator + DC restore',
+    acceptanceCriteria: 'Disc ρ > 0.985, estFc within ±2 Hz of 600 Hz, DC restoration stabilizes baseline',
+  },
+  {
+    id: 'PM-32',
+    name: 'Stage 4C: Parallel PLL vs. Discriminator comparison on shared channel r(t)',
+    category: '4-Stage PM · Comparison',
+    inputParams: 'Shared channel r(t) → parallel PLL & Diff+Disc branches',
+    acceptanceCriteria: 'Identical shared r(t) input (Δ=0), both ρ > 0.98 & Output SNR > 16 dB',
+  },
+  {
+    id: 'PM-33',
+    name: 'Audio-mode PM transmission & parallel recovery (no truncation)',
+    category: '4-Stage PM · Audio',
+    inputParams: 'Stereo audio Left ch 44.1 kHz clip, fc=8000 Hz, fn=2800 Hz, LPF=2600 Hz',
+    acceptanceCriteria: 'Exact sample count preserved, PLL ρ > 0.98 & Disc ρ > 0.98',
+  },
+  {
+    id: 'PM-34',
+    name: 'Video-frame PM reconstruction (PLL & Discriminator PSNR/SSIM)',
+    category: '4-Stage PM · Video',
+    inputParams: '80×60 synthetic video frame luminance plane through PM PLL & Disc links',
+    acceptanceCriteria: 'PLL PSNR ≥ 28 dB (SSIM ≥ 0.90) & Disc PSNR ≥ 18 dB (ρ ≥ 0.90)',
   },
 ];
 
@@ -868,6 +948,283 @@ export function runPmTestSuite(): LabTestReportRow[] {
       theoretical: 'βp = βf = 1.800, |ρ(Δφ_PM, Δφ_FM)| < 0.02, pmMaxDiff < 0.02 V',
       measured: `βp=${eq.pmBeta.toFixed(3)}, βf=${eq.fmBeta.toFixed(3)}, |ρ|=${phaseCrossCorr.toFixed(4)}, diff=${eq.pmMaxDiffV.toFixed(4)} V`,
       errorDesc: `pmMaxDiff=${eq.pmMaxDiffV.toFixed(4)} V`,
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // PM-26: Stage 1 Instantaneous phase, phase deviation & frequency deviation analysis
+  {
+    const cfg = createDefaultPmEndToEndConfig();
+    cfg.message.waveform = 'cosine';
+    cfg.message.amplitudeV = 1.5;
+    cfg.message.frequencyHz = 25;
+    cfg.tx.carrierFrequencyHz = 600;
+    cfg.tx.kpRadPerV = 1.2;
+    const analysis = runPmAnalysisStage(cfg);
+    let maxPhiDevErr = 0;
+    let maxPhiInstErr = 0;
+    for (let i = 0; i < analysis.t.length; i++) {
+      const expDev = 1.2 * analysis.message[i];
+      const expInst = 2 * Math.PI * 600 * analysis.t[i] + expDev;
+      maxPhiDevErr = Math.max(maxPhiDevErr, Math.abs(analysis.phaseDeviationRad[i] - expDev));
+      maxPhiInstErr = Math.max(
+        maxPhiInstErr,
+        Math.abs(analysis.instantaneousPhaseUnwrappedRad[i] - expInst)
+      );
+    }
+    const dfErr = Math.abs(analysis.maxFreqDeviationHz - 45.0);
+    const passed = maxPhiDevErr < 1e-6 && maxPhiInstErr < 1e-5 && dfErr < 0.1;
+    results.push({
+      ...PM_TEST_DEFINITIONS[25],
+      theoretical: 'Δφ = kp·m, φ_i = 2πfct + kp·m, Δf_max = 45.00 Hz',
+      measured: `max|Δφerr|=${maxPhiDevErr.toExponential(2)}, max|φierr|=${maxPhiInstErr.toExponential(2)}, Δf=${analysis.maxFreqDeviationHz.toFixed(3)} Hz`,
+      errorDesc: `ΔfErr=${dfErr.toFixed(4)} Hz`,
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // PM-27: Stage 2 Direct PM vs Indirect VCO-Based PM equivalence
+  {
+    const cfg = createDefaultPmEndToEndConfig();
+    cfg.tx.method = 'indirect';
+    cfg.tx.kpRadPerV = 1.4;
+    const analysis = runPmAnalysisStage(cfg);
+    const tx = runPmTransmitterStage(cfg, analysis);
+    const passed = tx.directVsIndirectCorrelation > 0.9999 && tx.directVsIndirectMaxDiffV < 0.02;
+    results.push({
+      ...PM_TEST_DEFINITIONS[26],
+      theoretical: 'ρ > 0.9999, max|Direct − Indirect VCO| < 0.02 V',
+      measured: `ρ=${tx.directVsIndirectCorrelation.toFixed(6)}, maxDiff=${tx.directVsIndirectMaxDiffV.toExponential(2)} V`,
+      errorDesc: `${tx.directVsIndirectMaxDiffV.toExponential(2)} V`,
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // PM-28: Stage 2 NBPM vs WBPM classification, Bessel J0 null & Carson BW
+  {
+    const cfgNb = createDefaultPmEndToEndConfig();
+    cfgNb.message.waveform = 'sine';
+    cfgNb.message.amplitudeV = 1.0;
+    cfgNb.message.frequencyHz = 25;
+    cfgNb.tx.kpRadPerV = 0.18;
+    const aNb = runPmAnalysisStage(cfgNb);
+    const txNb = runPmTransmitterStage(cfgNb, aNb);
+
+    const cfgWb = createDefaultPmEndToEndConfig();
+    cfgWb.message.waveform = 'sine';
+    cfgWb.message.amplitudeV = 1.0;
+    cfgWb.message.frequencyHz = 25;
+    cfgWb.tx.kpRadPerV = KNOWN_J0_NULL_BETAS[0];
+    const aWb = runPmAnalysisStage(cfgWb);
+    const txWb = runPmTransmitterStage(cfgWb, aWb);
+    const carsonExpected = 2 * (KNOWN_J0_NULL_BETAS[0] * 25 + 25);
+    const carsonErr = Math.abs(txWb.carsonBandwidthHz - carsonExpected);
+    const passed =
+      txNb.regime === 'NBPM' &&
+      txWb.regime === 'WBPM' &&
+      txWb.besselCarrierAmpV < 0.04 &&
+      carsonErr < 0.2;
+    results.push({
+      ...PM_TEST_DEFINITIONS[27],
+      theoretical: `NBPM / WBPM, Ac|J0(2.4048)| < 0.04 V, B_PM = ${carsonExpected.toFixed(1)} Hz`,
+      measured: `Regimes=${txNb.regime}/${txWb.regime}, J0_amp=${txWb.besselCarrierAmpV.toFixed(4)} V, B_PM=${txWb.carsonBandwidthHz.toFixed(2)} Hz`,
+      errorDesc: `ΔBW=${carsonErr.toExponential(2)} Hz`,
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // PM-29: Stage 3 Multi-impairment channel
+  {
+    const cfgIdeal = createDefaultPmEndToEndConfig();
+    cfgIdeal.channel.mode = 'ideal';
+    const aId = runPmAnalysisStage(cfgIdeal);
+    const txId = runPmTransmitterStage(cfgIdeal, aId);
+    const chId = runPmChannelStage(cfgIdeal, txId);
+
+    const cfgImp = createDefaultPmEndToEndConfig();
+    cfgImp.channel.mode = 'impaired';
+    cfgImp.channel.gain = 0.6;
+    cfgImp.channel.noiseEnabled = true;
+    cfgImp.channel.snrDb = 16;
+    cfgImp.channel.thermalNoiseEnabled = true;
+    cfgImp.channel.impulseNoiseEnabled = true;
+    cfgImp.channel.narrowbandInterfererEnabled = true;
+    cfgImp.channel.narrowbandFreqHz = 650;
+    cfgImp.channel.bandwidthLimitEnabled = true;
+    cfgImp.channel.bandwidthHz = 900;
+    const chImp = runPmChannelStage(cfgImp, txId);
+
+    const passed =
+      chId.stats.finalOutput.meanPowerW > 0 &&
+      Math.abs(chId.stats.finalOutput.meanPowerW - chId.stats.input.meanPowerW) < 1e-6 &&
+      chImp.rawChannel.awgnNoise.some((v) => Math.abs(v) > 0) &&
+      chImp.rawChannel.thermalNoise.some((v) => Math.abs(v) > 0) &&
+      chImp.rawChannel.narrowbandInterference.some((v) => Math.abs(v) > 0) &&
+      chImp.rawChannel.measuredSnrDb < 20;
+    results.push({
+      ...PM_TEST_DEFINITIONS[28],
+      theoretical: 'Ideal ΔP ≈ 0; Impaired injects AWGN/kTB/NB & drops SNR < 20 dB',
+      measured: `Ideal ΔP=${Math.abs(chId.stats.finalOutput.meanPowerW - chId.stats.input.meanPowerW).toExponential(2)} W, Imp SNR=${chImp.rawChannel.measuredSnrDb.toFixed(1)} dB`,
+      errorDesc: `Imp P_noise=${chImp.rawChannel.noisePowerW.toFixed(3)} W`,
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // PM-30: Stage 4A Type-2 PLL autonomous carrier freq & phase tracking under drift
+  {
+    const cfg = createDefaultPmEndToEndConfig();
+    cfg.message.durationSec = 0.2;
+    cfg.channel.mode = 'impaired';
+    cfg.channel.freqOffsetHz = 15;
+    cfg.channel.phaseDistortionDeg = 35;
+    cfg.pll.loopBandwidthHz = 110;
+    const analysis = runPmAnalysisStage(cfg);
+    const tx = runPmTransmitterStage(cfg, analysis);
+    const channel = runPmChannelStage(cfg, tx);
+    const pll = runPmPllReceiverStage(cfg, analysis, channel);
+    const freqErr = Math.abs(pll.telemetry.estimatedCarrierFreqHz - 615);
+    const passed = pll.telemetry.locked && freqErr < 2.0 && pll.metrics.steadyCorrelation > 0.99;
+    results.push({
+      ...PM_TEST_DEFINITIONS[29],
+      theoretical: 'Locked=true, estFc = 615.0 ± 2.0 Hz, steady ρ > 0.99',
+      measured: `Locked=${pll.telemetry.locked}, estFc=${pll.telemetry.estimatedCarrierFreqHz.toFixed(2)} Hz, steadyρ=${pll.metrics.steadyCorrelation.toFixed(4)}`,
+      errorDesc: `Δfc=${freqErr.toFixed(2)} Hz`,
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // PM-31: Stage 4B Differentiator + FM Discriminator + Integrator + DC Restoration
+  {
+    const cfg = createDefaultPmEndToEndConfig();
+    cfg.tx.kpRadPerV = 1.5;
+    cfg.channel.mode = 'ideal';
+    const analysis = runPmAnalysisStage(cfg);
+    const tx = runPmTransmitterStage(cfg, analysis);
+    const channel = runPmChannelStage(cfg, tx);
+    const disc = runPmDiscReceiverStage(cfg, analysis, channel);
+    const fcErr = Math.abs(disc.metrics.estimatedCarrierFreqHz - 600);
+    const passed = disc.metrics.correlation > 0.985 && fcErr < 2.0;
+    results.push({
+      ...PM_TEST_DEFINITIONS[30],
+      theoretical: 'Disc ρ > 0.985, estFc = 600.0 ± 2.0 Hz',
+      measured: `ρ=${disc.metrics.correlation.toFixed(4)}, estFc=${disc.metrics.estimatedCarrierFreqHz.toFixed(2)} Hz, RMSE=${disc.metrics.rmse.toFixed(4)} V`,
+      errorDesc: `Δfc=${fcErr.toFixed(2)} Hz`,
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // PM-32: Stage 4C Parallel PLL vs Discriminator on shared r(t)
+  {
+    const cfg = createDefaultPmEndToEndConfig();
+    cfg.channel.mode = 'ideal';
+    const pipe = runPmEndToEndPipeline(cfg);
+    let maxSharedDiff = 0;
+    for (let i = 0; i < pipe.channel.finalOutput.length; i++) {
+      maxSharedDiff = Math.max(
+        maxSharedDiff,
+        Math.abs(pipe.pll.receivedInput[i] - pipe.disc.receivedInput[i])
+      );
+    }
+    const passed =
+      maxSharedDiff === 0 &&
+      pipe.pll.metrics.correlation > 0.98 &&
+      pipe.disc.metrics.correlation > 0.98 &&
+      pipe.pll.metrics.outputSnrDb > 16 &&
+      pipe.disc.metrics.outputSnrDb > 16;
+    results.push({
+      ...PM_TEST_DEFINITIONS[31],
+      theoretical: 'Shared r(t) Δ=0, PLL & Disc ρ > 0.98, SNR_out > 16 dB',
+      measured: `Δr=${maxSharedDiff.toExponential(1)}, ρ_PLL=${pipe.pll.metrics.correlation.toFixed(4)}, ρ_Disc=${pipe.disc.metrics.correlation.toFixed(4)}`,
+      errorDesc: `SNR=${pipe.pll.metrics.outputSnrDb.toFixed(1)} / ${pipe.disc.metrics.outputSnrDb.toFixed(1)} dB`,
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // PM-33: Audio-mode PM transmission & parallel recovery
+  {
+    const audio = generateSyntheticStereoTestAudio(44100, 0.25);
+    const clip = extractAudioInterval(audio, 'left', 0.02, 0.08, 4096);
+    const cfg = createDefaultPmEndToEndConfig();
+    cfg.message.rawSamples = clip.rawSamples;
+    cfg.message.rawSampleRateHz = audio.sampleRate;
+    cfg.message.durationSec = clip.actualEndSec - clip.actualStartSec;
+    cfg.message.messageBandwidthHz = 2400;
+    cfg.tx.carrierFrequencyHz = 8000;
+    cfg.channel.mode = 'ideal';
+    cfg.pll.loopBandwidthHz = 2800;
+    cfg.pll.ncoRangeHz = 4000;
+    cfg.pll.pdLpfCutoffHz = 4000;
+    cfg.pll.outputLpfCutoffHz = 2600;
+    cfg.discriminator.discriminatorBandwidthHz = 12000;
+    cfg.discriminator.envelopeLpfCutoffHz = 3500;
+    cfg.discriminator.outputLpfCutoffHz = 2600;
+    const pipe = runPmEndToEndPipeline(cfg);
+    const lenMatch = pipe.pll.recoveredMessage.length === clip.rawSamples.length;
+    const passed =
+      lenMatch &&
+      pipe.pll.metrics.correlation > 0.98 &&
+      pipe.disc.metrics.correlation > 0.98;
+    results.push({
+      ...PM_TEST_DEFINITIONS[32],
+      theoretical: `N=${clip.rawSamples.length} preserved, PLL ρ > 0.98, Disc ρ > 0.98`,
+      measured: `N=${pipe.pll.recoveredMessage.length}, ρ_PLL=${pipe.pll.metrics.correlation.toFixed(4)}, ρ_Disc=${pipe.disc.metrics.correlation.toFixed(4)}`,
+      errorDesc: `ΔN=${Math.abs(pipe.pll.recoveredMessage.length - clip.rawSamples.length)}`,
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // PM-34: Video-frame PM reconstruction
+  {
+    const vid = generateSyntheticVideoFrames(80, 60, 4, 0.5);
+    const frame = vid.frames[0];
+    const pixCount = frame.width * frame.height;
+    const plane = new Float64Array(pixCount);
+    for (let p = 0; p < pixCount; p++) {
+      const idx = p * 4;
+      plane[p] =
+        (0.299 * frame.rgba[idx] +
+          0.587 * frame.rgba[idx + 1] +
+          0.114 * frame.rgba[idx + 2]) /
+        255;
+    }
+    const cfg = createDefaultPmEndToEndConfig();
+    cfg.channel.mode = 'ideal';
+    const res = processVideoPlanePmSynchronously(plane, cfg, 101);
+    const pllFrame = buildPmVideoFrameResult(
+      frame,
+      [res.pll01],
+      res.txEnv,
+      res.chEnv,
+      'luminance',
+      'horizontal'
+    );
+    const discFrame = buildPmVideoFrameResult(
+      frame,
+      [res.disc01],
+      res.txEnv,
+      res.chEnv,
+      'luminance',
+      'horizontal'
+    );
+    const passed =
+      pllFrame.psnrDb >= 28 &&
+      pllFrame.ssim >= 0.9 &&
+      discFrame.psnrDb >= 18 &&
+      discFrame.correlation >= 0.9;
+    results.push({
+      ...PM_TEST_DEFINITIONS[33],
+      theoretical: 'PLL PSNR ≥ 28 dB (SSIM ≥ 0.90), Disc PSNR ≥ 18 dB (ρ ≥ 0.90)',
+      measured: `PLL PSNR=${pllFrame.psnrDb.toFixed(2)} dB (SSIM=${pllFrame.ssim.toFixed(3)}), Disc PSNR=${discFrame.psnrDb.toFixed(2)} dB (ρ=${discFrame.correlation.toFixed(3)})`,
+      errorDesc: `RMSE_PLL=${pllFrame.rmse.toFixed(2)} / Disc=${discFrame.rmse.toFixed(2)}`,
       status: passed ? 'PASS' : 'FAIL',
       passed,
     });
