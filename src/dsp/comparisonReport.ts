@@ -39,11 +39,16 @@ export function generateTechnicalObservations(
   );
 
   observations.push(
-    `Best Output SNR & Fidelity: ${bySnr[0].name} achieved ${bySnr[0].metrics.outputSnrDb.toFixed(1)} dB output SNR (RMSE = ${bySnr[0].metrics.rmse.toFixed(4)} V, correlation ρ = ${bySnr[0].metrics.correlation.toFixed(4)}) under ${channel.noiseEnabled ? `AWGN channel SNR = ${channel.snrDb.toFixed(0)} dB` : 'a noise-free channel'}.`
+    `Best Output SNR: ${bySnr[0].name} achieved ${bySnr[0].metrics.outputSnrDb.toFixed(1)} dB output SNR${
+      bySnr[0].metrics.snrGainDb !== null
+        ? ` (SNR gain ${bySnr[0].metrics.snrGainDb >= 0 ? '+' : ''}${bySnr[0].metrics.snrGainDb.toFixed(1)} dB)`
+        : ''
+    } under ${channel.noiseEnabled ? `AWGN channel SNR = ${channel.snrDb.toFixed(0)} dB` : 'a noise-free channel'}.`
   );
 
+  const bestEff = ((sharedMessage.bandwidthHz / Math.max(1e-6, byBw[0].metrics.theoreticalBandwidthHz)) * 100).toFixed(1);
   observations.push(
-    `Spectral Efficiency: ${byBw[0].shortName} required the narrowest theoretical RF bandwidth (${byBw[0].metrics.theoreticalBandwidthHz.toFixed(0)} Hz; measured FFT span ${byBw[0].metrics.measuredBandwidthHz.toFixed(0)} Hz) for baseband message W = ${sharedMessage.bandwidthHz.toFixed(0)} Hz.`
+    `Bandwidth & Spectral Efficiency: ${byBw[0].shortName} required the narrowest theoretical RF bandwidth (${byBw[0].metrics.theoreticalBandwidthHz.toFixed(0)} Hz, W/B = ${bestEff}%; measured FFT span ${byBw[0].metrics.measuredBandwidthHz.toFixed(0)} Hz) for baseband message W = ${sharedMessage.bandwidthHz.toFixed(0)} Hz.`
   );
 
   observations.push(
@@ -55,7 +60,7 @@ export function generateTechnicalObservations(
     const mu = schemeParams.am.modulationIndex;
     if (mu > 1.02 && schemeParams.am.demodulator !== 'coherent') {
       observations.push(
-        `AM Over-Modulation Distortion: μ = ${mu.toFixed(2)} > 1 caused carrier phase reversals and envelope foldover distortion (ρ = ${am.metrics.correlation.toFixed(3)}, output SNR = ${am.metrics.outputSnrDb.toFixed(1)} dB).`
+        `AM Over-Modulation Distortion: μ = ${mu.toFixed(2)} > 1 caused carrier phase reversals and envelope foldover distortion (output SNR = ${am.metrics.outputSnrDb.toFixed(1)} dB).`
       );
     } else if ((am.diagnostics.diagonalClippingPct ?? 0) > 6) {
       observations.push(
@@ -67,7 +72,7 @@ export function generateTechnicalObservations(
   const dsb = results.find((r) => r.id === 'dsb');
   if (dsb && (Math.abs(schemeParams.dsb.loPhaseErrorDeg) > 2 || Math.abs(schemeParams.dsb.loFreqOffsetHz ?? 0) > 0.2)) {
     observations.push(
-      `DSB-SC Synchronization Sensitivity: LO phase offset Δφ = ${schemeParams.dsb.loPhaseErrorDeg.toFixed(0)}° and frequency drift Δf = ${(schemeParams.dsb.loFreqOffsetHz ?? 0).toFixed(1)} Hz degraded coherent recovery to ρ = ${dsb.metrics.correlation.toFixed(3)}.`
+      `DSB-SC Synchronization Sensitivity: LO phase offset Δφ = ${schemeParams.dsb.loPhaseErrorDeg.toFixed(0)}° and frequency drift Δf = ${(schemeParams.dsb.loFreqOffsetHz ?? 0).toFixed(1)} Hz attenuated coherent recovery (output SNR = ${dsb.metrics.outputSnrDb.toFixed(1)} dB).`
     );
   }
 
@@ -130,21 +135,21 @@ export function exportComparisonCsv(
       'Channel SNR (dB)',
       'Output SNR (dB)',
       'SNR Gain (dB)',
-      'MSE (V^2)',
-      'RMSE (V)',
-      'Correlation',
+      'Spectral Efficiency W/B (%)',
       'Theoretical BW (Hz)',
       'Measured BW (Hz)',
       'FFT Bin df (Hz)',
       'TX Power (W)',
       'RX Power (W)',
       'Noise Power (W)',
-      'Power Note',
+      'Power Distribution',
       'Status Note',
     ],
   ];
 
   for (const r of results) {
+    const specEffPct =
+      (sharedMessage.bandwidthHz / Math.max(1e-6, r.metrics.theoreticalBandwidthHz)) * 100;
     rows.push([
       r.name,
       r.demodulatorUsed,
@@ -154,9 +159,7 @@ export function exportComparisonCsv(
         : 'Clean',
       r.metrics.outputSnrDb.toFixed(2),
       r.metrics.snrGainDb !== null ? r.metrics.snrGainDb.toFixed(2) : 'N/A',
-      r.metrics.mse.toExponential(4),
-      r.metrics.rmse.toFixed(5),
-      r.metrics.correlation.toFixed(5),
+      specEffPct.toFixed(1),
       r.metrics.theoreticalBandwidthHz.toFixed(1),
       r.metrics.measuredBandwidthHz.toFixed(1),
       r.diagnostics.fftDfHz.toFixed(3),
@@ -422,7 +425,7 @@ export function generateComparisonPdfReport(
   // 1. Objectives & Configuration
   addSectionTitle('1. Experiment Objectives & System Configuration');
   addWrappedLines(
-    'Compare Conventional AM, DSB-SC, SSB-SC, FM, and PM end-to-end across an identical baseband message m(t) and calibrated AWGN channel, evaluating recovered waveform fidelity, spectral occupancy, power efficiency, receiver imperfections, and demodulation SNR.',
+    'Compare Conventional AM, DSB-SC, SSB-SC, FM, and PM end-to-end across an identical baseband message m(t) and calibrated AWGN channel, evaluating bandwidth efficiency, transmission power distribution, noise performance (output SNR and SNR gain), and receiver complexity.',
     9.5,
     'Objective:'
   );
@@ -443,9 +446,9 @@ export function generateComparisonPdfReport(
   );
 
   // 2. Results Comparison Table
-  addSectionTitle('2. Quantitative Results & Bandwidth Validation Table');
-  const colX = [margin, margin + 78, margin + 150, margin + 196, margin + 244, margin + 296, margin + 346, margin + 408, margin + 462];
-  const headers = ['Scheme', 'Index', 'Ch SNR', 'Out SNR', 'RMSE (V)', 'Corr', 'BW Th/Ms', 'P_tx (W)', 'Status'];
+  addSectionTitle('2. Modulation Trade-Off & Bandwidth Validation Table');
+  const colX = [margin, margin + 78, margin + 150, margin + 196, margin + 244, margin + 296, margin + 342, margin + 404, margin + 454];
+  const headers = ['Scheme', 'Index', 'Ch SNR', 'Out SNR', 'SNR Gain', 'W/B (%)', 'BW Th/Ms', 'P_tx (W)', 'Status'];
   ensureSpace(24);
   doc.setFillColor(241, 245, 249);
   doc.rect(margin, y - 10, contentW, 16, 'F');
@@ -459,6 +462,8 @@ export function generateComparisonPdfReport(
   doc.setFontSize(8);
   for (const r of results) {
     ensureSpace(16);
+    const specEffPct =
+      (sharedMessage.bandwidthHz / Math.max(1e-6, r.metrics.theoreticalBandwidthHz)) * 100;
     doc.setTextColor(15, 23, 42);
     doc.text(r.shortName, colX[0], y);
     doc.text(r.metrics.modulationMetricLabel, colX[1], y);
@@ -470,8 +475,14 @@ export function generateComparisonPdfReport(
       y
     );
     doc.text(`${r.metrics.outputSnrDb.toFixed(1)} dB`, colX[3], y);
-    doc.text(r.metrics.rmse.toFixed(4), colX[4], y);
-    doc.text(r.metrics.correlation.toFixed(4), colX[5], y);
+    doc.text(
+      r.metrics.snrGainDb !== null
+        ? `${r.metrics.snrGainDb >= 0 ? '+' : ''}${r.metrics.snrGainDb.toFixed(1)} dB`
+        : 'N/A',
+      colX[4],
+      y
+    );
+    doc.text(`${specEffPct.toFixed(1)}%`, colX[5], y);
     doc.text(
       `${r.metrics.theoreticalBandwidthHz.toFixed(0)}/${r.metrics.measuredBandwidthHz.toFixed(0)}`,
       colX[6],

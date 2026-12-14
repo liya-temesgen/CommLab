@@ -89,7 +89,7 @@ export function ReportExportPanel({ experiment, config }: ReportExportPanelProps
             <ul className="text-[11px] text-slate-600 space-y-0.5">
               <li>• Objectives, TX/RX settings &amp; equations</li>
               <li>• Live Time &amp; RF Spectrum figures</li>
-              <li>• BW, TX Power, SNR, MSE, RMSE &amp; Corr</li>
+              <li>• BW Efficiency, TX Power, SNR &amp; RX Complexity</li>
               <li>• Automated Observations &amp; Conclusions</li>
             </ul>
           </div>

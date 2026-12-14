@@ -250,9 +250,9 @@ export function PracticalExperimentsPanel({
                   </div>
                 </div>
                 <div className="rounded border border-slate-200 bg-slate-50 p-2">
-                  <div className="text-[10px] text-slate-500">Correlation ρ</div>
+                  <div className="text-[10px] text-slate-500">Power Share η</div>
                   <div className="font-bold text-slate-900">
-                    {amRes.metrics.correlation.toFixed(4)}
+                    {amRes.metrics.powerEfficiencyNote}
                   </div>
                 </div>
               </div>
@@ -989,21 +989,35 @@ export function PracticalExperimentsPanel({
                 />
               ) : (
                 <PlotlyChart
-                  data={experiment.results.map((r) => ({
-                    x: r.tMs,
-                    y: r.error,
-                    type: 'scatter' as const,
-                    mode: 'lines' as const,
-                    name: `${r.shortName} Error`,
-                    line: { color: r.color, width: 1.4 },
-                  }))}
+                  data={[
+                    ...(experiment.results[0]
+                      ? [
+                          {
+                            x: experiment.results[0].tMs,
+                            y: experiment.results[0].referenceMessage,
+                            type: 'scatter' as const,
+                            mode: 'lines' as const,
+                            name: 'Original m(t)',
+                            line: { color: '#0f172a', width: 2, dash: 'dash' as const },
+                          },
+                        ]
+                      : []),
+                    ...experiment.results.map((r) => ({
+                      x: r.tMs,
+                      y: r.recovered,
+                      type: 'scatter' as const,
+                      mode: 'lines' as const,
+                      name: `${r.shortName} m̂(t)`,
+                      line: { color: r.color, width: 1.4 },
+                    })),
+                  ]}
                   layout={{
                     title: {
-                      text: `Instantaneous Demodulation Noise Error e(t) @ SNR = ${channel.snrDb} dB (Click Sweep for Multi-SNR Curve)`,
+                      text: `Recovered Messages m̂(t) vs Original m(t) @ SNR = ${channel.snrDb} dB (Click Sweep for Multi-SNR Curve)`,
                       font: { size: 12 },
                     },
                     xaxis: { title: { text: 'Time (ms)' } },
-                    yaxis: { title: { text: 'Error e(t) (V)' } },
+                    yaxis: { title: { text: 'Amplitude (V)' } },
                     margin: { l: 50, r: 16, t: 38, b: 42 },
                   }}
                   height={320}

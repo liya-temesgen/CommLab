@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Eye,
   Film,
   Pause,
   Play,
@@ -502,7 +501,8 @@ export function AudioComparisonPlaybackPanel({
                     SNR {res.metrics.outputSnrDb.toFixed(1)} dB
                   </div>
                   <div className="text-slate-500">
-                    RMSE {res.metrics.rmse.toFixed(3)} V · ρ {res.metrics.correlation.toFixed(3)}
+                    BW {res.metrics.theoreticalBandwidthHz.toFixed(0)} Hz · P_tx{' '}
+                    {res.metrics.transmittedPowerW.toFixed(3)} W
                   </div>
                 </div>
               </div>
@@ -581,7 +581,6 @@ export function VideoFrameComparisonPanel({
   results,
 }: VideoFrameComparisonPanelProps) {
   const [isStepping, setIsStepping] = useState(false);
-  const [showErrorMap, setShowErrorMap] = useState(false);
   const [videoTimeSec, setVideoTimeSec] = useState(segmentStartSec);
   const videoElRef = useRef<HTMLVideoElement | null>(null);
 
@@ -787,18 +786,6 @@ export function VideoFrameComparisonPanel({
             >
               <SkipForward className="h-3.5 w-3.5" />
             </button>
-            <button
-              type="button"
-              onClick={() => setShowErrorMap((e) => !e)}
-              className={`inline-flex items-center gap-1 rounded border px-2.5 py-1.5 text-xs font-medium ${
-                showErrorMap
-                  ? 'border-amber-600 bg-amber-50 text-amber-900'
-                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-              }`}
-            >
-              <Eye className="h-3.5 w-3.5" />
-              {showErrorMap ? 'Showing Error Heatmap (3×)' : 'Show Pixel Error Map'}
-            </button>
           </div>
         </div>
 
@@ -911,15 +898,14 @@ export function VideoFrameComparisonPanel({
                 </div>
 
                 <RgbaFrameCanvas
-                  rgba={showErrorMap ? recon.errorRgba : recon.reconstructedRgba}
+                  rgba={recon.reconstructedRgba}
                   width={bundle.width}
                   height={bundle.height}
                 />
 
-                <div className="grid grid-cols-3 gap-1 font-mono text-[10px] text-slate-600 tabular-nums">
-                  <div>SNR: {recon.outputSnrDb.toFixed(1)} dB</div>
-                  <div>RMSE: {recon.rmse.toFixed(3)}</div>
-                  <div>ρ: {recon.correlation.toFixed(3)}</div>
+                <div className="flex items-center justify-between font-mono text-[10px] text-slate-600 tabular-nums">
+                  <div>Out SNR: {recon.outputSnrDb.toFixed(1)} dB</div>
+                  <div>Theory BW: {res.metrics.theoreticalBandwidthHz.toFixed(0)} Hz</div>
                 </div>
               </div>
             );

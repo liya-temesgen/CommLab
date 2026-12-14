@@ -310,18 +310,14 @@ export function FmEmphasisPanel({
               <div className="font-bold text-slate-900">
                 {analysis.snrWithoutEmphasisDb.toFixed(1)} dB
               </div>
-              <div className="text-[10px] text-slate-500">
-                RMSE {analysis.rmseBaselineV.toFixed(4)} V
-              </div>
+              <div className="text-[10px] text-slate-500">Unemphasized FM</div>
             </div>
             <div className="rounded border border-emerald-200 bg-emerald-50/70 p-2.5">
               <div className="text-[10px] text-emerald-800">Active Output SNR</div>
               <div className="font-bold text-emerald-700">
                 {analysis.snrActiveDb.toFixed(1)} dB
               </div>
-              <div className="text-[10px] text-emerald-800">
-                RMSE {analysis.rmseActiveV.toFixed(4)} V
-              </div>
+              <div className="text-[10px] text-emerald-800">Current Emphasis</div>
             </div>
             <div className="col-span-2 rounded border border-slate-200 bg-white px-3 py-2 flex items-center justify-between">
               <span className="font-sans text-[11px] font-medium text-slate-600">

@@ -1099,8 +1099,14 @@ export function runSchemeSuperheterodyneResult(input: {
       values: idxs.map((i) => pass.recovered[i]),
       params: [
         { label: 'Output SNR', value: `${perf.outputSnrDb.toFixed(1)} dB` },
-        { label: 'RMSE', value: `${perf.rmse.toFixed(4)} V` },
-        { label: 'Corr ρ', value: perf.correlation.toFixed(4) },
+        {
+          label: 'SNR Gain',
+          value:
+            snrGainDb !== null
+              ? `${snrGainDb >= 0 ? '+' : ''}${snrGainDb.toFixed(1)} dB`
+              : 'Clean Ch.',
+        },
+        { label: 'Theory BW', value: `${pass.theoreticalBwHz.toFixed(0)} Hz` },
       ],
       frequencies: [
         { label: 'LPF Cutoff', value: `${pass.rxLpfCutoffHz.toFixed(0)} Hz` },

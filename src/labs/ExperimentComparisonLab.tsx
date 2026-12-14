@@ -25,6 +25,7 @@ import {
   AudioComparisonPlaybackPanel,
   VideoFrameComparisonPanel,
 } from '../components/compare/MediaCompareViews';
+import { ModulationTradeoffTable } from '../components/compare/ModulationTradeoffTable';
 import { PracticalExperimentsPanel } from '../components/compare/PracticalExperimentsPanel';
 import { ReceiverStageInspector } from '../components/compare/ReceiverStageInspector';
 import { ReportExportPanel } from '../components/compare/ReportExportPanel';
@@ -44,6 +45,7 @@ import {
   type ReceiverArchitectureMode,
   type SuperhetTuningMode,
 } from '../dsp/compareSuperhet';
+import { buildModulationTradeoffSummary } from '../dsp/compareTradeoffs';
 import { exportComparisonCsv, generateComparisonPdfReport } from '../dsp/comparisonReport';
 import type { FmDetectorType } from '../dsp/fm';
 import {
@@ -373,6 +375,63 @@ export function ExperimentComparisonLab() {
     ]
   );
 
+  const allFiveExperiment = useMemo(() => {
+    if (selectedSchemes.length === ALL_SCHEMES.length) {
+      return experiment;
+    }
+    return runModulationComparison({
+      messageConfig,
+      selectedSchemes: ALL_SCHEMES,
+      carrier: effectiveCarrier,
+      schemeParams: effectiveSchemeParams,
+      channel,
+      externalMessage,
+      longAudioData: inputSource === 'audio' ? preparedAudioSegment : null,
+      includeFullRecovered: false,
+      receiverArchitecture,
+      superhetConfig,
+    });
+  }, [
+    experiment,
+    selectedSchemes.length,
+    messageConfig,
+    effectiveCarrier,
+    effectiveSchemeParams,
+    channel,
+    externalMessage,
+    inputSource,
+    preparedAudioSegment,
+    receiverArchitecture,
+    superhetConfig,
+  ]);
+
+  const tradeoffSummary = useMemo(
+    () =>
+      buildModulationTradeoffSummary({
+        allFiveExperiment,
+        activeSchemes: selectedSchemes,
+        messageConfig,
+        carrier: effectiveCarrier,
+        schemeParams: effectiveSchemeParams,
+        channel,
+        receiverArchitecture,
+        superhetConfig,
+        superhetPlan: allFiveExperiment.superhetPlanSummary ?? liveSuperhetPlan,
+        directBaseline: allFiveExperiment.directBaseline,
+      }),
+    [
+      allFiveExperiment,
+      selectedSchemes,
+      messageConfig,
+      effectiveCarrier,
+      effectiveSchemeParams,
+      channel,
+      receiverArchitecture,
+      superhetConfig,
+      liveSuperhetPlan,
+    ]
+  );
+
   const videoFrameBundle = useMemo(() => {
     if (inputSource !== 'video' || !activeVideoFrame) return null;
     return reconstructVideoFrameAcrossSchemes(
@@ -577,17 +636,6 @@ export function ExperimentComparisonLab() {
     return traces;
   }, [results]);
 
-  const overlayErrorData = useMemo<Data[]>(() => {
-    return results.map((res) => ({
-      x: res.fullTMs ?? res.tMs,
-      y: res.fullError ?? res.error,
-      type: 'scatter',
-      mode: 'lines',
-      name: `${res.shortName} e(t)`,
-      line: { color: res.color, width: 1.3 },
-    }));
-  }, [results]);
-
   const overlaySpectrumData = useMemo<Data[]>(() => {
     const maxSpan = Math.max(
       260,
@@ -624,21 +672,23 @@ export function ExperimentComparisonLab() {
     const bestSnr = results.reduce((a, b) =>
       b.metrics.outputSnrDb > a.metrics.outputSnrDb ? b : a
     );
-    const bestCorr = results.reduce((a, b) =>
-      b.metrics.correlation > a.metrics.correlation ? b : a
-    );
     const minBw = results.reduce((a, b) =>
       b.metrics.theoreticalBandwidthHz < a.metrics.theoreticalBandwidthHz ? b : a
     );
     const minPower = results.reduce((a, b) =>
       b.metrics.transmittedPowerW < a.metrics.transmittedPowerW ? b : a
     );
-    return { bestSnr, bestCorr, minBw, minPower };
-  }, [results]);
+    const bestSpectralEff = results.reduce((a, b) => {
+      const effA = sharedMessage.bandwidthHz / Math.max(1e-6, a.metrics.theoreticalBandwidthHz);
+      const effB = sharedMessage.bandwidthHz / Math.max(1e-6, b.metrics.theoreticalBandwidthHz);
+      return effB > effA ? b : a;
+    });
+    return { bestSnr, minBw, minPower, bestSpectralEff };
+  }, [results, sharedMessage.bandwidthHz]);
 
-  const snrRmseBarData = useMemo<Data[]>(() => {
+  const snrBarData = useMemo<Data[]>(() => {
     const names = results.map((r) => r.shortName);
-    return [
+    const traces: Data[] = [
       {
         x: names,
         y: results.map((r) => Number(r.metrics.outputSnrDb.toFixed(2))),
@@ -647,18 +697,23 @@ export function ExperimentComparisonLab() {
         marker: { color: results.map((r) => r.color) },
         yaxis: 'y',
       },
-      {
+    ];
+    if (channel.noiseEnabled) {
+      traces.push({
         x: names,
-        y: results.map((r) => Number(r.metrics.rmse.toFixed(4))),
-        name: 'RMSE (V)',
+        y: results.map((r) =>
+          r.metrics.snrGainDb !== null ? Number(r.metrics.snrGainDb.toFixed(2)) : 0
+        ),
+        name: 'SNR Gain (dB)',
         type: 'scatter',
         mode: 'lines+markers',
         marker: { color: '#0f172a', size: 8 },
         line: { color: '#0f172a', width: 1.8, dash: 'dot' },
         yaxis: 'y2',
-      },
-    ];
-  }, [results]);
+      });
+    }
+    return traces;
+  }, [results, channel.noiseEnabled]);
 
   const bwPowerBarData = useMemo<Data[]>(() => {
     const names = results.map((r) => r.shortName);
@@ -2357,8 +2412,16 @@ export function ExperimentComparisonLab() {
                             Out SNR: {res.metrics.outputSnrDb.toFixed(1)} dB
                           </div>
                           <div className="text-[11px] text-slate-500">
-                            ρ = {res.metrics.correlation.toFixed(3)} · RMSE ={' '}
-                            {res.metrics.rmse.toFixed(3)} V
+                            {res.metrics.snrGainDb !== null
+                              ? `Gain ${res.metrics.snrGainDb >= 0 ? '+' : ''}${res.metrics.snrGainDb.toFixed(1)} dB · `
+                              : ''}
+                            W/B ={' '}
+                            {(
+                              (sharedMessage.bandwidthHz /
+                                Math.max(1e-6, res.metrics.theoreticalBandwidthHz)) *
+                              100
+                            ).toFixed(0)}
+                            %
                           </div>
                         </div>
                       </div>
@@ -2443,30 +2506,17 @@ export function ExperimentComparisonLab() {
                   height={290}
                 />
 
-                <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-                  <PlotlyChart
-                    data={overlayRecData}
-                    layout={{
-                      title: { text: 'Recovered Messages m̂(t) vs Original m(t)' },
-                      xaxis: { title: { text: 'Time (ms)' } },
-                      yaxis: { title: { text: 'Amplitude (V)' } },
-                      shapes: audioCursorShapes,
-                      uirevision: 'compare-audio-cursor',
-                    }}
-                    height={290}
-                  />
-                  <PlotlyChart
-                    data={overlayErrorData}
-                    layout={{
-                      title: { text: 'Recovery Error Waveform e(t) = m̂(t) − m(t)' },
-                      xaxis: { title: { text: 'Time (ms)' } },
-                      yaxis: { title: { text: 'Error (V)' } },
-                      shapes: audioCursorShapes,
-                      uirevision: 'compare-audio-cursor',
-                    }}
-                    height={290}
-                  />
-                </div>
+                <PlotlyChart
+                  data={overlayRecData}
+                  layout={{
+                    title: { text: 'Recovered Messages m̂(t) vs Original m(t)' },
+                    xaxis: { title: { text: 'Time (ms)' } },
+                    yaxis: { title: { text: 'Amplitude (V)' } },
+                    shapes: audioCursorShapes,
+                    uirevision: 'compare-audio-cursor',
+                  }}
+                  height={300}
+                />
               </div>
             )}
               </div>
@@ -2475,24 +2525,29 @@ export function ExperimentComparisonLab() {
         </section>
       </div>
 
-      {/* BOTTOM FULL-WIDTH SECTION: Stage 5 Performance Comparison & Trade-Off Analysis */}
+      {/* BOTTOM FULL-WIDTH SECTION: Stage 5 Comprehensive Modulation Trade-Off Comparison & Analysis */}
       <section className="rounded-lg border border-slate-200 bg-white p-5 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-3">
           <div>
             <h2 className="text-base font-semibold text-slate-900">
-              5. Quantitative Performance Comparison &amp; Trade-Off Analysis
+              5. Comprehensive Modulation Trade-Off Comparison &amp; Analysis
             </h2>
             <p className="text-xs text-slate-500">
-              Evaluated over the steady-state observation window under identical message m(t) and{' '}
+              All five modulation techniques compared side by side under identical message m(t) (W ={' '}
+              {sharedMessage.bandwidthHz.toFixed(0)} Hz),{' '}
               {channel.noiseEnabled
                 ? `AWGN channel SNR = ${channel.snrDb.toFixed(0)} dB`
                 : 'noise-free ideal channel'}
-              .
+              , and{' '}
+              {receiverArchitecture === 'superheterodyne'
+                ? `Superheterodyne IF (${(allFiveExperiment.superhetPlanSummary ?? liveSuperhetPlan).ifActualFreqHz.toFixed(0)} Hz)`
+                : 'Direct demodulation'}{' '}
+              receiver architecture.
             </p>
           </div>
         </div>
 
-        {/* Highlight Summary Row */}
+        {/* Highlight Summary Row (Active Plotted Schemes) */}
         {summaryStats && (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
@@ -2504,26 +2559,33 @@ export function ExperimentComparisonLab() {
                 {summaryStats.bestSnr.metrics.outputSnrDb.toFixed(1)} dB
               </div>
               <div className="mt-0.5 text-[11px] text-slate-600">
-                RMSE = {summaryStats.bestSnr.metrics.rmse.toFixed(4)} V
+                {summaryStats.bestSnr.metrics.snrGainDb !== null
+                  ? `SNR Gain: ${summaryStats.bestSnr.metrics.snrGainDb >= 0 ? '+' : ''}${summaryStats.bestSnr.metrics.snrGainDb.toFixed(1)} dB`
+                  : 'Noise-free reference channel'}
               </div>
             </div>
 
             <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
               <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                Highest Waveform Correlation
+                Highest Spectral Efficiency
               </div>
               <div className="mt-1 font-mono text-base font-bold text-slate-900 tabular-nums">
-                {summaryStats.bestCorr.shortName} · ρ ={' '}
-                {summaryStats.bestCorr.metrics.correlation.toFixed(4)}
+                {summaryStats.bestSpectralEff.shortName} ·{' '}
+                {(
+                  (sharedMessage.bandwidthHz /
+                    Math.max(1e-6, summaryStats.bestSpectralEff.metrics.theoreticalBandwidthHz)) *
+                  100
+                ).toFixed(0)}
+                % (W/B)
               </div>
               <div className="mt-0.5 text-[11px] text-slate-600">
-                MSE = {summaryStats.bestCorr.metrics.mse.toExponential(2)} V²
+                Theory BW: {summaryStats.bestSpectralEff.metrics.theoreticalBandwidthHz.toFixed(0)} Hz
               </div>
             </div>
 
             <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
               <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                Narrowest Bandwidth
+                Narrowest RF Bandwidth
               </div>
               <div className="mt-1 font-mono text-base font-bold text-slate-900 tabular-nums">
                 {summaryStats.minBw.shortName} ·{' '}
@@ -2549,92 +2611,32 @@ export function ExperimentComparisonLab() {
           </div>
         )}
 
-        {/* Quantitative Metrics Table */}
-        <div className="overflow-x-auto rounded-lg border border-slate-200">
-          <table className="w-full text-left text-xs">
-            <thead className="border-b border-slate-200 bg-slate-50 text-[11px] uppercase tracking-wider text-slate-500">
-              <tr>
-                <th className="px-4 py-3 font-semibold">Modulation</th>
-                <th className="px-3 py-3 font-semibold">Auto Demodulator</th>
-                <th className="px-3 py-3 font-semibold text-right">Ch. SNR</th>
-                <th className="px-3 py-3 font-semibold text-right">Output SNR</th>
-                <th className="px-3 py-3 font-semibold text-right">SNR Gain</th>
-                <th className="px-3 py-3 font-semibold text-right">MSE (V²)</th>
-                <th className="px-3 py-3 font-semibold text-right">RMSE (V)</th>
-                <th className="px-3 py-3 font-semibold text-right">Corr (ρ)</th>
-                <th className="px-3 py-3 font-semibold text-right">BW Theory / Meas</th>
-                <th className="px-4 py-3 font-semibold text-right">TX Power</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-200">
-              {results.map((res) => (
-                <tr key={res.id} className="hover:bg-slate-50/70">
-                  <td className="px-4 py-3 font-semibold text-slate-900 whitespace-nowrap">
-                    <span className="inline-flex items-center gap-2">
-                      <span
-                        className="h-2.5 w-2.5 rounded-full shrink-0"
-                        style={{ backgroundColor: res.color }}
-                      />
-                      {res.shortName}
-                    </span>
-                    <div className="pl-4.5 font-mono text-[11px] font-normal text-slate-500">
-                      {res.metrics.modulationMetricLabel}
-                    </div>
-                  </td>
-                  <td className="px-3 py-3 text-slate-700">{res.demodulatorUsed}</td>
-                  <td className="px-3 py-3 text-right font-mono text-slate-700 tabular-nums whitespace-nowrap">
-                    {channel.noiseEnabled && Number.isFinite(res.metrics.channelSnrDb)
-                      ? `${res.metrics.channelSnrDb.toFixed(1)} dB`
-                      : 'Clean'}
-                  </td>
-                  <td className="px-3 py-3 text-right font-mono font-semibold text-slate-900 tabular-nums whitespace-nowrap">
-                    {res.metrics.outputSnrDb.toFixed(1)} dB
-                  </td>
-                  <td className="px-3 py-3 text-right font-mono text-slate-700 tabular-nums whitespace-nowrap">
-                    {res.metrics.snrGainDb !== null
-                      ? `${res.metrics.snrGainDb >= 0 ? '+' : ''}${res.metrics.snrGainDb.toFixed(1)} dB`
-                      : '—'}
-                  </td>
-                  <td className="px-3 py-3 text-right font-mono text-slate-700 tabular-nums whitespace-nowrap">
-                    {res.metrics.mse.toExponential(2)}
-                  </td>
-                  <td className="px-3 py-3 text-right font-mono text-slate-700 tabular-nums whitespace-nowrap">
-                    {res.metrics.rmse.toFixed(4)}
-                  </td>
-                  <td className="px-3 py-3 text-right font-mono text-slate-900 tabular-nums whitespace-nowrap">
-                    {res.metrics.correlation.toFixed(4)}
-                  </td>
-                  <td className="px-3 py-3 text-right font-mono text-slate-700 tabular-nums whitespace-nowrap">
-                    {res.metrics.theoreticalBandwidthHz.toFixed(0)} /{' '}
-                    {res.metrics.measuredBandwidthHz.toFixed(0)} Hz
-                  </td>
-                  <td className="px-4 py-3 text-right font-mono text-slate-900 tabular-nums whitespace-nowrap">
-                    {res.metrics.transmittedPowerW.toFixed(3)} W
-                    <div className="font-sans text-[10px] text-slate-500">
-                      {res.metrics.powerEfficiencyNote}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        {/* Unified Side-by-Side Trade-Off Table & Practical Interpretation */}
+        <ModulationTradeoffTable summary={tradeoffSummary} />
 
         {/* Comparative Bar Charts */}
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           <PlotlyChart
-            data={snrRmseBarData}
+            data={snrBarData}
             layout={{
-              title: { text: 'Output SNR (dB) & Recovery Error RMSE (V) by Technique' },
+              title: {
+                text: channel.noiseEnabled
+                  ? 'Output SNR (dB) & SNR Gain (dB) by Technique'
+                  : 'Demodulated Output SNR (dB) by Technique (Clean Channel)',
+              },
               xaxis: { title: { text: 'Modulation Technique' } },
               yaxis: { title: { text: 'Output SNR (dB)' } },
-              yaxis2: {
-                title: { text: 'RMSE (V)' },
-                overlaying: 'y',
-                side: 'right',
-                showgrid: false,
-                tickfont: { family: 'IBM Plex Mono, monospace', size: 11, color: '#0f172a' },
-              },
+              ...(channel.noiseEnabled
+                ? {
+                    yaxis2: {
+                      title: { text: 'SNR Gain (dB)' },
+                      overlaying: 'y',
+                      side: 'right',
+                      showgrid: false,
+                      tickfont: { family: 'IBM Plex Mono, monospace', size: 11, color: '#0f172a' },
+                    },
+                  }
+                : {}),
               margin: { l: 58, r: 58, t: 44, b: 48 },
             }}
             height={300}
@@ -2657,36 +2659,6 @@ export function ExperimentComparisonLab() {
             }}
             height={300}
           />
-        </div>
-
-        {/* Educational Interpretation */}
-        <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 text-xs leading-relaxed text-slate-700 space-y-1.5">
-          <div className="font-semibold text-slate-900">Engineering Trade-Off Insights</div>
-          <p>
-            <strong className="text-slate-900">Bandwidth vs. Noise Immunity:</strong> SSB-SC occupies
-            half the RF bandwidth of Conventional AM and DSB-SC (<span className="font-mono">B = W</span>{' '}
-            vs. <span className="font-mono">2W</span>), while wideband FM trades expanded Carson
-            bandwidth (<span className="font-mono">B = 2(Δf + W)</span>) for higher output SNR above
-            threshold.
-          </p>
-          <p>
-            <strong className="text-slate-900">Power Efficiency &amp; Receiver Complexity:</strong>{' '}
-            Conventional AM transmits significant carrier power alongside the sidebands so an
-            inexpensive diode + RC envelope detector can recover{' '}
-            <span className="font-mono">m(t)</span> whenever <span className="font-mono">μ ≤ 1</span>;
-            DSB-SC and SSB-SC place 100% of TX power in information-bearing sidebands at the cost
-            of requiring coherent local oscillator synchronization.
-          </p>
-          <p>
-            <strong className="text-slate-900">Theoretical vs. Measured Bandwidth:</strong>{' '}
-            Theoretical expressions assume continuous-time ideal filtering, whereas measured RF
-            occupied bandwidth depends on FFT bin spacing{' '}
-            <span className="font-mono">
-              Δf ≈ {results[0]?.diagnostics.fftDfHz.toFixed(2) ?? '—'} Hz
-            </span>
-            , Hann window main-lobe broadening (<span className="font-mono">~4·Δf</span>), and the{' '}
-            <span className="font-mono">2.5% (−32 dB)</span> sideband detection threshold.
-          </p>
         </div>
       </section>
     </div>

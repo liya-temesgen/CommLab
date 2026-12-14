@@ -922,8 +922,8 @@ export function ReceiverStageInspector({
                   {receiverArchitecture === 'superheterodyne' ? 'Superhet SNR' : 'Active SNR'}
                 </th>
                 <th className="py-2 px-2.5 text-right">ΔSNR</th>
-                <th className="py-2 px-2.5 text-right">Active RMSE</th>
-                <th className="py-2 px-2.5 text-right">Active ρ</th>
+                <th className="py-2 px-2.5 text-right">SNR Gain</th>
+                <th className="py-2 px-2.5 text-right">Theory BW</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -967,10 +967,12 @@ export function ReceiverStageInspector({
                         : '0.00 dB (ref)'}
                     </td>
                     <td className="py-2 px-2.5 text-right font-mono tabular-nums">
-                      {r.metrics.rmse.toFixed(4)} V
+                      {r.metrics.snrGainDb !== null
+                        ? `${r.metrics.snrGainDb >= 0 ? '+' : ''}${r.metrics.snrGainDb.toFixed(1)} dB`
+                        : 'Clean'}
                     </td>
                     <td className="py-2 px-2.5 text-right font-mono tabular-nums">
-                      {r.metrics.correlation.toFixed(4)}
+                      {r.metrics.theoreticalBandwidthHz.toFixed(0)} Hz
                     </td>
                   </tr>
                 );

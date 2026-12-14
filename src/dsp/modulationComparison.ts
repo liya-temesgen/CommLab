@@ -1258,10 +1258,16 @@ export function runModulationComparison(input: {
         if (outStage) {
           outStage.playableAudio = longProcessed.recoveredAudio;
           outStage.playableSampleRate = sharedMessage.fs;
+          const longSnrGain =
+            channel.noiseEnabled && Number.isFinite(longProcessed.channelSnrDb)
+              ? `${longProcessed.outputSnrDb - longProcessed.channelSnrDb >= 0 ? '+' : ''}${(
+                  longProcessed.outputSnrDb - longProcessed.channelSnrDb
+                ).toFixed(1)} dB`
+              : 'Clean Ch.';
           outStage.params = [
             { label: 'Output SNR', value: `${longProcessed.outputSnrDb.toFixed(1)} dB` },
-            { label: 'RMSE', value: `${longProcessed.rmse.toFixed(4)} V` },
-            { label: 'Corr ρ', value: longProcessed.correlation.toFixed(4) },
+            { label: 'SNR Gain', value: longSnrGain },
+            { label: 'TX Power', value: `${longProcessed.txPowerW.toFixed(3)} W` },
           ];
         }
         const msgStage = shRes.stages[0];
@@ -1609,15 +1615,21 @@ export function runModulationComparison(input: {
           title: 'Recovered Message',
           shortLabel: 'Output m̂(t)',
           category: 'output',
-          equation: `e(t) = m̂(t) - m(t)`,
-          purpose: 'Final recovered baseband output compared directly against original m(t) for SNR, MSE, and correlation.',
+          equation: `m̂(t) = LPF{y_det(t)}`,
+          purpose: 'Final recovered baseband output evaluated against original m(t) for post-detection output SNR.',
           signalLabel: 'm̂(t)',
           signalUnit: 'V',
           values: idxs.map((i) => recoveredScaled[i]),
           params: [
             { label: 'Output SNR', value: `${perf.outputSnrDb.toFixed(1)} dB` },
-            { label: 'RMSE', value: `${perf.rmse.toFixed(4)} V` },
-            { label: 'Corr ρ', value: perf.correlation.toFixed(4) },
+            {
+              label: 'SNR Gain',
+              value:
+                snrGainDb !== null
+                  ? `${snrGainDb >= 0 ? '+' : ''}${snrGainDb.toFixed(1)} dB`
+                  : 'Clean Ch.',
+            },
+            { label: 'Theory BW', value: `${(2 * W).toFixed(0)} Hz` },
           ],
           frequencies: [{ label: 'Baseband W', value: `${W.toFixed(0)} Hz` }],
           spectrum: amRecSpec,
@@ -1891,8 +1903,14 @@ export function runModulationComparison(input: {
           values: idxs.map((i) => sim.recoveredMessage[i]),
           params: [
             { label: 'Output SNR', value: `${perf.outputSnrDb.toFixed(1)} dB` },
-            { label: 'RMSE', value: `${perf.rmse.toFixed(4)} V` },
-            { label: 'Corr ρ', value: perf.correlation.toFixed(4) },
+            {
+              label: 'SNR Gain',
+              value:
+                snrGainDb !== null
+                  ? `${snrGainDb >= 0 ? '+' : ''}${snrGainDb.toFixed(1)} dB`
+                  : 'Clean Ch.',
+            },
+            { label: 'Theory BW', value: `${(2 * W).toFixed(0)} Hz` },
           ],
           frequencies: [{ label: 'Baseband W', value: `${W.toFixed(0)} Hz` }],
           spectrum: sim.spectrumRecovered,
@@ -2186,8 +2204,14 @@ export function runModulationComparison(input: {
           values: idxs.map((i) => sim.recoveredMessage[i]),
           params: [
             { label: 'Output SNR', value: `${perf.outputSnrDb.toFixed(1)} dB` },
-            { label: 'RMSE', value: `${perf.rmse.toFixed(4)} V` },
-            { label: 'Corr ρ', value: perf.correlation.toFixed(4) },
+            {
+              label: 'SNR Gain',
+              value:
+                snrGainDb !== null
+                  ? `${snrGainDb >= 0 ? '+' : ''}${snrGainDb.toFixed(1)} dB`
+                  : 'Clean Ch.',
+            },
+            { label: 'Theory BW', value: `${W.toFixed(0)} Hz` },
           ],
           frequencies: [{ label: 'Baseband W', value: `${W.toFixed(0)} Hz` }],
           spectrum: sim.spectrumRecovered,
@@ -2704,8 +2728,14 @@ export function runModulationComparison(input: {
           values: idxs.map((i) => recoveredFinal[i]),
           params: [
             { label: 'Output SNR', value: `${perf.outputSnrDb.toFixed(1)} dB` },
-            { label: 'RMSE', value: `${perf.rmse.toFixed(4)} V` },
-            { label: 'Corr ρ', value: perf.correlation.toFixed(4) },
+            {
+              label: 'SNR Gain',
+              value:
+                snrGainDb !== null
+                  ? `${snrGainDb >= 0 ? '+' : ''}${snrGainDb.toFixed(1)} dB`
+                  : 'Clean Ch.',
+            },
+            { label: 'Carson BW', value: `${carsonBw.toFixed(0)} Hz` },
           ],
           frequencies: [{ label: 'LPF Cutoff', value: `${rxLpfCutoffHz.toFixed(0)} Hz` }],
           spectrum: fmRecSpec,
@@ -3041,8 +3071,14 @@ export function runModulationComparison(input: {
           values: idxs.map((i) => recArr[i]),
           params: [
             { label: 'Output SNR', value: `${perf.outputSnrDb.toFixed(1)} dB` },
-            { label: 'RMSE', value: `${perf.rmse.toFixed(4)} V` },
-            { label: 'Corr ρ', value: perf.correlation.toFixed(4) },
+            {
+              label: 'SNR Gain',
+              value:
+                snrGainDb !== null
+                  ? `${snrGainDb >= 0 ? '+' : ''}${snrGainDb.toFixed(1)} dB`
+                  : 'Clean Ch.',
+            },
+            { label: 'Carson BW', value: `${carsonBw.toFixed(0)} Hz` },
           ],
           frequencies: [{ label: 'LPF Cutoff', value: `${rxLpfCutoffHz.toFixed(0)} Hz` }],
           spectrum: recSpec,
@@ -3198,10 +3234,16 @@ export function runModulationComparison(input: {
       if (outStage) {
         outStage.playableAudio = longProcessed.recoveredAudio;
         outStage.playableSampleRate = sharedMessage.fs;
+        const longSnrGain =
+          channel.noiseEnabled && Number.isFinite(longProcessed.channelSnrDb)
+            ? `${longProcessed.outputSnrDb - longProcessed.channelSnrDb >= 0 ? '+' : ''}${(
+                longProcessed.outputSnrDb - longProcessed.channelSnrDb
+              ).toFixed(1)} dB`
+            : 'Clean Ch.';
         outStage.params = [
           { label: 'Output SNR', value: `${longProcessed.outputSnrDb.toFixed(1)} dB` },
-          { label: 'RMSE', value: `${longProcessed.rmse.toFixed(4)} V` },
-          { label: 'Corr ρ', value: longProcessed.correlation.toFixed(4) },
+          { label: 'SNR Gain', value: longSnrGain },
+          { label: 'TX Power', value: `${longProcessed.txPowerW.toFixed(3)} W` },
         ];
       }
       const msgStage = res.stages[0];
