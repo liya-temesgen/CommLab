@@ -573,7 +573,7 @@ export function SignalGeneratorLab() {
 
   const activeSamplingRateHz =
     inputSource === 'math'
-      ? signalData.samplingRateHz ?? params.samplingRateHz ?? 500
+      ? params.samplingRateHz ?? signalData.samplingRateHz ?? 500
       : inputSource === 'audio'
         ? audioData.sampleRate
         : videoMeta.targetFps ?? videoFrames.length / Math.max(0.2, videoMeta.durationSec);
@@ -2215,13 +2215,6 @@ export function SignalGeneratorLab() {
                 scanRow={scanPosition}
               />
             )}
-
-            <UnifiedTransformWorkflowPanel
-              inputSource={inputSource}
-              sourceLabel={signalData.equationText}
-              nyquistAnalysis={sharedNyquistAnalysis}
-              focusStage="hilbert"
-            />
           </div>
         </div>
       )}

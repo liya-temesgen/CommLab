@@ -406,11 +406,11 @@ function reconstructFromDiscreteSamples(
   //   x_r(t) = sum_n x[n] * sinc((t - n*Ts) / Ts)
   // Window with mild Hann taper over active neighborhood so edges stay smooth
   const invTs = 1 / Math.max(1e-9, tsSec);
-  const maxHalfSpan = N <= 600 ? N : 64;
+  const maxHalfSpan = N <= 250 ? N : 96;
 
   for (let i = 0; i < M; i++) {
     const tq = tContinuous[i];
-    if (N <= 600) {
+    if (N <= 250) {
       let acc = 0;
       for (let n = 0; n < N; n++) {
         acc += xSamples[n] * sinc((tq - tSamples[n]) * invTs);
@@ -485,10 +485,14 @@ export function analyzeNyquistSampling(options: {
       ? Math.max(0.2, params.durationSec) / 2
       : signalData.t[signalData.t.length - 1] ?? 1;
 
-  const ctCount = 721;
+  const spanT = Math.max(1e-6, tEndSec - tStartSec);
+  const ctCount =
+    inputSource === 'math'
+      ? Math.min(8001, Math.max(1001, Math.ceil(spanT * Math.max(fmaxHz * 48, 300)) + 1))
+      : Math.min(4001, Math.max(1001, signalData.t.length));
   const tContinuous: number[] = new Array(ctCount);
   const xContinuous: number[] = new Array(ctCount);
-  const dtCt = Math.max(1e-9, tEndSec - tStartSec) / (ctCount - 1);
+  const dtCt = spanT / (ctCount - 1);
 
   for (let i = 0; i < ctCount; i++) {
     const ti = tStartSec + i * dtCt;
@@ -503,12 +507,12 @@ export function analyzeNyquistSampling(options: {
   const nMin = Math.ceil(tStartSec * fs - 1e-9);
   const nMax = Math.floor(tEndSec * fs + 1e-9);
   const rawSampleCount = Math.max(0, nMax - nMin + 1);
-  // Guard display array size if fs is huge on long clips while keeping exact Ts spacing
+  // Guard display array size only for extremely huge sample counts while keeping exact Ts spacing
   const sampleIndices: number[] = [];
   const tSamples: number[] = [];
   const xSamples: number[] = [];
 
-  if (rawSampleCount <= 4000) {
+  if (rawSampleCount <= 8192) {
     for (let n = nMin; n <= nMax; n++) {
       const tn = n * tsSec;
       sampleIndices.push(n);
@@ -579,7 +583,6 @@ export function analyzeNyquistSampling(options: {
   const numSpecPts = 521;
   const specFreqs: number[] = new Array(numSpecPts);
   const specOrigMag: number[] = new Array(numSpecPts);
-  const spanT = Math.max(1e-6, tEndSec - tStartSec);
 
   // Precompute continuous spectrum over extended range [-(specPlotSpanHz + 2*fs), +(specPlotSpanHz + 2*fs)]
   // so shifting by k*fs yields exact continuous-time replicas!

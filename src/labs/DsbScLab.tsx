@@ -1,16 +1,23 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { GitCompare, Lock, Radio, RotateCcw, Unlock } from 'lucide-react';
+import {
+  Activity,
+  BookOpen,
+  ClipboardCheck,
+  FlaskConical,
+  Radio,
+  RotateCcw,
+  Waves,
+} from 'lucide-react';
 import { ChannelControlsCard } from '../components/ChannelControlsCard';
 import { ControlSlider } from '../components/ControlSlider';
 import { CtSignalControls } from '../components/CtSignalControls';
 import {
   DsbChannelStagePanel,
   DsbCoherentReceiverPanel,
-  DsbCostasReceiverPanel,
+  DsbCostasLoopPanel,
   DsbReceiverComparisonPanel,
   DsbTransmitterStagePanel,
-} from '../components/DsbPipelineStagePanels';
-import { LabEducationalPanel } from '../components/LabEducationalPanel';
+} from '../components/DsbScStagePanels';
 import {
   AudioSourceControls,
   InputSourceSelector,
@@ -24,24 +31,14 @@ import {
   type CtMessageConfig,
 } from '../dsp/ctMessageAdapter';
 import {
-  createDefaultDsbEndToEndConfig,
-  deriveCostasBwFromPiGains,
-  deriveCostasPiGainsFromBw,
-  simulateDsbEndToEnd,
-  type DsbEndToEndConfig,
-  type DsbEndToEndFilterType,
-  type DsbEndToEndWaveform,
-  type DsbReceiverMode,
-} from '../dsp/dsbEndToEnd';
-import {
-  processFullAudioDsb,
-  processFullVideoDsb,
-  type FullAudioDsbResult,
-  type FullVideoDsbResult,
-} from '../dsp/dsbMedia';
+  simulateDsbSc,
+  type CostasParamMode,
+  type DsbFilterType,
+  type DsbMessageWaveform,
+  type DsbScParams,
+} from '../dsp/dsbSc';
 import {
   createNotTestedDsbReport,
-  runDsbFullTestSuite,
   runDsbScTestSuite,
   type LabTestReportRow,
 } from '../dsp/dsbScTests';
@@ -61,9 +58,178 @@ import {
   type VideoComponentChoice,
   type VideoExtractionMode,
 } from '../dsp/mediaInputs';
+import {
+  createDefaultSuperhetParams,
+  type SuperhetParams,
+} from '../dsp/superheterodyne';
+import {
+  processFullAudioSuperhet,
+  processFullVideoSuperhet,
+  type FullAudioSuperhetResult,
+  type FullVideoSuperhetResult,
+} from '../dsp/superhetMedia';
+import type { WindowType } from '../dsp/types';
 import { createWavBlobFromMono, createWavBlobFromStereo } from '../dsp/webAudio';
 
+export const DEFAULT_DSB_PARAMS: DsbScParams = {
+  messageWaveform: 'sinusoid',
+  messageAmplitude: 1.5,
+  messageFrequency: 25,
+  messagePhaseDeg: 0,
+  comp2Amplitude: 0.75,
+  comp2Frequency: 60,
+  comp2PhaseDeg: 0,
+  durationSec: 0.16,
+  messageInputGain: 1.0,
+  carrierAmplitude: 2.0,
+  carrierFrequency: 500,
+  carrierPhaseDeg: 0,
+  carrierInputGain: 1.0,
+  productModulatorGain: 1.0,
+  modulatorScalingFactor: 1.0,
+  channelMode: 'impaired',
+  channelGain: 1.0,
+  noiseEnabled: false,
+  channelSnrDb: 28,
+  awgnMode: 'snr',
+  awgnPowerW: 0.01,
+  thermalNoiseEnabled: false,
+  temperatureK: 290,
+  noiseBandwidthHz: 500,
+  thermalLoadOhms: 50,
+  thermalPreampGainDb: 110,
+  impulseNoiseEnabled: false,
+  impulseAmplitude: 1.2,
+  impulseRatePerSec: 15,
+  impulseDurationMs: 1.5,
+  narrowbandInterfererEnabled: false,
+  narrowbandFreqHz: 540,
+  narrowbandAmplitude: 0.35,
+  narrowbandPhaseDeg: 0,
+  channelPhaseDisturbanceDeg: 0,
+  channelFreqOffsetHz: 0,
+  channelBandwidthEnabled: false,
+  channelBandwidthHz: 800,
+  channelFreqSelectiveEnabled: false,
+  channelFreqSelectiveTiltDb: 0,
+  channelFreqSelectiveNotchDepthDb: 0,
+  noiseSeed: 42,
+  loAmplitude: 1.0,
+  loFrequencyHz: undefined,
+  loPhaseDeg: 0,
+  loPhaseErrorDeg: 0,
+  loFreqOffsetHz: 0,
+  rxMultiplierGain: 1.0,
+  lpfCutoffHz: 180,
+  lpfOrder: 4,
+  lpfType: 'fir-blackman',
+  agcEnabled: true,
+  rxOutputGain: 1.0,
+  costasParamMode: 'bw-damping',
+  costasInitPhaseDeg: 35,
+  costasFreqOffsetHz: 0,
+  costasLoopGain: 1.5,
+  costasLoopBandwidthHz: 12,
+  costasDampingFactor: 0.85,
+  costasKp: 128,
+  costasKi: 5685,
+  ncoMaxOffsetHz: 120,
+  costasILpfCutoffHz: 180,
+  costasQLpfCutoffHz: 180,
+  costasOutputCutoffHz: 180,
+  costasSimulationDurationSec: 0.16,
+  costasAgcEnabled: true,
+  squaringPhaseFlip180: false,
+  windowType: 'hann',
+};
+
 type DsbPipelineTab = 'tx' | 'channel' | 'receiver' | 'tests';
+type DsbReceiverMode = 'coherent' | 'costas' | 'comparison';
+
+function buildDsbSyncedSuperhetParams(
+  params: DsbScParams,
+  isAudio: boolean,
+  mediaBandwidthHz: number
+): SuperhetParams {
+  const base = createDefaultSuperhetParams(isAudio);
+  const fc = isAudio
+    ? Math.max(4000, params.carrierFrequency)
+    : Math.max(400, params.carrierFrequency);
+  const Gm = params.messageInputGain ?? 1.0;
+  const Gc = params.carrierInputGain ?? 1.0;
+  const Gmod = params.productModulatorGain ?? 1.0;
+  const kScale = params.modulatorScalingFactor ?? 1.0;
+  const txGain = Math.max(0.05, Gm * Gc * Gmod * kScale);
+  const rxMultGain = params.rxMultiplierGain ?? 1.0;
+  const rxOutGain = params.rxOutputGain ?? 1.0;
+  const audioAmpGainDb = 20 * Math.log10(Math.max(1e-3, rxMultGain * rxOutGain));
+  const loPhaseDeg = (params.loPhaseDeg ?? 0) + params.loPhaseErrorDeg;
+  const loFreqOffsetHz =
+    (params.loFrequencyHz !== undefined ? params.loFrequencyHz - params.carrierFrequency : 0) +
+    params.loFreqOffsetHz -
+    (params.channelMode === 'ideal' ? 0 : (params.channelFreqOffsetHz ?? 0));
+
+  return {
+    ...base,
+    modulationType: 'dsb-sc',
+    carrierFreqHz: fc,
+    carrierAmplitude: Math.max(0.1, params.carrierAmplitude),
+    txGain,
+    adjacentInterfererEnabled: false,
+    imageInterfererEnabled: false,
+    channelMode: params.channelMode ?? 'impaired',
+    channelGain: params.channelGain,
+    noiseEnabled: params.noiseEnabled,
+    channelSnrDb: params.channelSnrDb,
+    awgnMode: params.awgnMode,
+    awgnPowerW: params.awgnPowerW,
+    thermalNoiseEnabled: params.thermalNoiseEnabled,
+    temperatureK: params.temperatureK,
+    noiseBandwidthHz: params.noiseBandwidthHz,
+    thermalLoadOhms: params.thermalLoadOhms,
+    thermalPreampGainDb: params.thermalPreampGainDb,
+    impulseNoiseEnabled: params.impulseNoiseEnabled,
+    impulseAmplitude: params.impulseAmplitude,
+    impulseRatePerSec: params.impulseRatePerSec,
+    impulseDurationMs: params.impulseDurationMs,
+    narrowbandInterfererEnabled: params.narrowbandInterfererEnabled,
+    narrowbandFreqHz: params.narrowbandFreqHz,
+    narrowbandAmplitude: params.narrowbandAmplitude,
+    narrowbandPhaseDeg: params.narrowbandPhaseDeg,
+    channelBandwidthEnabled: params.channelBandwidthEnabled ?? false,
+    channelBandwidthHz: params.channelBandwidthHz ?? Math.max(mediaBandwidthHz * 2.5, 2000),
+    channelPhaseDistortionDeg: params.channelPhaseDisturbanceDeg,
+    channelFreqSelectiveEnabled: params.channelFreqSelectiveEnabled ?? false,
+    channelFreqSelectiveTiltDb: params.channelFreqSelectiveTiltDb ?? 0,
+    channelFreqSelectiveNotchDepthDb: params.channelFreqSelectiveNotchDepthDb ?? 0,
+    rfBypass: true,
+    rfCenterFreqHz: fc,
+    rfBandwidthHz: Math.max(fc * 0.9, mediaBandwidthHz * 3),
+    rfPassGainDb: 0,
+    lnaGainDb: 0,
+    lnaNoiseFigureDb: 0,
+    lnaCompressionEnabled: false,
+    mixerConversionGainDb: 0,
+    mixerNoiseFigureDb: 0,
+    ifTargetFreqHz: isAudio ? 4000 : Math.max(150, Math.round(fc * 0.35)),
+    ifCenterFreqHz: isAudio ? 4000 : Math.max(150, Math.round(fc * 0.35)),
+    ifBandwidthHz: Math.max(mediaBandwidthHz * 3.5, 2000),
+    ifPassbandGainDb: 0,
+    ifAmpGainDb: 0,
+    ifAmpNoiseFigureDb: 0,
+    ifAmpCompressionEnabled: false,
+    loAmplitude: params.loAmplitude,
+    loPhaseDeg,
+    loFreqOffsetHz,
+    loDriftHz: 0,
+    amDetectorType: 'coherent',
+    basebandLpfCutoffHz: Math.max(isAudio ? 400 : 40, params.lpfCutoffHz),
+    basebandLpfOrder: params.lpfOrder,
+    agcEnabled: params.agcEnabled ?? true,
+    audioAmpGainDb,
+    noiseSeed: params.noiseSeed,
+  };
+}
 
 export function DsbScLab() {
   const [inputSource, setInputSource] = useState<LabInputSource>('math');
@@ -75,32 +241,34 @@ export function DsbScLab() {
     frequencyHz: 25,
   }));
 
-  const [config, setConfig] = useState<DsbEndToEndConfig>(() =>
-    createDefaultDsbEndToEndConfig('math')
-  );
+  const [params, setParams] = useState<DsbScParams>(DEFAULT_DSB_PARAMS);
   const [activeTab, setActiveTab] = useState<DsbPipelineTab>('tx');
   const [receiverMode, setReceiverMode] = useState<DsbReceiverMode>('coherent');
+  const [bottomTab, setBottomTab] = useState<'experiments' | 'tests' | 'theory'>('experiments');
+  const [testReport, setTestReport] = useState<LabTestReportRow[]>(() =>
+    createNotTestedDsbReport()
+  );
 
-  // Audio Input State (full-duration end-to-end processing)
+  // Audio Input State (Full-duration non-blocking pipeline)
   const [audioData, setAudioData] = useState<MultiChannelAudioData>(() =>
     generateSyntheticStereoTestAudio(44100, 1.5)
   );
   const [audioChannel, setAudioChannel] = useState<AudioChannelChoice>('mono');
   const [preserveStereo, setPreserveStereo] = useState(true);
   const [audioStartSec, setAudioStartSec] = useState(0.05);
-  const [audioIntervalDurSec, setAudioIntervalDurSec] = useState(0.04);
+  const [audioIntervalSec, setAudioIntervalSec] = useState(0.04);
+  const [audioBandwidthHz, setAudioBandwidthHz] = useState(2200);
   const [audioError, setAudioError] = useState<string | null>(null);
   const [origAudioUrl, setOrigAudioUrl] = useState<string | null>(null);
-  const [recCoherentAudioUrl, setRecCoherentAudioUrl] = useState<string | null>(null);
-  const [recCostasAudioUrl, setRecCostasAudioUrl] = useState<string | null>(null);
-  const [fullAudioResult, setFullAudioResult] = useState<FullAudioDsbResult | null>(null);
+  const [recAudioUrl, setRecAudioUrl] = useState<string | null>(null);
+  const [fullAudioResult, setFullAudioResult] = useState<FullAudioSuperhetResult | null>(null);
   const [fullAudioProgress, setFullAudioProgress] = useState<{
     pct: number;
     detail: string;
   } | null>(null);
   const audioRunIdRef = useRef(0);
 
-  // Video Input State (full-frame-sequence processing)
+  // Video Input State (Full-frame sequence non-blocking pipeline)
   const [videoFrames, setVideoFrames] = useState<ExtractedVideoFrameData[]>(
     () => generateSyntheticVideoFrames(160, 120, 12, 2.0).frames
   );
@@ -110,14 +278,15 @@ export function DsbScLab() {
   const [videoAudioTrack, setVideoAudioTrack] = useState<MultiChannelAudioData | null>(null);
   const [selectedFrameIdx, setSelectedFrameIdx] = useState(0);
   const [extractionMode, setExtractionMode] = useState<VideoExtractionMode>('horizontal');
-  const [scanPosIndex, setScanPosIndex] = useState(84);
+  const [scanPosition, setScanPosition] = useState(84);
   const [roiX, setRoiX] = useState(80);
   const [roiY, setRoiY] = useState(86);
   const [roiRadius, setRoiRadius] = useState(3);
   const [videoComponent, setVideoComponent] = useState<VideoComponentChoice>('luminance');
-  const [videoExtractProgress, setVideoExtractProgress] = useState<number | null>(null);
+  const [videoBandwidthHz, setVideoBandwidthHz] = useState(180);
+  const [videoProgress, setVideoProgress] = useState<number | null>(null);
   const [videoError, setVideoError] = useState<string | null>(null);
-  const [fullVideoResult, setFullVideoResult] = useState<FullVideoDsbResult | null>(null);
+  const [fullVideoResult, setFullVideoResult] = useState<FullVideoSuperhetResult | null>(null);
   const [fullVideoProgress, setFullVideoProgress] = useState<{
     pct: number;
     detail: string;
@@ -125,44 +294,147 @@ export function DsbScLab() {
   const [videoRecAudioUrl, setVideoRecAudioUrl] = useState<string | null>(null);
   const videoRunIdRef = useRef(0);
 
-  // Verification Suite State
-  const [testRows, setTestRows] = useState<LabTestReportRow[]>(() =>
-    createNotTestedDsbReport()
-  );
+  useEffect(() => {
+    setTestReport(runDsbScTestSuite());
+  }, []);
 
-  // Switch input source cleanly with domain-calibrated frequencies & LPF cutoffs
-  const handleSelectInputSource = (nextSource: LabInputSource) => {
-    setInputSource(nextSource);
-    const defaults = createDefaultDsbEndToEndConfig(nextSource);
-    setConfig((prev) => ({
-      ...defaults,
-      channel: {
-        ...defaults.channel,
-        mode: prev.channel.mode,
-      },
-    }));
+  const updateParam = <K extends keyof DsbScParams>(key: K, value: DsbScParams[K]) => {
+    setParams((prev) => ({ ...prev, [key]: value }));
   };
 
-  // Preview audio window for waveform/spectrum stage plots
+  const handleSelectInputSource = (next: LabInputSource) => {
+    setInputSource(next);
+    if (next === 'math') {
+      setParams((p) => ({
+        ...DEFAULT_DSB_PARAMS,
+        channelMode: p.channelMode,
+        channelGain: p.channelGain,
+        noiseEnabled: p.noiseEnabled,
+        channelSnrDb: p.channelSnrDb,
+        channelPhaseDisturbanceDeg: p.channelPhaseDisturbanceDeg,
+        channelFreqOffsetHz: p.channelFreqOffsetHz,
+        loPhaseErrorDeg: p.loPhaseErrorDeg,
+        loFreqOffsetHz: p.loFreqOffsetHz,
+      }));
+    } else if (next === 'audio') {
+      setParams((p) => ({
+        ...p,
+        messageAmplitude: 1.5,
+        carrierAmplitude: 2.0,
+        carrierFrequency: 8000,
+        lpfCutoffHz: 2400,
+        costasILpfCutoffHz: 2400,
+        costasQLpfCutoffHz: 2400,
+        costasOutputCutoffHz: 2400,
+        durationSec: audioIntervalSec,
+      }));
+    } else {
+      setParams((p) => ({
+        ...p,
+        messageAmplitude: 1.5,
+        carrierAmplitude: 2.0,
+        carrierFrequency: 1000,
+        lpfCutoffHz: 240,
+        costasILpfCutoffHz: 240,
+        costasQLpfCutoffHz: 240,
+        costasOutputCutoffHz: 240,
+        durationSec: 0.25,
+      }));
+    }
+  };
+
+  const handleUploadAudio = async (file: File) => {
+    setAudioError(null);
+    try {
+      const decoded = await decodeMultiChannelAudioFile(file);
+      setAudioData(decoded);
+      setAudioStartSec(0);
+      setAudioIntervalSec(Math.min(0.04, Math.max(0.015, decoded.durationSec * 0.2)));
+      if (decoded.channels < 2 && audioChannel === 'right') setAudioChannel('mono');
+      setInputSource('audio');
+      setParams((p) => ({
+        ...p,
+        carrierFrequency: Math.max(8000, p.carrierFrequency),
+        lpfCutoffHz: Math.max(2400, p.lpfCutoffHz),
+        costasILpfCutoffHz: Math.max(2400, p.costasILpfCutoffHz ?? 2400),
+        costasQLpfCutoffHz: Math.max(2400, p.costasQLpfCutoffHz ?? 2400),
+        costasOutputCutoffHz: Math.max(2400, p.costasOutputCutoffHz ?? 2400),
+      }));
+    } catch (err) {
+      setAudioError(err instanceof Error ? err.message : 'Unable to decode audio file.');
+    }
+  };
+
+  const handleLoadSampleAudio = () => {
+    setAudioError(null);
+    setAudioData(generateSyntheticStereoTestAudio(44100, 1.5));
+    setAudioStartSec(0.05);
+    setAudioIntervalSec(0.04);
+    handleSelectInputSource('audio');
+  };
+
+  const handleUploadVideo = async (file: File) => {
+    setVideoError(null);
+    setVideoProgress(0);
+    const url = URL.createObjectURL(file);
+    try {
+      const [extracted, embeddedAudio] = await Promise.all([
+        extractVideoFramesFromFile(url, file.name, 160, 72, setVideoProgress),
+        extractAudioTrackFromVideoFile(file),
+      ]);
+      setVideoMeta({
+        ...extracted.metadata,
+        hasAudioTrack: Boolean(embeddedAudio),
+      });
+      setVideoFrames(extracted.frames);
+      setVideoAudioTrack(embeddedAudio);
+      setSelectedFrameIdx(0);
+      setScanPosition(Math.floor(extracted.metadata.extractHeight / 2));
+      setRoiX(Math.floor(extracted.metadata.extractWidth / 2));
+      setRoiY(Math.floor(extracted.metadata.extractHeight / 2));
+      setInputSource('video');
+      setParams((p) => ({
+        ...p,
+        carrierFrequency: 1000,
+        lpfCutoffHz: 240,
+        costasILpfCutoffHz: 240,
+        costasQLpfCutoffHz: 240,
+        costasOutputCutoffHz: 240,
+        durationSec: 0.25,
+      }));
+    } catch (err) {
+      setVideoError(err instanceof Error ? err.message : 'Unable to process uploaded video.');
+    } finally {
+      URL.revokeObjectURL(url);
+      setVideoProgress(null);
+    }
+  };
+
+  const handleLoadSampleVideo = () => {
+    setVideoError(null);
+    const synth = generateSyntheticVideoFrames(160, 120, 12, 2.0);
+    setVideoMeta(synth.metadata);
+    setVideoFrames(synth.frames);
+    setVideoAudioTrack(null);
+    setSelectedFrameIdx(0);
+    setScanPosition(84);
+    setRoiX(80);
+    setRoiY(86);
+    handleSelectInputSource('video');
+  };
+
   const audioInterval = useMemo(() => {
     if (inputSource !== 'audio') return null;
-    return extractAudioInterval(
-      audioData,
-      audioChannel,
-      audioStartSec,
-      audioIntervalDurSec,
-      4096
-    );
-  }, [inputSource, audioData, audioChannel, audioStartSec, audioIntervalDurSec]);
+    return extractAudioInterval(audioData, audioChannel, audioStartSec, audioIntervalSec, 4096);
+  }, [inputSource, audioData, audioChannel, audioStartSec, audioIntervalSec]);
 
-  const activeFrame =
-    videoFrames[Math.min(selectedFrameIdx, Math.max(0, videoFrames.length - 1))];
+  const activeFrame = videoFrames[Math.min(selectedFrameIdx, Math.max(0, videoFrames.length - 1))];
   const maxScanPos = activeFrame
     ? extractionMode === 'vertical'
       ? activeFrame.width - 1
       : activeFrame.height - 1
     : 0;
-  const clampedScanPos = Math.max(0, Math.min(maxScanPos, scanPosIndex));
+  const clampedScanPos = Math.max(0, Math.min(maxScanPos, scanPosition));
 
   const videoExtracted = useMemo(() => {
     if (inputSource !== 'video' || !activeFrame) return null;
@@ -197,81 +469,67 @@ export function DsbScLab() {
     videoComponent,
   ]);
 
-  // Resolve active message samples & synced TX config
-  const { effectiveConfig, externalSamples } = useMemo(() => {
+  const effectiveParams = useMemo<DsbScParams>(() => {
     if (inputSource === 'audio' && audioInterval) {
-      const dur = Math.max(
-        0.008,
-        audioInterval.actualEndSec - audioInterval.actualStartSec
-      );
+      const dur = Math.max(0.01, audioInterval.actualEndSec - audioInterval.actualStartSec);
       return {
-        effectiveConfig: {
-          ...config,
-          tx: { ...config.tx, durationSec: dur },
-        },
-        externalSamples: audioInterval.rawSamples,
+        ...params,
+        carrierFrequency: Math.max(2500, params.carrierFrequency),
+        messageBandwidthHz: audioBandwidthHz,
+        durationSec: dur,
+        costasSimulationDurationSec: dur,
+        rawMessageSamples: audioInterval.rawSamples,
+        rawMessageSampleRate: audioData.sampleRate,
       };
     }
-
     if (inputSource === 'video' && videoExtracted) {
       return {
-        effectiveConfig: config,
-        externalSamples: Float64Array.from(videoExtracted.samples),
+        ...params,
+        carrierFrequency: Math.max(400, params.carrierFrequency),
+        messageBandwidthHz: videoBandwidthHz,
+        durationSec: 0.25,
+        costasSimulationDurationSec: 0.25,
+        rawMessageSamples: Float64Array.from(videoExtracted.samples),
       };
     }
-
     if (inputSource === 'math' && mathMode === 'ct') {
-      const ctFs = Math.max(6000, ctConfig.samplingRateHz ?? 10000);
-      const ctGen = generateCtMessageSamples(
-        ctConfig,
-        ctFs,
-        config.tx.durationSec
-      );
+      const fsCt = Math.max(10000, Math.ceil(params.carrierFrequency * 12));
+      const ctGen = generateCtMessageSamples(ctConfig, fsCt, params.durationSec);
       return {
-        effectiveConfig: {
-          ...config,
-          tx: {
-            ...config.tx,
-            messageAmplitude: ctConfig.amplitude,
-            messageFrequencyHz: ctConfig.frequencyHz,
-            messageBandwidthHz: ctGen.bandwidthHz,
-          },
-        },
-        externalSamples: ctGen.samples,
+        ...params,
+        messageAmplitude: ctConfig.amplitude,
+        messageFrequency: ctConfig.frequencyHz,
+        messageBandwidthHz: ctGen.bandwidthHz,
+        rawMessageSamples: ctGen.samples,
+        rawMessageSampleRate: fsCt,
       };
     }
-
-    const wEst =
-      config.tx.messageWaveform === 'composite'
-        ? Math.max(config.tx.messageFrequencyHz, config.tx.comp2FrequencyHz)
-        : config.tx.messageWaveform === 'square' || config.tx.messageWaveform === 'triangle'
-          ? config.tx.messageFrequencyHz * 3
-          : config.tx.messageFrequencyHz;
-
     return {
-      effectiveConfig: {
-        ...config,
-        tx: {
-          ...config.tx,
-          messageBandwidthHz: wEst,
-        },
-      },
-      externalSamples: null,
+      ...params,
+      rawMessageSamples: null,
     };
-  }, [inputSource, mathMode, ctConfig, config, audioInterval, videoExtracted]);
+  }, [
+    inputSource,
+    mathMode,
+    ctConfig,
+    params,
+    audioInterval,
+    audioBandwidthHz,
+    audioData.sampleRate,
+    videoExtracted,
+    videoBandwidthHz,
+  ]);
 
-  // Real End-to-End DSB-SC DSP Simulation:
-  // Input m(t) -> TX Balanced Product Modulator -> Communication Channel -> Parallel Split (Coherent + Costas)
-  const sim = useMemo(
-    () =>
-      simulateDsbEndToEnd(effectiveConfig, {
-        rawMessageSamples: externalSamples,
-        isAudioSource: inputSource === 'audio',
-      }),
-    [effectiveConfig, externalSamples, inputSource]
-  );
+  const sim = useMemo(() => simulateDsbSc(effectiveParams), [effectiveParams]);
+  const { metrics } = sim;
 
-  // Full-duration Original Audio Playback URL
+  // Full-duration Audio & Full-Sequence Video Superhet-backed DSB-SC Link
+  const syncedMediaParams = useMemo(() => {
+    const isAud = inputSource === 'audio';
+    const wHz = isAud ? audioBandwidthHz : videoBandwidthHz;
+    return buildDsbSyncedSuperhetParams(effectiveParams, isAud, wHz);
+  }, [effectiveParams, inputSource, audioBandwidthHz, videoBandwidthHz]);
+
   useEffect(() => {
     if (inputSource !== 'audio') {
       setOrigAudioUrl(null);
@@ -293,32 +551,19 @@ export function DsbScLab() {
     return () => URL.revokeObjectURL(url);
   }, [inputSource, audioData, audioChannel, preserveStereo]);
 
-  // Full-duration End-to-End Audio Pipeline (Coherent + Costas in parallel, full audio length)
   useEffect(() => {
-    if (inputSource !== 'audio') {
-      setFullAudioResult(null);
-      setFullAudioProgress(null);
-      return;
-    }
+    if (inputSource !== 'audio') return;
     const runId = ++audioRunIdRef.current;
     const controller = new AbortController();
 
     const timer = window.setTimeout(async () => {
       try {
-        setFullAudioProgress({
-          pct: 2,
-          detail: 'Initializing full-duration DSB-SC audio link…',
-        });
-        const res = await processFullAudioDsb(
+        setFullAudioProgress({ pct: 2, detail: 'Initializing full-duration DSB-SC audio link…' });
+        const res = await processFullAudioSuperhet(
           audioData,
           audioChannel,
           preserveStereo,
-          {
-            tx: effectiveConfig.tx,
-            channel: effectiveConfig.channel,
-            coherent: effectiveConfig.coherent,
-            costas: effectiveConfig.costas,
-          },
+          syncedMediaParams,
           {
             yieldToUi: true,
             abortSignal: controller.signal,
@@ -337,7 +582,7 @@ export function DsbScLab() {
         if (controller.signal.aborted || audioRunIdRef.current !== runId) return;
         setFullAudioProgress(null);
         setAudioError(
-          err instanceof Error ? err.message : 'Full audio DSB-SC simulation failed.'
+          err instanceof Error ? err.message : 'Full-duration DSB-SC audio simulation failed.'
         );
       }
     }, 160);
@@ -346,31 +591,20 @@ export function DsbScLab() {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [inputSource, audioData, audioChannel, preserveStereo, effectiveConfig]);
+  }, [inputSource, audioData, audioChannel, preserveStereo, syncedMediaParams]);
 
   useEffect(() => {
     if (!fullAudioResult) {
-      setRecCoherentAudioUrl(null);
-      setRecCostasAudioUrl(null);
+      setRecAudioUrl(null);
       return;
     }
-    const cohUrl = URL.createObjectURL(fullAudioResult.coherentWavBlob);
-    const costasUrl = URL.createObjectURL(fullAudioResult.costasWavBlob);
-    setRecCoherentAudioUrl(cohUrl);
-    setRecCostasAudioUrl(costasUrl);
-    return () => {
-      URL.revokeObjectURL(cohUrl);
-      URL.revokeObjectURL(costasUrl);
-    };
+    const url = URL.createObjectURL(fullAudioResult.recoveredWavBlob);
+    setRecAudioUrl(url);
+    return () => URL.revokeObjectURL(url);
   }, [fullAudioResult]);
 
-  // Full-sequence End-to-End Video Pipeline (Coherent + Costas in parallel)
   useEffect(() => {
-    if (inputSource !== 'video' || videoFrames.length === 0) {
-      setFullVideoResult(null);
-      setFullVideoProgress(null);
-      return;
-    }
+    if (inputSource !== 'video' || videoFrames.length === 0) return;
     const runId = ++videoRunIdRef.current;
     const controller = new AbortController();
 
@@ -380,15 +614,10 @@ export function DsbScLab() {
           pct: 2,
           detail: `Processing ${videoFrames.length} frames through DSB-SC link…`,
         });
-        const res = await processFullVideoDsb(
+        const res = await processFullVideoSuperhet(
           videoFrames,
           videoMeta,
-          {
-            tx: effectiveConfig.tx,
-            channel: effectiveConfig.channel,
-            coherent: effectiveConfig.coherent,
-            costas: effectiveConfig.costas,
-          },
+          syncedMediaParams,
           {
             scanMode: extractionMode,
             component: videoComponent,
@@ -411,7 +640,7 @@ export function DsbScLab() {
         if (controller.signal.aborted || videoRunIdRef.current !== runId) return;
         setFullVideoProgress(null);
         setVideoError(
-          err instanceof Error ? err.message : 'Full video DSB-SC reconstruction failed.'
+          err instanceof Error ? err.message : 'Full-sequence DSB-SC video reconstruction failed.'
         );
       }
     }, 180);
@@ -425,210 +654,169 @@ export function DsbScLab() {
     videoFrames,
     videoMeta,
     videoAudioTrack,
-    effectiveConfig,
+    syncedMediaParams,
     extractionMode,
     videoComponent,
     clampedScanPos,
   ]);
 
   useEffect(() => {
-    const audioCompat =
-      receiverMode === 'costas'
-        ? fullVideoResult?.costasVideoCompat.audioResult
-        : fullVideoResult?.coherentVideoCompat.audioResult;
-    if (!audioCompat) {
+    if (!fullVideoResult?.audioResult) {
       setVideoRecAudioUrl(null);
       return;
     }
-    const url = URL.createObjectURL(audioCompat.recoveredWavBlob);
+    const url = URL.createObjectURL(fullVideoResult.audioResult.recoveredWavBlob);
     setVideoRecAudioUrl(url);
     return () => URL.revokeObjectURL(url);
-  }, [fullVideoResult, receiverMode]);
+  }, [fullVideoResult]);
 
-  // File Upload / Sample Handlers
-  const handleAudioUpload = async (file: File) => {
-    setAudioError(null);
-    try {
-      const decoded = await decodeMultiChannelAudioFile(file);
-      setAudioData(decoded);
-      setAudioStartSec(0);
-      setAudioIntervalDurSec(Math.min(0.04, Math.max(0.015, decoded.durationSec)));
-      if (decoded.channels < 2 && audioChannel === 'right') {
-        setAudioChannel('mono');
-      }
-      handleSelectInputSource('audio');
-    } catch (err) {
-      setAudioError(
-        err instanceof Error ? err.message : 'Failed to decode uploaded audio.'
-      );
-    }
-  };
-
-  const handleLoadSampleAudio = () => {
-    setAudioData(generateSyntheticStereoTestAudio(44100, 1.5));
-    setAudioStartSec(0.05);
-    setAudioIntervalDurSec(0.04);
-    setAudioError(null);
-    handleSelectInputSource('audio');
-  };
-
-  const handleVideoUpload = async (file: File) => {
-    setVideoError(null);
-    setVideoExtractProgress(0);
-    const url = URL.createObjectURL(file);
-    try {
-      const [extracted, embeddedAudio] = await Promise.all([
-        extractVideoFramesFromFile(url, file.name, 160, 72, (pct) =>
-          setVideoExtractProgress(pct)
-        ),
-        extractAudioTrackFromVideoFile(file),
-      ]);
-      setVideoMeta({
-        ...extracted.metadata,
-        hasAudioTrack: Boolean(embeddedAudio),
-      });
-      setVideoFrames(extracted.frames);
-      setVideoAudioTrack(embeddedAudio);
-      setSelectedFrameIdx(0);
-      setScanPosIndex(Math.floor(extracted.metadata.extractHeight / 2));
-      setRoiX(Math.floor(extracted.metadata.extractWidth / 2));
-      setRoiY(Math.floor(extracted.metadata.extractHeight / 2));
-      handleSelectInputSource('video');
-    } catch (err) {
-      setVideoError(
-        err instanceof Error ? err.message : 'Failed to extract video frames.'
-      );
-    } finally {
-      URL.revokeObjectURL(url);
-      setVideoExtractProgress(null);
-    }
-  };
-
-  const handleLoadSampleVideo = () => {
-    const syn = generateSyntheticVideoFrames(160, 120, 12, 2.0);
-    setVideoMeta(syn.metadata);
-    setVideoFrames(syn.frames);
-    setVideoAudioTrack(null);
-    setSelectedFrameIdx(0);
-    setScanPosIndex(84);
-    setRoiX(80);
-    setRoiY(86);
-    setVideoError(null);
-    handleSelectInputSource('video');
-  };
-
-  // Config Patchers
-  const patchTx = (partial: Partial<DsbEndToEndConfig['tx']>) => {
-    setConfig((prev) => {
-      const nextTx = { ...prev.tx, ...partial };
-      const fcVal = nextTx.carrierFrequencyHz;
-      return {
-        ...prev,
-        tx: nextTx,
-        coherent: prev.coherent.linkLoToCarrierFreq
-          ? { ...prev.coherent, loFrequencyHz: fcVal }
-          : prev.coherent,
-        costas: prev.costas.linkNcoToCarrierFreq
-          ? { ...prev.costas, initialNcoFreqHz: fcVal }
-          : prev.costas,
-      };
-    });
-  };
-
-  const patchChannel = (partial: Partial<DsbEndToEndConfig['channel']>) => {
-    setConfig((prev) => ({ ...prev, channel: { ...prev.channel, ...partial } }));
-  };
-
-  const patchCoherent = (partial: Partial<DsbEndToEndConfig['coherent']>) => {
-    setConfig((prev) => {
-      const next = { ...prev.coherent, ...partial };
-      if (next.linkLoToCarrierFreq) {
-        next.loFrequencyHz = prev.tx.carrierFrequencyHz;
-      }
-      return { ...prev, coherent: next };
-    });
-  };
-
-  const patchCostas = (partial: Partial<DsbEndToEndConfig['costas']>) => {
-    setConfig((prev) => {
-      const next = { ...prev.costas, ...partial };
-      if (next.linkNcoToCarrierFreq) {
-        next.initialNcoFreqHz = prev.tx.carrierFrequencyHz;
-      }
-
-      const bwChanged =
-        partial.loopBandwidthHz !== undefined || partial.dampingFactor !== undefined;
-      const gainsChanged =
-        partial.proportionalGainKp !== undefined || partial.integralGainKi !== undefined;
-
-      if (bwChanged && !gainsChanged) {
-        const { kp, ki } = deriveCostasPiGainsFromBw(
-          next.loopBandwidthHz,
-          next.dampingFactor
-        );
-        next.proportionalGainKp = Number(kp.toFixed(2));
-        next.integralGainKi = Number(ki.toFixed(1));
-      } else if (gainsChanged && !bwChanged) {
-        const { loopBandwidthHz, dampingFactor } = deriveCostasBwFromPiGains(
-          next.proportionalGainKp,
-          next.integralGainKi
-        );
-        next.loopBandwidthHz = Number(loopBandwidthHz.toFixed(1));
-        next.dampingFactor = Number(dampingFactor.toFixed(2));
-      }
-
-      return { ...prev, costas: next };
-    });
-  };
+  const guidedExperiments = [
+    {
+      id: 'dsb-exp-1',
+      title: '1. Balanced Modulator & Suppressed Carrier (φ = 0°)',
+      objective:
+        'Verify DSB-SC balanced modulation with zero carrier at fc and clean coherent recovery.',
+      instructions:
+        'Inspect Stage 1 TX blocks and spectra, then check Receiver → Coherent Detector.',
+      expectedObservation:
+        'Carrier at fc = 500 Hz is suppressed (> 45 dB); USB/LSB appear at 475 & 525 Hz; recovered m̂(t) matches m(t) with ρ = 1.000.',
+      explanation:
+        'Multiplying zero-DC m(t) by cos(ωct) removes the carrier line and concentrates 100% of TX power in the two sidebands.',
+      apply: () => {
+        setInputSource('math');
+        setParams({ ...DEFAULT_DSB_PARAMS });
+        setActiveTab('tx');
+      },
+    },
+    {
+      id: 'dsb-exp-2a',
+      title: '2. Quadrature Null Effect in Coherent Detector (φ = 90°)',
+      objective:
+        'Demonstrate total message cancellation when the coherent LO is 90° out of phase.',
+      instructions: 'Open Receiver → Coherent Detector and inspect m̂_lpf(t) at φ = 90°.',
+      expectedObservation:
+        'Coherent Detector output collapses to ≈ 0.000 V because cos(90°) = 0.',
+      explanation:
+        'At φ = ±90°, the baseband term cos(φ) vanishes, leaving only double-frequency 2fc energy which the LPF rejects.',
+      apply: () => {
+        setInputSource('math');
+        setParams({ ...DEFAULT_DSB_PARAMS, loPhaseErrorDeg: 90 });
+        setActiveTab('receiver');
+        setReceiverMode('coherent');
+      },
+    },
+    {
+      id: 'dsb-exp-3',
+      title: '3. Costas Loop Automatic Carrier Tracking (Δθ_ch = 55°, Δf_ch = 12 Hz)',
+      objective:
+        'Compare fixed-LO Coherent Detector against closed-loop Costas Loop under channel phase & frequency drift.',
+      instructions:
+        'Open Receiver → Parallel Comparison and inspect Coherent vs. Costas correlation and waveforms.',
+      expectedObservation:
+        'Coherent Detector suffers beating/attenuation from Δf_ch = 12 Hz, while Costas Loop locks its NCO onto fc + 12 Hz and recovers m(t).',
+      explanation:
+        'The PI loop filter integrates phase error e(t) = I·Q to steer the NCO frequency until residual frequency and phase errors converge to 0.',
+      apply: () => {
+        setInputSource('math');
+        setParams({
+          ...DEFAULT_DSB_PARAMS,
+          channelPhaseDisturbanceDeg: 55,
+          channelFreqOffsetHz: 12,
+          durationSec: 0.25,
+          costasSimulationDurationSec: 0.25,
+          costasLoopBandwidthHz: 18,
+          costasDampingFactor: 0.85,
+        });
+        setActiveTab('receiver');
+        setReceiverMode('comparison');
+      },
+    },
+    {
+      id: 'dsb-exp-4',
+      title: '4. Costas 180° Phase Ambiguity (Init Phase = 135°)',
+      objective:
+        'Observe Costas Loop locking to the stable 180° equilibrium when initial phase error exceeds ±90°.',
+      instructions:
+        'Inspect Receiver → Costas Loop Phase Error Convergence and Polarity indicator.',
+      expectedObservation:
+        'Phase error settles cleanly to ±180° (0° mod 180°), locking frequency while inverting recovered message sign −m(t).',
+      explanation:
+        'Because sin(2φ_e) is π-periodic, both φ_e = 0° and φ_e = ±180° are stable equilibria for suppressed-carrier DSB-SC.',
+      apply: () => {
+        setInputSource('math');
+        setParams({
+          ...DEFAULT_DSB_PARAMS,
+          costasInitPhaseDeg: 135,
+          durationSec: 0.2,
+          costasSimulationDurationSec: 0.2,
+        });
+        setActiveTab('receiver');
+        setReceiverMode('costas');
+      },
+    },
+    {
+      id: 'dsb-exp-5',
+      title: '5. Multi-Impairment Channel Stress Test (AWGN + Narrowband + BW Limit)',
+      objective:
+        'Evaluate how bandwidth limiting, attenuation, AWGN, and narrowband interference impact DSB-SC.',
+      instructions:
+        'Open 2. Communication Channel to view stage-by-stage waveforms, then inspect 3. DSB-SC Receiver.',
+      expectedObservation:
+        'Channel steps isolate attenuation, passband shaping, and additive noise components before reaching both receivers.',
+      explanation:
+        'Coherent downconversion translates channel noise and in-band tones around fc down to baseband inside the LPF passband.',
+      apply: () => {
+        setInputSource('math');
+        setParams({
+          ...DEFAULT_DSB_PARAMS,
+          channelMode: 'impaired',
+          channelGain: 0.6,
+          noiseEnabled: true,
+          channelSnrDb: 12,
+          narrowbandInterfererEnabled: true,
+          narrowbandFreqHz: 535,
+          narrowbandAmplitude: 0.4,
+        });
+        setActiveTab('channel');
+      },
+    },
+  ];
 
   const isAudio = inputSource === 'audio';
-  const isVideo = inputSource === 'video';
-  const fc = config.tx.carrierFrequencyHz;
-  const suppDb = sim.tx.carrierSuppressionDb;
+  const fc = effectiveParams.carrierFrequency;
+  const W = metrics.messageBandwidthHz;
+  const channelGainDb = 20 * Math.log10(Math.max(0.05, params.channelGain));
+  const loFreqActual = (params.loFrequencyHz ?? fc) + params.loFreqOffsetHz;
 
   return (
     <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-slate-200 bg-white px-5 py-4">
-        <div className="max-w-3xl">
+        <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-blue-700">
             <Radio className="h-3.5 w-3.5" />
-            <span>End-to-End DSB-SC Transmitter, Channel &amp; Parallel Receivers</span>
+            <span>Double Sideband Suppressed Carrier (DSB-SC) Laboratory</span>
           </div>
           <h1 className="mt-0.5 text-xl font-bold text-slate-900">
-            Double Sideband Suppressed Carrier (DSB-SC) Simulation Lab
+            DSB-SC Balanced Modulator, Impaired Channel &amp; Parallel Coherent / Costas Receivers
           </h1>
           <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
-            Message m(t) → 1. Balanced Product Modulator s(t) = A_c·m(t)·cos(2πf_ct + φ_c) →
-            2. Communication Channel r(t) → Parallel Split to 3A. Coherent Detector &amp; 3B. Costas Loop.
+            Input m(t) → 1. DSB-SC Transmitter s_tx(t) → 2. Communication Channel r(t) → 3. Parallel
+            Split [Coherent Detector ∥ Costas Loop] → m̂(t).
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <div className="rounded-md border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-900 tabular-nums">
-            Carrier Suppressed: {Number.isFinite(suppDb) ? `${suppDb.toFixed(1)} dB` : '∞'}
-          </div>
-          <div
-            className={`inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium tabular-nums ${
-              sim.costas.telemetry.locked
-                ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                : 'border-amber-200 bg-amber-50 text-amber-800'
-            }`}
-          >
-            {sim.costas.telemetry.locked ? (
-              <Lock className="h-3.5 w-3.5" />
-            ) : (
-              <Unlock className="h-3.5 w-3.5" />
-            )}
-            <span>Costas: {sim.costas.telemetry.lockStatusLabel}</span>
-          </div>
-
+          <span className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-1.5 font-mono text-xs font-medium text-emerald-800 tabular-nums">
+            Carrier Supp: {metrics.carrierSuppressionDb.toFixed(1)} dB · Costas:{' '}
+            {metrics.costasLockStatus}
+          </span>
           <button
             type="button"
             onClick={() => {
               setInputSource('math');
               setMathMode('classic');
-              setConfig(createDefaultDsbEndToEndConfig('math'));
+              setParams(DEFAULT_DSB_PARAMS);
             }}
             className="flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
           >
@@ -638,13 +826,14 @@ export function DsbScLab() {
         </div>
       </div>
 
-      {/* Stage Navigation (3 Main Pipeline Sections + Verification Suite) */}
+      {/* Stage Navigation */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-5 py-3">
         <div className="text-xs font-medium text-slate-600">
-          {activeTab === 'tx' && 'Stage 1: Input Message m(t) & Balanced Product Modulator s(t)'}
-          {activeTab === 'channel' && 'Stage 2: Communication Channel (Fed by DSB-SC Transmitter Output s(t))'}
-          {activeTab === 'receiver' && 'Stage 3: Parallel DSB-SC Receivers (Both Fed by Channel Output r(t))'}
-          {activeTab === 'tests' && 'Automated DSB-SC DSP Verification Suite (DSB-01 to DSB-30)'}
+          {activeTab === 'tx' && 'Stage 1: Input Message & DSB-SC Balanced Product Transmitter'}
+          {activeTab === 'channel' && 'Stage 2: Communication Channel (Fed by DSB-SC TX Output)'}
+          {activeTab === 'receiver' &&
+            'Stage 3: DSB-SC Receiver (Parallel Coherent Detector & Costas Loop)'}
+          {activeTab === 'tests' && 'Automated DSB-SC Verification Suite'}
         </div>
 
         <div className="flex flex-wrap items-center gap-1 rounded-md bg-slate-100 p-1">
@@ -653,14 +842,14 @@ export function DsbScLab() {
               { id: 'tx', label: '1. DSB-SC Transmitter' },
               { id: 'channel', label: '2. Communication Channel' },
               { id: 'receiver', label: '3. DSB-SC Receiver' },
-              { id: 'tests', label: `Test Suite (${testRows.length})` },
+              { id: 'tests', label: `Test Suite (${testReport.length})` },
             ] as { id: DsbPipelineTab; label: string }[]
           ).map((tab) => (
             <button
               key={tab.id}
               type="button"
               onClick={() => setActiveTab(tab.id)}
-              className={`rounded px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
+              className={`rounded px-3 py-1 text-xs font-medium whitespace-nowrap transition-colors ${
                 activeTab === tab.id
                   ? 'bg-white text-blue-700 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
@@ -672,27 +861,22 @@ export function DsbScLab() {
         </div>
       </div>
 
-      {/* Main Split Console */}
+      {/* Main Split Workspace */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* Left Control Deck — Strictly Stage-Scoped */}
+        {/* Left Controls Sidebar — Strictly Stage-Scoped */}
         <aside className="space-y-5 rounded-lg border border-slate-200 bg-white p-5 lg:col-span-4">
-          {/* STAGE 1 ONLY: Input Message Selection & Controls */}
+          {/* STAGE 1 ONLY: Input Message Selector */}
           {activeTab === 'tx' && (
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                  Input Message m(t)
+                  Input Message
                 </span>
                 <span className="rounded bg-slate-100 px-2 py-0.5 font-mono text-[10px] font-medium text-slate-600">
-                  Single TX Source
+                  TX Source
                 </span>
               </div>
-
-              <InputSourceSelector
-                value={inputSource}
-                onChange={handleSelectInputSource}
-                compact
-              />
+              <InputSourceSelector value={inputSource} onChange={handleSelectInputSource} compact />
 
               {inputSource === 'math' && (
                 <div className="space-y-3">
@@ -719,28 +903,28 @@ export function DsbScLab() {
                             : 'text-slate-600'
                         }`}
                       >
-                        All CT &amp; Expr
+                        All 11 CT
                       </button>
                     </div>
                   </div>
 
                   {mathMode === 'classic' ? (
                     <>
-                      <div className="grid grid-cols-4 gap-1 rounded-md bg-slate-100 p-1">
+                      <div className="grid grid-cols-4 gap-1 rounded bg-slate-100 p-0.5">
                         {(
                           [
                             { id: 'sinusoid', label: 'Sine' },
                             { id: 'square', label: 'Square' },
                             { id: 'triangle', label: 'Tri' },
                             { id: 'composite', label: 'Comp' },
-                          ] as { id: DsbEndToEndWaveform; label: string }[]
+                          ] as { id: DsbMessageWaveform; label: string }[]
                         ).map((w) => (
                           <button
                             key={w.id}
                             type="button"
-                            onClick={() => patchTx({ messageWaveform: w.id })}
-                            className={`rounded py-1 text-xs font-medium transition-colors ${
-                              config.tx.messageWaveform === w.id
+                            onClick={() => updateParam('messageWaveform', w.id)}
+                            className={`rounded py-1 text-[11px] font-medium ${
+                              params.messageWaveform === w.id
                                 ? 'bg-white text-slate-900 shadow-xs'
                                 : 'text-slate-600 hover:text-slate-900'
                             }`}
@@ -749,72 +933,61 @@ export function DsbScLab() {
                           </button>
                         ))}
                       </div>
-
                       <ControlSlider
                         label="Message Amplitude (Am)"
-                        value={config.tx.messageAmplitude}
+                        value={params.messageAmplitude}
                         min={0.2}
-                        max={4.0}
+                        max={5.0}
                         step={0.1}
                         unit="V"
                         decimals={2}
-                        onChange={(v) => patchTx({ messageAmplitude: v })}
+                        onChange={(v) => updateParam('messageAmplitude', v)}
                       />
                       <ControlSlider
                         label="Message Frequency (fm)"
-                        value={config.tx.messageFrequencyHz}
+                        value={params.messageFrequency}
                         min={5}
                         max={150}
-                        step={1}
+                        step={5}
                         unit="Hz"
                         decimals={0}
-                        onChange={(v) => patchTx({ messageFrequencyHz: v })}
+                        onChange={(v) => updateParam('messageFrequency', v)}
                       />
                       <ControlSlider
                         label="Message Phase (φm)"
-                        value={config.tx.messagePhaseDeg}
+                        value={params.messagePhaseDeg}
                         min={-180}
                         max={180}
-                        step={5}
+                        step={15}
                         unit="deg"
                         decimals={0}
-                        onChange={(v) => patchTx({ messagePhaseDeg: v })}
+                        onChange={(v) => updateParam('messagePhaseDeg', v)}
                       />
 
-                      {config.tx.messageWaveform === 'composite' && (
+                      {params.messageWaveform === 'composite' && (
                         <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2.5">
                           <div className="text-[11px] font-semibold text-slate-700">
                             2nd Composite Tone
                           </div>
                           <ControlSlider
                             label="Tone 2 Amplitude"
-                            value={config.tx.comp2Amplitude}
+                            value={params.comp2Amplitude}
                             min={0.1}
                             max={3.0}
                             step={0.05}
                             unit="V"
                             decimals={2}
-                            onChange={(v) => patchTx({ comp2Amplitude: v })}
+                            onChange={(v) => updateParam('comp2Amplitude', v)}
                           />
                           <ControlSlider
                             label="Tone 2 Frequency"
-                            value={config.tx.comp2FrequencyHz}
+                            value={params.comp2Frequency}
                             min={10}
                             max={200}
                             step={5}
                             unit="Hz"
                             decimals={0}
-                            onChange={(v) => patchTx({ comp2FrequencyHz: v })}
-                          />
-                          <ControlSlider
-                            label="Tone 2 Phase"
-                            value={config.tx.comp2PhaseDeg}
-                            min={-180}
-                            max={180}
-                            step={15}
-                            unit="deg"
-                            decimals={0}
-                            onChange={(v) => patchTx({ comp2PhaseDeg: v })}
+                            onChange={(v) => updateParam('comp2Frequency', v)}
                           />
                         </div>
                       )}
@@ -824,12 +997,13 @@ export function DsbScLab() {
                       config={ctConfig}
                       onChange={(next) => {
                         setCtConfig(next);
-                        patchTx({
+                        setParams((p) => ({
+                          ...p,
                           messageAmplitude: next.amplitude,
-                          messageFrequencyHz: next.frequencyHz,
-                        });
+                          messageFrequency: next.frequencyHz,
+                        }));
                       }}
-                      freqRange={{ min: 5, max: 150, step: 1 }}
+                      freqRange={{ min: 5, max: 150, step: 5 }}
                       amplitudeRange={{ min: 0.2, max: 4.0, step: 0.1 }}
                       label="Continuous-Time / Expression m(t)"
                     />
@@ -838,26 +1012,24 @@ export function DsbScLab() {
               )}
 
               {inputSource === 'audio' && (
-                <div className="space-y-3">
-                  <AudioSourceControls
-                    audioData={audioData}
-                    audioChannel={audioChannel}
-                    onChannelChange={setAudioChannel}
-                    audioStartSec={audioStartSec}
-                    onStartSecChange={setAudioStartSec}
-                    audioIntervalSec={audioIntervalDurSec}
-                    onIntervalSecChange={setAudioIntervalDurSec}
-                    maxIntervalSec={0.12}
-                    onUploadFile={handleAudioUpload}
-                    onLoadSample={handleLoadSampleAudio}
-                    audioError={audioError}
-                    origPlayUrl={origAudioUrl}
-                    preserveStereo={preserveStereo}
-                    onPreserveStereoChange={setPreserveStereo}
-                    messageBandwidthHz={config.tx.messageBandwidthHz}
-                    onMessageBandwidthChange={(v) => patchTx({ messageBandwidthHz: v })}
-                  />
-                </div>
+                <AudioSourceControls
+                  audioData={audioData}
+                  audioChannel={audioChannel}
+                  onChannelChange={setAudioChannel}
+                  audioStartSec={audioStartSec}
+                  onStartSecChange={setAudioStartSec}
+                  audioIntervalSec={audioIntervalSec}
+                  onIntervalSecChange={setAudioIntervalSec}
+                  maxIntervalSec={0.12}
+                  onUploadFile={handleUploadAudio}
+                  onLoadSample={handleLoadSampleAudio}
+                  audioError={audioError}
+                  origPlayUrl={origAudioUrl}
+                  preserveStereo={preserveStereo}
+                  onPreserveStereoChange={setPreserveStereo}
+                  messageBandwidthHz={audioBandwidthHz}
+                  onMessageBandwidthChange={setAudioBandwidthHz}
+                />
               )}
 
               {inputSource === 'video' && (
@@ -869,7 +1041,7 @@ export function DsbScLab() {
                   extractionMode={extractionMode}
                   onExtractionModeChange={setExtractionMode}
                   scanPosition={clampedScanPos}
-                  onScanPositionChange={setScanPosIndex}
+                  onScanPositionChange={setScanPosition}
                   roiX={roiX}
                   onRoiXChange={setRoiX}
                   roiY={roiY}
@@ -878,153 +1050,177 @@ export function DsbScLab() {
                   onRoiRadiusChange={setRoiRadius}
                   videoComponent={videoComponent}
                   onVideoComponentChange={setVideoComponent}
-                  onUploadFile={handleVideoUpload}
+                  onUploadFile={handleUploadVideo}
                   onLoadSample={handleLoadSampleVideo}
-                  videoProgress={videoExtractProgress}
+                  videoProgress={videoProgress}
                   videoError={videoError}
-                  messageBandwidthHz={config.tx.messageBandwidthHz}
-                  onMessageBandwidthChange={(v) => patchTx({ messageBandwidthHz: v })}
+                  messageBandwidthHz={videoBandwidthHz}
+                  onMessageBandwidthChange={setVideoBandwidthHz}
                 />
               )}
-
-              <ControlSlider
-                label="Message Input Gain"
-                value={config.tx.inputGain}
-                min={0.1}
-                max={3.0}
-                step={0.05}
-                unit="V/V"
-                decimals={2}
-                helperText="Scales raw message m_raw(t) → m(t) before modulator"
-                onChange={(v) => patchTx({ inputGain: v })}
-              />
             </div>
           )}
 
-          {/* STAGE 1 ONLY: Carrier & Balanced Product Modulator Parameters */}
+          {/* Connected Input Cards on Stage 2 & Stage 3 */}
+          {activeTab === 'channel' && (
+            <div className="rounded-md border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700 space-y-1">
+              <div className="font-semibold text-slate-900">
+                Connected Input: DSB-SC Transmitter Output s_tx(t)
+              </div>
+              <div className="font-mono text-[11px] text-slate-600 tabular-nums">
+                Source: {inputSource.toUpperCase()} · fc={fc} Hz · P_tx=
+                {metrics.measuredTxPowerW.toFixed(4)} W · BW={(2 * W).toFixed(0)} Hz
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'receiver' && (
+            <div className="rounded-md border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700 space-y-1">
+              <div className="font-semibold text-slate-900">
+                Connected Input: Communication Channel Output r(t)
+              </div>
+              <div className="font-mono text-[11px] text-slate-600 tabular-nums">
+                Channel → Parallel RX · P_rx={metrics.receivedPowerW.toFixed(4)} W · SNR=
+                {Number.isFinite(metrics.channelSnrDb)
+                  ? `${metrics.channelSnrDb.toFixed(1)} dB`
+                  : '∞'}
+              </div>
+            </div>
+          )}
+
+          {/* STAGE 1 SIDEBAR: Balanced Product Modulator Controls */}
           {activeTab === 'tx' && (
-            <div className="space-y-4 border-t border-slate-100 pt-4">
+            <div className="space-y-3 border-t border-slate-100 pt-4">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                  1. DSB-SC Transmitter
+                  1. Balanced Product Modulator
                 </span>
                 <span className="rounded bg-blue-50 px-2 py-0.5 font-mono text-[10px] font-semibold text-blue-700">
-                  Balanced Modulator
+                  Stage 1
                 </span>
               </div>
 
+              <ControlSlider
+                label="Message Input Gain (G_m)"
+                value={params.messageInputGain ?? 1.0}
+                min={0.2}
+                max={3.0}
+                step={0.05}
+                unit="×"
+                decimals={2}
+                onChange={(v) => updateParam('messageInputGain', v)}
+              />
+
               <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2.5">
                 <div className="text-[11px] font-semibold text-slate-800">
-                  Carrier Oscillator c(t) = A_c·cos(2πf_ct + φ_c)
+                  Carrier Oscillator &amp; Buffer Gain
                 </div>
                 <ControlSlider
                   label="Carrier Amplitude (Ac)"
-                  value={config.tx.carrierAmplitude}
-                  min={0.2}
+                  value={params.carrierAmplitude}
+                  min={0.5}
                   max={5.0}
                   step={0.1}
                   unit="V"
                   decimals={2}
-                  onChange={(v) => patchTx({ carrierAmplitude: v })}
+                  onChange={(v) => updateParam('carrierAmplitude', v)}
                 />
                 <ControlSlider
                   label="Carrier Frequency (fc)"
-                  value={config.tx.carrierFrequencyHz}
-                  min={isAudio ? 4000 : isVideo ? 250 : 120}
-                  max={isAudio ? 20000 : isVideo ? 2000 : 1500}
-                  step={isAudio ? 250 : 10}
+                  value={params.carrierFrequency}
+                  min={isAudio ? 2500 : 120}
+                  max={isAudio ? 20000 : 1800}
+                  step={isAudio ? 250 : 20}
                   unit="Hz"
                   decimals={0}
-                  onChange={(v) => patchTx({ carrierFrequencyHz: v })}
+                  onChange={(v) => updateParam('carrierFrequency', v)}
                 />
                 <ControlSlider
                   label="Carrier Phase (φc)"
-                  value={config.tx.carrierPhaseDeg}
+                  value={params.carrierPhaseDeg}
                   min={-180}
                   max={180}
                   step={5}
                   unit="deg"
                   decimals={0}
-                  onChange={(v) => patchTx({ carrierPhaseDeg: v })}
+                  onChange={(v) => updateParam('carrierPhaseDeg', v)}
+                />
+                <ControlSlider
+                  label="Carrier Input Gain (G_c)"
+                  value={params.carrierInputGain ?? 1.0}
+                  min={0.2}
+                  max={3.0}
+                  step={0.05}
+                  unit="×"
+                  decimals={2}
+                  onChange={(v) => updateParam('carrierInputGain', v)}
                 />
               </div>
 
               <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2.5">
                 <div className="text-[11px] font-semibold text-slate-800">
-                  Balanced (Product) Modulator Gains
+                  Product Modulator Output Stage
                 </div>
                 <ControlSlider
-                  label="Message Port Gain (g_m)"
-                  value={config.tx.messageInputGain}
-                  min={0.1}
+                  label="Product Modulator Gain (G_mod)"
+                  value={params.productModulatorGain ?? 1.0}
+                  min={0.2}
                   max={3.0}
                   step={0.05}
                   unit="×"
                   decimals={2}
-                  onChange={(v) => patchTx({ messageInputGain: v })}
-                />
-                <ControlSlider
-                  label="Carrier Port Gain (g_c)"
-                  value={config.tx.carrierInputGain}
-                  min={0.1}
-                  max={3.0}
-                  step={0.05}
-                  unit="×"
-                  decimals={2}
-                  onChange={(v) => patchTx({ carrierInputGain: v })}
-                />
-                <ControlSlider
-                  label="Product Modulator Gain (g_prod)"
-                  value={config.tx.productModulatorGain}
-                  min={0.1}
-                  max={3.0}
-                  step={0.05}
-                  unit="1/V"
-                  decimals={2}
-                  onChange={(v) => patchTx({ productModulatorGain: v })}
+                  onChange={(v) => updateParam('productModulatorGain', v)}
                 />
                 <ControlSlider
                   label="Modulator Scaling Factor (k_scale)"
-                  value={config.tx.modulatorScalingFactor}
-                  min={0.1}
+                  value={params.modulatorScalingFactor ?? 1.0}
+                  min={0.2}
                   max={3.0}
                   step={0.05}
                   unit="×"
                   decimals={2}
-                  helperText={`Effective gain = ${sim.tx.effectiveConversionGainV.toFixed(2)} V/V`}
-                  onChange={(v) => patchTx({ modulatorScalingFactor: v })}
+                  onChange={(v) => updateParam('modulatorScalingFactor', v)}
                 />
               </div>
 
-              {!isAudio && (
+              {inputSource === 'math' && (
                 <ControlSlider
-                  label="Simulation Duration (T)"
-                  value={config.tx.durationSec}
-                  min={0.08}
-                  max={0.6}
+                  label="Simulation Window (T)"
+                  value={params.durationSec}
+                  min={0.04}
+                  max={0.4}
                   step={0.02}
                   unit="s"
                   decimals={2}
-                  onChange={(v) => patchTx({ durationSec: v })}
+                  onChange={(v) =>
+                    setParams((p) => ({
+                      ...p,
+                      durationSec: v,
+                      costasSimulationDurationSec: v,
+                    }))
+                  }
                 />
               )}
+
+              <div>
+                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                  Spectrum Window
+                </label>
+                <select
+                  value={params.windowType}
+                  onChange={(e) => updateParam('windowType', e.target.value as WindowType)}
+                  className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900"
+                >
+                  <option value="hann">Hann</option>
+                  <option value="rectangular">Rectangular</option>
+                </select>
+              </div>
             </div>
           )}
 
-          {/* STAGE 2: COMMUNICATION CHANNEL SIDEBAR (NO DUPLICATE MESSAGE CONTROLS) */}
+          {/* STAGE 2 SIDEBAR: Communication Channel Controls */}
           {activeTab === 'channel' && (
-            <div className="space-y-4">
-              <div className="rounded-md border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700 space-y-1">
-                <div className="font-semibold text-slate-900">
-                  Connected Input: DSB-SC Transmitter Output s(t)
-                </div>
-                <div className="font-mono text-[11px] text-slate-600 tabular-nums">
-                  Source: {inputSource.toUpperCase()} · fc={fc} Hz · P_tx=
-                  {sim.tx.stats.transmitted.meanPowerW.toFixed(4)} W · Peak=
-                  {sim.tx.stats.transmitted.peakV.toFixed(2)} V
-                </div>
-              </div>
-
+            <div className="space-y-3 border-t border-slate-100 pt-4">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
                   2. Communication Channel
@@ -1034,603 +1230,484 @@ export function DsbScLab() {
                 </span>
               </div>
 
+              {params.channelMode !== 'ideal' && (
+                <ControlSlider
+                  label="Path Gain / Attenuation (dB)"
+                  value={Number(channelGainDb.toFixed(1))}
+                  min={-26}
+                  max={6}
+                  step={0.5}
+                  unit="dB"
+                  decimals={1}
+                  helperText={`Linear g = ${params.channelGain.toFixed(2)}×`}
+                  onChange={(db) =>
+                    updateParam(
+                      'channelGain',
+                      Number(Math.max(0.05, Math.min(2.0, Math.pow(10, db / 20))).toFixed(3))
+                    )
+                  }
+                />
+              )}
+
               <ChannelControlsCard
-                showGainDbControl
                 showMultiNoise
                 showFreqOffset
-                channelMode={config.channel.mode}
-                onChannelModeChange={(mode) => patchChannel({ mode })}
-                channelGain={config.channel.gain}
-                onChannelGainChange={(gain) => patchChannel({ gain })}
-                noiseEnabled={config.channel.noiseEnabled}
-                onNoiseEnabledChange={(noiseEnabled) => patchChannel({ noiseEnabled })}
-                awgnMode={config.channel.awgnMode ?? 'snr'}
-                onAwgnModeChange={(awgnMode) => patchChannel({ awgnMode })}
-                channelSnrDb={config.channel.snrDb}
-                onChannelSnrDbChange={(snrDb) => patchChannel({ snrDb })}
-                awgnPowerW={config.channel.awgnPowerW ?? 0.005}
-                onAwgnPowerWChange={(awgnPowerW) => patchChannel({ awgnPowerW })}
-                thermalNoiseEnabled={Boolean(config.channel.thermalNoiseEnabled)}
-                onThermalNoiseEnabledChange={(thermalNoiseEnabled) =>
-                  patchChannel({ thermalNoiseEnabled })
+                freqOffsetMaxHz={60}
+                channelMode={params.channelMode ?? 'impaired'}
+                onChannelModeChange={(mode) => updateParam('channelMode', mode)}
+                channelGain={params.channelGain}
+                onChannelGainChange={(g) => updateParam('channelGain', g)}
+                noiseEnabled={params.noiseEnabled}
+                onNoiseEnabledChange={(v) => updateParam('noiseEnabled', v)}
+                awgnMode={params.awgnMode ?? 'snr'}
+                onAwgnModeChange={(m) => updateParam('awgnMode', m)}
+                channelSnrDb={params.channelSnrDb}
+                onChannelSnrDbChange={(v) => updateParam('channelSnrDb', v)}
+                awgnPowerW={params.awgnPowerW ?? 0.01}
+                onAwgnPowerWChange={(v) => updateParam('awgnPowerW', v)}
+                thermalNoiseEnabled={Boolean(params.thermalNoiseEnabled)}
+                onThermalNoiseEnabledChange={(v) => updateParam('thermalNoiseEnabled', v)}
+                temperatureK={params.temperatureK ?? 290}
+                onTemperatureKChange={(v) => updateParam('temperatureK', v)}
+                noiseBandwidthHz={params.noiseBandwidthHz ?? 500}
+                onNoiseBandwidthHzChange={(v) => updateParam('noiseBandwidthHz', v)}
+                thermalPreampGainDb={params.thermalPreampGainDb ?? 110}
+                onThermalPreampGainDbChange={(v) => updateParam('thermalPreampGainDb', v)}
+                impulseNoiseEnabled={Boolean(params.impulseNoiseEnabled)}
+                onImpulseNoiseEnabledChange={(v) => updateParam('impulseNoiseEnabled', v)}
+                impulseAmplitude={params.impulseAmplitude ?? 1.2}
+                onImpulseAmplitudeChange={(v) => updateParam('impulseAmplitude', v)}
+                impulseRatePerSec={params.impulseRatePerSec ?? 15}
+                onImpulseRatePerSecChange={(v) => updateParam('impulseRatePerSec', v)}
+                impulseDurationMs={params.impulseDurationMs ?? 1.5}
+                onImpulseDurationMsChange={(v) => updateParam('impulseDurationMs', v)}
+                narrowbandInterfererEnabled={Boolean(params.narrowbandInterfererEnabled)}
+                onNarrowbandInterfererEnabledChange={(v) =>
+                  updateParam('narrowbandInterfererEnabled', v)
                 }
-                temperatureK={config.channel.temperatureK ?? 290}
-                onTemperatureKChange={(temperatureK) => patchChannel({ temperatureK })}
-                noiseBandwidthHz={config.channel.noiseBandwidthHz ?? 250}
-                onNoiseBandwidthHzChange={(noiseBandwidthHz) =>
-                  patchChannel({ noiseBandwidthHz })
-                }
-                thermalPreampGainDb={config.channel.thermalPreampGainDb ?? 110}
-                onThermalPreampGainDbChange={(thermalPreampGainDb) =>
-                  patchChannel({ thermalPreampGainDb })
-                }
-                impulseNoiseEnabled={Boolean(config.channel.impulseNoiseEnabled)}
-                onImpulseNoiseEnabledChange={(impulseNoiseEnabled) =>
-                  patchChannel({ impulseNoiseEnabled })
-                }
-                impulseAmplitude={config.channel.impulseAmplitude ?? 1.0}
-                onImpulseAmplitudeChange={(impulseAmplitude) =>
-                  patchChannel({ impulseAmplitude })
-                }
-                impulseRatePerSec={config.channel.impulseRatePerSec ?? 15}
-                onImpulseRatePerSecChange={(impulseRatePerSec) =>
-                  patchChannel({ impulseRatePerSec })
-                }
-                impulseDurationMs={config.channel.impulseDurationMs ?? 1.5}
-                onImpulseDurationMsChange={(impulseDurationMs) =>
-                  patchChannel({ impulseDurationMs })
-                }
-                narrowbandInterfererEnabled={Boolean(
-                  config.channel.narrowbandInterfererEnabled
-                )}
-                onNarrowbandInterfererEnabledChange={(narrowbandInterfererEnabled) =>
-                  patchChannel({ narrowbandInterfererEnabled })
-                }
-                narrowbandFreqHz={config.channel.narrowbandFreqHz ?? fc + 40}
-                onNarrowbandFreqHzChange={(narrowbandFreqHz) =>
-                  patchChannel({ narrowbandFreqHz })
-                }
-                narrowbandFreqMaxHz={Math.round(sim.tx.fs * 0.45)}
-                narrowbandAmplitude={config.channel.narrowbandAmplitude ?? 0.35}
-                onNarrowbandAmplitudeChange={(narrowbandAmplitude) =>
-                  patchChannel({ narrowbandAmplitude })
-                }
-                narrowbandPhaseDeg={config.channel.narrowbandPhaseDeg ?? 0}
-                onNarrowbandPhaseDegChange={(narrowbandPhaseDeg) =>
-                  patchChannel({ narrowbandPhaseDeg })
-                }
-                bandwidthLimitEnabled={Boolean(config.channel.bandwidthLimitEnabled)}
-                onBandwidthLimitEnabledChange={(bandwidthLimitEnabled) =>
-                  patchChannel({ bandwidthLimitEnabled })
-                }
-                channelBandwidthHz={config.channel.bandwidthHz ?? 200}
-                onChannelBandwidthHzChange={(bandwidthHz) => patchChannel({ bandwidthHz })}
-                bwMinHz={isAudio ? 500 : 20}
-                bwMaxHz={isAudio ? 12000 : 1200}
+                narrowbandFreqHz={params.narrowbandFreqHz ?? fc + 40}
+                onNarrowbandFreqHzChange={(v) => updateParam('narrowbandFreqHz', v)}
+                narrowbandFreqMaxHz={Math.round(metrics.sampleRateHz * 0.45)}
+                narrowbandAmplitude={params.narrowbandAmplitude ?? 0.35}
+                onNarrowbandAmplitudeChange={(v) => updateParam('narrowbandAmplitude', v)}
+                narrowbandPhaseDeg={params.narrowbandPhaseDeg ?? 0}
+                onNarrowbandPhaseDegChange={(v) => updateParam('narrowbandPhaseDeg', v)}
+                bandwidthLimitEnabled={Boolean(params.channelBandwidthEnabled)}
+                onBandwidthLimitEnabledChange={(v) => updateParam('channelBandwidthEnabled', v)}
+                channelBandwidthHz={params.channelBandwidthHz ?? 800}
+                onChannelBandwidthHzChange={(v) => updateParam('channelBandwidthHz', v)}
+                bwMinHz={isAudio ? 500 : 30}
+                bwMaxHz={isAudio ? 12000 : 1600}
                 bwStepHz={isAudio ? 100 : 10}
-                phaseDistortionDeg={config.channel.phaseDistortionDeg ?? 0}
-                onPhaseDistortionDegChange={(phaseDistortionDeg) =>
-                  patchChannel({ phaseDistortionDeg })
-                }
-                freqOffsetHz={config.channel.freqOffsetHz ?? 0}
-                onFreqOffsetHzChange={(freqOffsetHz) => patchChannel({ freqOffsetHz })}
-                freqOffsetMaxHz={Math.max(40, Math.min(200, Math.round(fc * 0.2)))}
-                freqSelectiveEnabled={Boolean(config.channel.freqSelectiveEnabled)}
-                onFreqSelectiveEnabledChange={(freqSelectiveEnabled) =>
-                  patchChannel({ freqSelectiveEnabled })
-                }
-                freqSelectiveTiltDb={config.channel.freqSelectiveTiltDb ?? 0}
-                onFreqSelectiveTiltDbChange={(freqSelectiveTiltDb) =>
-                  patchChannel({ freqSelectiveTiltDb })
-                }
-                freqSelectiveNotchDepthDb={config.channel.freqSelectiveNotchDepthDb ?? 0}
-                onFreqSelectiveNotchDepthDbChange={(freqSelectiveNotchDepthDb) =>
-                  patchChannel({ freqSelectiveNotchDepthDb })
+                phaseDistortionDeg={params.channelPhaseDisturbanceDeg}
+                onPhaseDistortionDegChange={(v) => updateParam('channelPhaseDisturbanceDeg', v)}
+                freqOffsetHz={params.channelFreqOffsetHz ?? 0}
+                onFreqOffsetHzChange={(v) => updateParam('channelFreqOffsetHz', v)}
+                freqSelectiveEnabled={Boolean(params.channelFreqSelectiveEnabled)}
+                onFreqSelectiveEnabledChange={(v) => updateParam('channelFreqSelectiveEnabled', v)}
+                freqSelectiveTiltDb={params.channelFreqSelectiveTiltDb ?? 0}
+                onFreqSelectiveTiltDbChange={(v) => updateParam('channelFreqSelectiveTiltDb', v)}
+                freqSelectiveNotchDepthDb={params.channelFreqSelectiveNotchDepthDb ?? 0}
+                onFreqSelectiveNotchDepthDbChange={(v) =>
+                  updateParam('channelFreqSelectiveNotchDepthDb', v)
                 }
               />
             </div>
           )}
 
-          {/* STAGE 3: PARALLEL DSB-SC RECEIVERS SIDEBAR (NO DUPLICATE MESSAGE CONTROLS) */}
+          {/* STAGE 3 SIDEBAR: DSB-SC Receiver (Coherent | Costas | Comparison) */}
           {activeTab === 'receiver' && (
-            <div className="space-y-4">
-              <div className="rounded-md border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700 space-y-1">
-                <div className="font-semibold text-slate-900">
-                  Connected Input: Communication Channel Output r(t)
-                </div>
-                <div className="font-mono text-[11px] text-slate-600 tabular-nums">
-                  Parallel Split → Coherent &amp; Costas · P_rx=
-                  {sim.channel.stats.finalOutput.meanPowerW.toFixed(4)} W · g=
-                  {sim.channel.rawChannel.effectiveGain.toFixed(2)}×
-                </div>
+            <div className="space-y-3 border-t border-slate-100 pt-4">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  3. DSB-SC Receiver Branch
+                </span>
+                <span className="rounded bg-blue-50 px-2 py-0.5 font-mono text-[10px] font-semibold text-blue-700">
+                  Stage 3
+                </span>
               </div>
 
-              <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                    3. Receiver Option
-                  </span>
-                  <span className="rounded bg-blue-50 px-2 py-0.5 font-mono text-[10px] font-semibold text-blue-700">
-                    Parallel RX
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-3 gap-1 rounded-md bg-slate-100 p-1">
-                  {(
-                    [
-                      { id: 'coherent', label: 'Coherent' },
-                      { id: 'costas', label: 'Costas Loop' },
-                      { id: 'comparison', label: 'Compare Both' },
-                    ] as { id: DsbReceiverMode; label: string }[]
-                  ).map((rm) => (
-                    <button
-                      key={rm.id}
-                      type="button"
-                      onClick={() => setReceiverMode(rm.id)}
-                      className={`rounded px-2 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
-                        receiverMode === rm.id
-                          ? 'bg-white text-blue-700 shadow-xs'
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      {rm.label}
-                    </button>
-                  ))}
-                </div>
+              <div className="grid grid-cols-3 gap-1 rounded-md bg-slate-100 p-1">
+                {(
+                  [
+                    { id: 'coherent', label: 'Coherent' },
+                    { id: 'costas', label: 'Costas Loop' },
+                    { id: 'comparison', label: 'Compare' },
+                  ] as { id: DsbReceiverMode; label: string }[]
+                ).map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setReceiverMode(m.id)}
+                    className={`rounded px-2 py-1 text-[11px] font-semibold transition-colors ${
+                      receiverMode === m.id
+                        ? 'bg-white text-blue-700 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
               </div>
 
-              {/* COHERENT DETECTOR CONTROLS */}
               {receiverMode === 'coherent' && (
-                <div className="space-y-3 border-t border-slate-100 pt-3">
+                <div className="space-y-3">
                   <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-semibold text-slate-800">
-                        Local Oscillator c_LO(t)
-                      </span>
-                      <label className="flex items-center gap-1.5 text-[11px] text-slate-600 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={config.coherent.linkLoToCarrierFreq}
-                          onChange={(e) =>
-                            patchCoherent({ linkLoToCarrierFreq: e.target.checked })
-                          }
-                          className="rounded border-slate-300 text-blue-600"
-                        />
-                        <span>Lock f_LO to f_c</span>
-                      </label>
+                    <div className="text-[11px] font-semibold text-slate-800">
+                      Local Oscillator (LO) &amp; Sync Errors
                     </div>
-
-                    {!config.coherent.linkLoToCarrierFreq && (
-                      <ControlSlider
-                        label="Local Oscillator Freq (f_LO)"
-                        value={config.coherent.loFrequencyHz}
-                        min={Math.max(40, Math.round(fc * 0.7))}
-                        max={Math.round(fc * 1.3)}
-                        step={isAudio ? 50 : 1}
-                        unit="Hz"
-                        decimals={0}
-                        onChange={(v) => patchCoherent({ loFrequencyHz: v })}
-                      />
-                    )}
-
                     <ControlSlider
-                      label="LO Amplitude (A_LO)"
-                      value={config.coherent.loAmplitude}
-                      min={0.2}
-                      max={3.0}
-                      step={0.05}
-                      unit="V"
-                      decimals={2}
-                      onChange={(v) => patchCoherent({ loAmplitude: v })}
+                      label="LO Center Frequency (f_LO)"
+                      value={params.loFrequencyHz ?? fc}
+                      min={Math.max(40, Math.round(fc * 0.6))}
+                      max={Math.round(fc * 1.4)}
+                      step={isAudio ? 50 : 5}
+                      unit="Hz"
+                      decimals={0}
+                      helperText={`Total LO = ${loFreqActual.toFixed(1)} Hz`}
+                      onChange={(v) => updateParam('loFrequencyHz', v)}
                     />
                     <ControlSlider
-                      label="LO Reference Phase (φ_LO)"
-                      value={config.coherent.loPhaseDeg}
+                      label="LO Amplitude (A'c)"
+                      value={params.loAmplitude}
+                      min={0.2}
+                      max={3.0}
+                      step={0.1}
+                      unit="V"
+                      decimals={2}
+                      onChange={(v) => updateParam('loAmplitude', v)}
+                    />
+                    <ControlSlider
+                      label="LO Nominal Phase (φ_LO)"
+                      value={params.loPhaseDeg ?? 0}
                       min={-180}
                       max={180}
                       step={5}
                       unit="deg"
                       decimals={0}
-                      onChange={(v) => patchCoherent({ loPhaseDeg: v })}
+                      onChange={(v) => updateParam('loPhaseDeg', v)}
                     />
                     <ControlSlider
-                      label="Frequency Error (Δf)"
-                      value={config.coherent.freqErrorHz}
-                      min={-50}
-                      max={50}
-                      step={0.5}
-                      unit="Hz"
-                      decimals={1}
-                      onChange={(v) => patchCoherent({ freqErrorHz: v })}
-                    />
-                    <ControlSlider
-                      label="Phase Error (φ)"
-                      value={config.coherent.phaseErrorDeg}
+                      label="LO Phase Error (Δφ)"
+                      value={params.loPhaseErrorDeg}
                       min={-180}
                       max={180}
-                      step={1}
+                      step={5}
                       unit="deg"
                       decimals={0}
-                      helperText={`cos(φ) = ${Math.cos((config.coherent.phaseErrorDeg * Math.PI) / 180).toFixed(3)}`}
-                      onChange={(v) => patchCoherent({ phaseErrorDeg: v })}
+                      helperText={`cos(φ_tot) = ${metrics.theoreticalPhaseScale.toFixed(3)}`}
+                      onChange={(v) => updateParam('loPhaseErrorDeg', v)}
                     />
-                    <div className="grid grid-cols-5 gap-1">
-                      {[0, 20, 45, 90, 180].map((deg) => (
-                        <button
-                          key={deg}
-                          type="button"
-                          onClick={() => patchCoherent({ phaseErrorDeg: deg })}
-                          className={`rounded border py-1 text-[10px] font-medium ${
-                            config.coherent.phaseErrorDeg === deg
-                              ? 'border-blue-600 bg-white text-blue-700'
-                              : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
-                          }`}
-                        >
-                          {deg}°
-                        </button>
-                      ))}
-                    </div>
+                    <ControlSlider
+                      label="LO Frequency Error (Δf)"
+                      value={params.loFreqOffsetHz}
+                      min={-40}
+                      max={40}
+                      step={1}
+                      unit="Hz"
+                      decimals={0}
+                      onChange={(v) => updateParam('loFreqOffsetHz', v)}
+                    />
                   </div>
 
                   <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2.5">
                     <div className="text-[11px] font-semibold text-slate-800">
-                      Product Mixer, LPF &amp; Output Scaling
+                      Multiplier, Baseband LPF &amp; Output Gain
                     </div>
                     <ControlSlider
                       label="Multiplier Gain (G_mult)"
-                      value={config.coherent.multiplierGain}
+                      value={params.rxMultiplierGain ?? 1.0}
                       min={0.2}
                       max={3.0}
                       step={0.05}
-                      unit="1/V"
+                      unit="×"
                       decimals={2}
-                      onChange={(v) => patchCoherent({ multiplierGain: v })}
+                      onChange={(v) => updateParam('rxMultiplierGain', v)}
                     />
-
-                    <div>
-                      <div className="mb-1 text-[11px] font-medium text-slate-700">
-                        Low-Pass Filter Type
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                          LPF Type
+                        </label>
+                        <select
+                          value={params.lpfType}
+                          onChange={(e) =>
+                            updateParam('lpfType', e.target.value as DsbFilterType)
+                          }
+                          className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900"
+                        >
+                          <option value="fir-blackman">Blackman FIR</option>
+                          <option value="butterworth">Butterworth IIR</option>
+                        </select>
                       </div>
-                      <div className="grid grid-cols-2 gap-1 rounded bg-slate-200/70 p-0.5">
+                      <div>
+                        <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                          Filter Order
+                        </label>
+                        <select
+                          value={params.lpfOrder}
+                          onChange={(e) => updateParam('lpfOrder', Number(e.target.value))}
+                          className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900"
+                        >
+                          <option value={2}>2nd Order</option>
+                          <option value={4}>4th Order</option>
+                          <option value={6}>6th Order</option>
+                          <option value={8}>8th Order</option>
+                        </select>
+                      </div>
+                    </div>
+                    <ControlSlider
+                      label="LPF Cutoff Frequency"
+                      value={params.lpfCutoffHz}
+                      min={20}
+                      max={4500}
+                      step={20}
+                      unit="Hz"
+                      decimals={0}
+                      onChange={(v) => updateParam('lpfCutoffHz', v)}
+                    />
+                    <ControlSlider
+                      label="Output Scaling Gain"
+                      value={params.rxOutputGain ?? 1.0}
+                      min={0.2}
+                      max={3.0}
+                      step={0.05}
+                      unit="×"
+                      decimals={2}
+                      onChange={(v) => updateParam('rxOutputGain', v)}
+                    />
+                    <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer pt-1">
+                      <input
+                        type="checkbox"
+                        checked={params.agcEnabled !== false}
+                        onChange={(e) => updateParam('agcEnabled', e.target.checked)}
+                        className="rounded border-slate-300 text-blue-600"
+                      />
+                      <span>Receiver AGC (compensate 1/g)</span>
+                    </label>
+                  </div>
+                </div>
+              )}
+
+              {receiverMode === 'costas' && (
+                <div className="space-y-3">
+                  <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2.5">
+                    <div className="text-[11px] font-semibold text-slate-800">
+                      NCO Initial Error &amp; Pull-In Range
+                    </div>
+                    <ControlSlider
+                      label="Initial Phase Offset"
+                      value={params.costasInitPhaseDeg}
+                      min={-180}
+                      max={180}
+                      step={5}
+                      unit="deg"
+                      decimals={0}
+                      onChange={(v) => updateParam('costasInitPhaseDeg', v)}
+                    />
+                    <ControlSlider
+                      label="Initial NCO Freq Offset"
+                      value={params.costasFreqOffsetHz ?? 0}
+                      min={-50}
+                      max={50}
+                      step={1}
+                      unit="Hz"
+                      decimals={0}
+                      onChange={(v) => updateParam('costasFreqOffsetHz', v)}
+                    />
+                    <ControlSlider
+                      label="NCO Max Deviation (±Δf_max)"
+                      value={params.ncoMaxOffsetHz ?? 120}
+                      min={15}
+                      max={Math.max(200, Math.round(fc * 0.5))}
+                      step={5}
+                      unit="Hz"
+                      decimals={0}
+                      onChange={(v) => updateParam('ncoMaxOffsetHz', v)}
+                    />
+                  </div>
+
+                  <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-slate-800">
+                        PI Loop Filter Tuning
+                      </span>
+                      <div className="inline-flex rounded border border-slate-200 bg-white p-0.5 text-[10px]">
                         {(
                           [
-                            { id: 'butterworth', label: 'Butterworth' },
-                            { id: 'fir-blackman', label: 'Blackman FIR' },
-                          ] as { id: DsbEndToEndFilterType; label: string }[]
-                        ).map((ft) => (
+                            { id: 'bw-damping', label: 'fn / ζ' },
+                            { id: 'manual-pi', label: 'Kp / Ki' },
+                          ] as { id: CostasParamMode; label: string }[]
+                        ).map((pm) => (
                           <button
-                            key={ft.id}
+                            key={pm.id}
                             type="button"
-                            onClick={() => patchCoherent({ lpfType: ft.id })}
-                            className={`rounded px-2 py-1 text-[11px] font-medium ${
-                              config.coherent.lpfType === ft.id
-                                ? 'bg-white text-blue-700 shadow-xs'
+                            onClick={() => updateParam('costasParamMode', pm.id)}
+                            className={`rounded px-1.5 py-0.5 font-medium ${
+                              (params.costasParamMode ?? 'bw-damping') === pm.id
+                                ? 'bg-blue-600 text-white'
                                 : 'text-slate-600'
                             }`}
                           >
-                            {ft.label}
+                            {pm.label}
                           </button>
                         ))}
                       </div>
                     </div>
 
-                    <ControlSlider
-                      label="LPF Cutoff Frequency"
-                      value={config.coherent.lpfCutoffHz}
-                      min={isAudio ? 400 : 25}
-                      max={isAudio ? 6000 : Math.max(300, Math.round(fc * 0.8))}
-                      step={isAudio ? 100 : 5}
-                      unit="Hz"
-                      decimals={0}
-                      onChange={(v) => patchCoherent({ lpfCutoffHz: v })}
-                    />
-                    <ControlSlider
-                      label="LPF Filter Order"
-                      value={config.coherent.lpfOrder}
-                      min={2}
-                      max={8}
-                      step={2}
-                      unit="pole"
-                      decimals={0}
-                      onChange={(v) => patchCoherent({ lpfOrder: v })}
-                    />
-                    <ControlSlider
-                      label="Output Scaling Gain (G_out)"
-                      value={config.coherent.outputGain}
-                      min={0.1}
-                      max={3.0}
-                      step={0.05}
-                      unit="×"
-                      decimals={2}
-                      onChange={(v) => patchCoherent({ outputGain: v })}
-                    />
-                    <label className="flex cursor-pointer items-center justify-between gap-2 rounded border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700">
-                      <span>Receiver AGC Normalization</span>
-                      <input
-                        type="checkbox"
-                        checked={config.coherent.agcEnabled}
-                        onChange={(e) => patchCoherent({ agcEnabled: e.target.checked })}
-                        className="h-4 w-4 rounded border-slate-300 text-blue-600"
-                      />
-                    </label>
-                  </div>
-                </div>
-              )}
-
-              {/* COSTAS LOOP CONTROLS */}
-              {receiverMode === 'costas' && (
-                <div className="space-y-3 border-t border-slate-100 pt-3">
-                  <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2.5">
-                    <div className="text-[11px] font-semibold text-slate-800">
-                      PI Loop Filter &amp; Bandwidth (2nd-Order PLL)
-                    </div>
-                    <ControlSlider
-                      label="Loop Bandwidth (B_n)"
-                      value={config.costas.loopBandwidthHz}
-                      min={2}
-                      max={isAudio ? 120 : 60}
-                      step={1}
-                      unit="Hz"
-                      decimals={1}
-                      onChange={(v) => patchCostas({ loopBandwidthHz: v })}
-                    />
-                    <ControlSlider
-                      label="Damping Factor (ζ)"
-                      value={config.costas.dampingFactor}
-                      min={0.3}
-                      max={2.0}
-                      step={0.05}
-                      unit="—"
-                      decimals={2}
-                      onChange={(v) => patchCostas({ dampingFactor: v })}
-                    />
-                    <ControlSlider
-                      label="Proportional Gain (Kp)"
-                      value={config.costas.proportionalGainKp}
-                      min={1}
-                      max={250}
-                      step={1}
-                      unit="Hz/rad"
-                      decimals={2}
-                      onChange={(v) => patchCostas({ proportionalGainKp: v })}
-                    />
-                    <ControlSlider
-                      label="Integral Gain (Ki)"
-                      value={config.costas.integralGainKi}
-                      min={10}
-                      max={15000}
-                      step={25}
-                      unit="Hz/rad·s"
-                      decimals={1}
-                      onChange={(v) => patchCostas({ integralGainKi: v })}
-                    />
-                  </div>
-
-                  <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-semibold text-slate-800">
-                        VCO / NCO Initial State &amp; Lock Range
-                      </span>
-                      <label className="flex items-center gap-1.5 text-[11px] text-slate-600 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={config.costas.linkNcoToCarrierFreq}
-                          onChange={(e) =>
-                            patchCostas({ linkNcoToCarrierFreq: e.target.checked })
-                          }
-                          className="rounded border-slate-300 text-blue-600"
+                    {(params.costasParamMode ?? 'bw-damping') === 'bw-damping' ? (
+                      <>
+                        <ControlSlider
+                          label="Loop Natural Bandwidth (fn)"
+                          value={params.costasLoopBandwidthHz ?? 12}
+                          min={2}
+                          max={60}
+                          step={1}
+                          unit="Hz"
+                          decimals={0}
+                          onChange={(v) => updateParam('costasLoopBandwidthHz', v)}
                         />
-                        <span>Base f_NCO = f_c</span>
-                      </label>
-                    </div>
-
-                    {!config.costas.linkNcoToCarrierFreq && (
-                      <ControlSlider
-                        label="Initial NCO Frequency"
-                        value={config.costas.initialNcoFreqHz}
-                        min={Math.max(40, Math.round(fc * 0.7))}
-                        max={Math.round(fc * 1.3)}
-                        step={isAudio ? 50 : 1}
-                        unit="Hz"
-                        decimals={0}
-                        onChange={(v) => patchCostas({ initialNcoFreqHz: v })}
-                      />
+                        <ControlSlider
+                          label="Damping Factor (ζ)"
+                          value={params.costasDampingFactor ?? 0.85}
+                          min={0.2}
+                          max={2.0}
+                          step={0.05}
+                          unit="—"
+                          decimals={2}
+                          onChange={(v) => updateParam('costasDampingFactor', v)}
+                        />
+                      </>
+                    ) : (
+                      <>
+                        <ControlSlider
+                          label="Proportional Gain (Kp)"
+                          value={params.costasKp ?? 128}
+                          min={10}
+                          max={500}
+                          step={5}
+                          unit="rad/s"
+                          decimals={0}
+                          onChange={(v) => updateParam('costasKp', v)}
+                        />
+                        <ControlSlider
+                          label="Integral Gain (Ki)"
+                          value={params.costasKi ?? 5685}
+                          min={0}
+                          max={25000}
+                          step={250}
+                          unit="rad/s²"
+                          decimals={0}
+                          onChange={(v) => updateParam('costasKi', v)}
+                        />
+                      </>
                     )}
-
-                    <ControlSlider
-                      label="NCO Tracking Range (±Δf_max)"
-                      value={config.costas.ncoRangeHz}
-                      min={5}
-                      max={160}
-                      step={5}
-                      unit="Hz"
-                      decimals={0}
-                      helperText="Offsets beyond ±range cause genuine loss of lock"
-                      onChange={(v) => patchCostas({ ncoRangeHz: v })}
-                    />
-                    <ControlSlider
-                      label="Initial Frequency Offset (Δf_init)"
-                      value={config.costas.freqOffsetHz}
-                      min={-120}
-                      max={120}
-                      step={1}
-                      unit="Hz"
-                      decimals={0}
-                      onChange={(v) => patchCostas({ freqOffsetHz: v })}
-                    />
-                    <ControlSlider
-                      label="Initial Phase Offset (Δφ_init)"
-                      value={config.costas.phaseOffsetDeg}
-                      min={-180}
-                      max={180}
-                      step={5}
-                      unit="deg"
-                      decimals={0}
-                      onChange={(v) => patchCostas({ phaseOffsetDeg: v })}
-                    />
-                    <ControlSlider
-                      label="Initial NCO Phase (φ_NCO,0)"
-                      value={config.costas.initialNcoPhaseDeg}
-                      min={-180}
-                      max={180}
-                      step={5}
-                      unit="deg"
-                      decimals={0}
-                      onChange={(v) => patchCostas({ initialNcoPhaseDeg: v })}
-                    />
                   </div>
 
                   <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2.5">
                     <div className="text-[11px] font-semibold text-slate-800">
-                      I/Q Arm Filters &amp; Output Stage
+                      I/Q Arm Filters &amp; Baseband Output
                     </div>
                     <ControlSlider
-                      label="In-Phase Arm LPF Cutoff"
-                      value={config.costas.iLpfCutoffHz}
-                      min={isAudio ? 400 : 25}
-                      max={isAudio ? 6000 : Math.max(300, Math.round(fc * 0.8))}
-                      step={isAudio ? 100 : 5}
+                      label="I-Arm LPF Cutoff"
+                      value={params.costasILpfCutoffHz ?? 180}
+                      min={20}
+                      max={4500}
+                      step={10}
                       unit="Hz"
                       decimals={0}
-                      onChange={(v) => patchCostas({ iLpfCutoffHz: v })}
+                      onChange={(v) => updateParam('costasILpfCutoffHz', v)}
                     />
                     <ControlSlider
-                      label="Quadrature Arm LPF Cutoff"
-                      value={config.costas.qLpfCutoffHz}
-                      min={isAudio ? 400 : 25}
-                      max={isAudio ? 6000 : Math.max(300, Math.round(fc * 0.8))}
-                      step={isAudio ? 100 : 5}
+                      label="Q-Arm LPF Cutoff"
+                      value={params.costasQLpfCutoffHz ?? 180}
+                      min={20}
+                      max={4500}
+                      step={10}
                       unit="Hz"
                       decimals={0}
-                      onChange={(v) => patchCostas({ qLpfCutoffHz: v })}
+                      onChange={(v) => updateParam('costasQLpfCutoffHz', v)}
                     />
                     <ControlSlider
-                      label="Final Output LPF Cutoff"
-                      value={config.costas.outputFilterCutoffHz}
-                      min={isAudio ? 400 : 25}
-                      max={isAudio ? 6000 : Math.max(300, Math.round(fc * 0.8))}
-                      step={isAudio ? 100 : 5}
+                      label="Output Baseband LPF Cutoff"
+                      value={params.costasOutputCutoffHz ?? params.lpfCutoffHz}
+                      min={20}
+                      max={4500}
+                      step={10}
                       unit="Hz"
                       decimals={0}
-                      onChange={(v) => patchCostas({ outputFilterCutoffHz: v })}
+                      onChange={(v) => updateParam('costasOutputCutoffHz', v)}
                     />
-                    <ControlSlider
-                      label="Output Scaling Gain"
-                      value={config.costas.outputGain}
-                      min={0.1}
-                      max={3.0}
-                      step={0.05}
-                      unit="×"
-                      decimals={2}
-                      onChange={(v) => patchCostas({ outputGain: v })}
-                    />
-                    {!isAudio && (
+                    {inputSource === 'math' && (
                       <ControlSlider
-                        label="Simulation Duration (T)"
-                        value={config.tx.durationSec}
-                        min={0.08}
-                        max={0.6}
-                        step={0.02}
+                        label="Costas Simulation Duration"
+                        value={params.costasSimulationDurationSec ?? params.durationSec}
+                        min={0.05}
+                        max={0.5}
+                        step={0.01}
                         unit="s"
                         decimals={2}
-                        helperText="Extend duration to observe full Costas acquisition & steady lock"
-                        onChange={(v) => patchTx({ durationSec: v })}
+                        onChange={(v) => updateParam('costasSimulationDurationSec', v)}
                       />
                     )}
-                    <label className="flex cursor-pointer items-center justify-between gap-2 rounded border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700">
-                      <span>Costas AGC Normalization</span>
+                    <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer pt-1">
                       <input
                         type="checkbox"
-                        checked={config.costas.agcEnabled}
-                        onChange={(e) => patchCostas({ agcEnabled: e.target.checked })}
-                        className="h-4 w-4 rounded border-slate-300 text-blue-600"
+                        checked={(params.costasAgcEnabled ?? params.agcEnabled) !== false}
+                        onChange={(e) => updateParam('costasAgcEnabled', e.target.checked)}
+                        className="rounded border-slate-300 text-blue-600"
                       />
+                      <span>Costas Branch AGC</span>
                     </label>
                   </div>
                 </div>
               )}
 
-              {/* COMPARISON MODE CONTROLS */}
               {receiverMode === 'comparison' && (
-                <div className="space-y-3 border-t border-slate-100 pt-3">
-                  <div className="flex items-start gap-2 rounded-md border border-blue-200 bg-blue-50/70 p-3 text-xs text-blue-900">
-                    <GitCompare className="h-4 w-4 shrink-0 mt-0.5 text-blue-700" />
-                    <div>
-                      Both receivers are running simultaneously on the exact same channel output{' '}
-                      <span className="font-mono">r(t)</span>. Adjust mismatches below to watch
-                      Coherent vs. Costas Loop diverge or lock side-by-side.
-                    </div>
-                  </div>
-
+                <div className="space-y-3">
                   <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2.5">
                     <div className="text-[11px] font-semibold text-slate-800">
-                      Coherent Detector Perturbation
+                      Coherent vs. Costas Stress Controls
                     </div>
                     <ControlSlider
-                      label="Coherent Freq Error (Δf)"
-                      value={config.coherent.freqErrorHz}
-                      min={-50}
-                      max={50}
-                      step={0.5}
-                      unit="Hz"
-                      decimals={1}
-                      onChange={(v) => patchCoherent({ freqErrorHz: v })}
-                    />
-                    <ControlSlider
-                      label="Coherent Phase Error (φ)"
-                      value={config.coherent.phaseErrorDeg}
-                      min={-180}
-                      max={180}
-                      step={1}
-                      unit="deg"
-                      decimals={0}
-                      onChange={(v) => patchCoherent({ phaseErrorDeg: v })}
-                    />
-                  </div>
-
-                  <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2.5">
-                    <div className="text-[11px] font-semibold text-slate-800">
-                      Costas Loop Tracking Parameters
-                    </div>
-                    <ControlSlider
-                      label="Costas Initial Freq Offset"
-                      value={config.costas.freqOffsetHz}
-                      min={-120}
-                      max={120}
-                      step={1}
-                      unit="Hz"
-                      decimals={0}
-                      onChange={(v) => patchCostas({ freqOffsetHz: v })}
-                    />
-                    <ControlSlider
-                      label="Costas Initial Phase Offset"
-                      value={config.costas.phaseOffsetDeg}
+                      label="Coherent LO Phase Error (Δφ)"
+                      value={params.loPhaseErrorDeg}
                       min={-180}
                       max={180}
                       step={5}
                       unit="deg"
                       decimals={0}
-                      onChange={(v) => patchCostas({ phaseOffsetDeg: v })}
+                      onChange={(v) => updateParam('loPhaseErrorDeg', v)}
                     />
                     <ControlSlider
-                      label="Loop Bandwidth (B_n)"
-                      value={config.costas.loopBandwidthHz}
+                      label="Coherent LO Freq Offset (Δf)"
+                      value={params.loFreqOffsetHz}
+                      min={-40}
+                      max={40}
+                      step={1}
+                      unit="Hz"
+                      decimals={0}
+                      onChange={(v) => updateParam('loFreqOffsetHz', v)}
+                    />
+                    <ControlSlider
+                      label="Costas Init Phase Error"
+                      value={params.costasInitPhaseDeg}
+                      min={-180}
+                      max={180}
+                      step={5}
+                      unit="deg"
+                      decimals={0}
+                      onChange={(v) => updateParam('costasInitPhaseDeg', v)}
+                    />
+                    <ControlSlider
+                      label="Costas Loop Bandwidth (fn)"
+                      value={params.costasLoopBandwidthHz ?? 12}
                       min={2}
-                      max={isAudio ? 120 : 60}
+                      max={60}
                       step={1}
                       unit="Hz"
-                      decimals={1}
-                      onChange={(v) => patchCostas({ loopBandwidthHz: v })}
-                    />
-                    <ControlSlider
-                      label="NCO Tracking Range (±Δf_max)"
-                      value={config.costas.ncoRangeHz}
-                      min={5}
-                      max={160}
-                      step={5}
-                      unit="Hz"
                       decimals={0}
-                      onChange={(v) => patchCostas({ ncoRangeHz: v })}
+                      onChange={(v) => updateParam('costasLoopBandwidthHz', v)}
                     />
                   </div>
                 </div>
@@ -1638,47 +1715,31 @@ export function DsbScLab() {
             </div>
           )}
 
-          {/* Active End-to-End Flow Summary */}
-          <div
-            className={`space-y-1.5 text-[11px] text-slate-600 ${
-              activeTab === 'tests' ? '' : 'border-t border-slate-100 pt-3'
-            }`}
-          >
-            <div className="font-semibold uppercase tracking-wider text-slate-500">
-              Live Signal Chain Summary
+          {activeTab === 'tests' && (
+            <div className="space-y-3 text-xs text-slate-600 leading-relaxed">
+              <div className="font-semibold text-slate-900">Verification Console</div>
+              <p>
+                Executes deterministic mathematical, modulation, channel-impairment, coherent
+                demodulation, Costas carrier-recovery, and audio/video tests directly against{' '}
+                <span className="font-mono text-slate-800">simulateDsbSc()</span>.
+              </p>
+              <button
+                type="button"
+                onClick={() => setTestReport(runDsbScTestSuite())}
+                className="w-full rounded-md bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+              >
+                Re-Run All {testReport.length} Verification Tests
+              </button>
             </div>
-            <div className="font-mono space-y-1">
-              <div>
-                1. TX Balanced Mod: fc={fc} Hz · W={sim.tx.messageBandwidthHz.toFixed(0)} Hz · B=2W=
-                {sim.tx.transmittedBandwidthHz.toFixed(0)} Hz
-              </div>
-              <div>
-                2. Channel (← TX): {config.channel.mode.toUpperCase()} · g=
-                {sim.channel.rawChannel.effectiveGain.toFixed(2)}× · SNR_ch=
-                {Number.isFinite(sim.channel.rawChannel.measuredSnrDb)
-                  ? `${sim.channel.rawChannel.measuredSnrDb.toFixed(1)} dB`
-                  : '∞'}
-              </div>
-              <div>
-                ├─ 3A. Coherent RX (← Ch): ρ={sim.coherent.metrics.correlation.toFixed(3)} · SNR=
-                {Number.isFinite(sim.coherent.metrics.outputSnrDb)
-                  ? `${sim.coherent.metrics.outputSnrDb.toFixed(1)} dB`
-                  : '∞'}
-              </div>
-              <div>
-                └─ 3B. Costas Loop (← Ch): {sim.costas.telemetry.lockStatusLabel} · ρ_ss=
-                {sim.costas.metrics.steadyCorrelation.toFixed(3)}
-              </div>
-            </div>
-          </div>
+          )}
         </aside>
 
-        {/* Right Workspace */}
+        {/* Right Interactive Visualization Stage */}
         <div className="space-y-5 lg:col-span-8">
           {activeTab === 'tx' && (
             <DsbTransmitterStagePanel
-              config={effectiveConfig}
-              tx={sim.tx}
+              params={effectiveParams}
+              sim={sim}
               inputSource={inputSource}
               audioChannel={audioChannel}
               extractionMode={extractionMode}
@@ -1687,30 +1748,54 @@ export function DsbScLab() {
           )}
 
           {activeTab === 'channel' && (
-            <DsbChannelStagePanel
-              config={effectiveConfig}
-              channel={sim.channel}
-              inputSource={inputSource}
-            />
+            <DsbChannelStagePanel params={effectiveParams} sim={sim} inputSource={inputSource} />
           )}
 
           {activeTab === 'receiver' && (
-            <div className="space-y-5">
+            <div className="space-y-4">
+              {/* Sub-mode switcher bar on main panel for rapid switching */}
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5">
+                <div className="text-xs font-medium text-slate-700">
+                  Parallel Receiver Architecture View
+                </div>
+                <div className="flex flex-wrap items-center gap-1 rounded-md bg-slate-100 p-0.5">
+                  {(
+                    [
+                      { id: 'coherent', label: 'Coherent Detector' },
+                      { id: 'costas', label: 'Costas Loop' },
+                      { id: 'comparison', label: 'Parallel Comparison' },
+                    ] as { id: DsbReceiverMode; label: string }[]
+                  ).map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => setReceiverMode(m.id)}
+                      className={`rounded px-2.5 py-1 text-xs font-medium ${
+                        receiverMode === m.id
+                          ? 'bg-white text-blue-700 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               {receiverMode === 'coherent' && (
                 <DsbCoherentReceiverPanel
-                  tx={sim.tx}
-                  coherent={sim.coherent}
-                  config={effectiveConfig}
+                  params={effectiveParams}
+                  sim={sim}
                   inputSource={inputSource}
                   audioData={audioData}
                   origAudioUrl={origAudioUrl}
-                  recAudioUrl={recCoherentAudioUrl}
+                  recAudioUrl={recAudioUrl}
                   fullAudioResult={fullAudioResult}
                   fullAudioProgress={fullAudioProgress}
                   fullAudioError={audioError}
                   videoFrames={videoFrames}
                   selectedFrameIdx={selectedFrameIdx}
-                  onFrameIdxChange={setSelectedFrameIdx}
+                  onSelectFrame={setSelectedFrameIdx}
                   extractionMode={extractionMode}
                   scanPosition={clampedScanPos}
                   roiX={roiX}
@@ -1725,212 +1810,259 @@ export function DsbScLab() {
               )}
 
               {receiverMode === 'costas' && (
-                <DsbCostasReceiverPanel
-                  tx={sim.tx}
-                  costas={sim.costas}
-                  config={effectiveConfig}
-                  inputSource={inputSource}
-                  audioData={audioData}
-                  origAudioUrl={origAudioUrl}
-                  recAudioUrl={recCostasAudioUrl}
-                  fullAudioResult={fullAudioResult}
-                  fullAudioProgress={fullAudioProgress}
-                  fullAudioError={audioError}
-                  videoFrames={videoFrames}
-                  selectedFrameIdx={selectedFrameIdx}
-                  onFrameIdxChange={setSelectedFrameIdx}
-                  extractionMode={extractionMode}
-                  scanPosition={clampedScanPos}
-                  roiX={roiX}
-                  roiY={roiY}
-                  roiRadius={roiRadius}
-                  videoComponent={videoComponent}
-                  fullVideoResult={fullVideoResult}
-                  fullVideoProgress={fullVideoProgress}
-                  fullVideoError={videoError}
-                  videoRecAudioUrl={videoRecAudioUrl}
-                />
+                <DsbCostasLoopPanel params={effectiveParams} sim={sim} />
               )}
 
-              {receiverMode === 'comparison' && (
-                <DsbReceiverComparisonPanel
-                  tx={sim.tx}
-                  comparison={sim.comparison}
-                  inputSource={inputSource}
-                  audioData={audioData}
-                  origAudioUrl={origAudioUrl}
-                  recCoherentAudioUrl={recCoherentAudioUrl}
-                  recCostasAudioUrl={recCostasAudioUrl}
-                  fullAudioResult={fullAudioResult}
-                  fullAudioProgress={fullAudioProgress}
-                  fullAudioError={audioError}
-                  fullVideoResult={fullVideoResult}
-                  fullVideoProgress={fullVideoProgress}
-                  fullVideoError={videoError}
-                  selectedFrameIdx={selectedFrameIdx}
-                />
-              )}
+              {receiverMode === 'comparison' && <DsbReceiverComparisonPanel sim={sim} />}
             </div>
           )}
 
           {activeTab === 'tests' && (
             <div className="rounded-lg border border-slate-200 bg-white p-5">
               <TestReportPanel
-                title="DSB-SC End-to-End DSP &amp; Media Verification Suite"
-                subtitle="Verifies balanced product modulation, suppressed carrier spectrum, multi-impairment channel blocks, coherent phase/frequency offsets, closed-loop Costas acquisition & out-of-range unlock, parallel receiver comparison, and full-duration audio/video reconstruction."
-                rows={testRows}
-                onExecute={() => {
-                  const syncRows = runDsbScTestSuite();
-                  setTestRows([
-                    ...syncRows,
-                    ...createNotTestedDsbReport().slice(syncRows.length),
-                  ]);
-                  void runDsbFullTestSuite().then((fullRows) => {
-                    setTestRows(fullRows);
-                  });
-                }}
-                onReset={() => setTestRows(createNotTestedDsbReport())}
+                title={`DSB-SC Verification Suite (${testReport.length} Test Cases)`}
+                subtitle="Executed directly against simulateDsbSc(), simulateDsbScAudioPlayback(), and simulateDsbScVideoFrame() across transmitter gains, all 7 channel impairments, coherent demodulator, Costas loop, and multimedia links."
+                rows={testReport}
+                onExecute={() => setTestReport(runDsbScTestSuite())}
+                onReset={() => setTestReport(createNotTestedDsbReport())}
               />
             </div>
           )}
         </div>
       </div>
 
-      {/* Educational Theory & Guided Pipeline Experiments */}
-      <LabEducationalPanel
-        title="Connected DSB-SC Transmitter, Channel & Parallel Receiver Architecture"
-        summary="Stage 1 generates a Double Sideband Suppressed Carrier signal s(t) = A_c·m(t)·cos(2πf_ct + φ_c) with zero transmitted carrier line. Stage 2 injects configurable linear gain/attenuation, bandwidth limitation, phase/frequency drift, AWGN, thermal noise, impulse bursts, and narrowband interference. The channel output r(t) feeds both the Coherent Detector and the closed-loop Costas Loop in parallel."
-        equations={[
-          {
-            label: 'Balanced (Product) Modulator',
-            formula:
-              's(t) = k_scale · g_prod · [g_m·g_in·m(t)] · [g_c·A_c cos(2πf_ct + φ_c)]   |   B_DSB = 2W',
-            description:
-              'Frequency translation places symmetric USB [fc, fc+W] and LSB [fc−W, fc] sidebands around fc while suppressing the carrier.',
-          },
-          {
-            label: 'Coherent Detector Sensitivity',
-            formula:
-              'y(t) = LPF{ r(t)·A_LO cos(2π(f_c+Δf)t + φ_c+φ) } ∝ m(t)·cos(2πΔft + φ)',
-            description:
-              'Requires exact frequency and phase match; φ = 90° causes complete quadrature null, and Δf ≠ 0 produces periodic envelope beating.',
-          },
-          {
-            label: 'Costas Loop Carrier Synchronization',
-            formula:
-              'I = LPF{r·cos(θ̂)}, Q = LPF{−r·sin(θ̂)},  e = I·Q ∝ m²(t)·sin(2φ_e) → PI Filter → Δf_NCO',
-            description:
-              'Closed-loop phase-error correction cancels Δf and locks θ̂ onto fc (subject to 0°/180° phase ambiguity inherent to suppressed-carrier squaring/Costas detectors).',
-          },
-        ]}
-        parameterNotes={[
-          {
-            name: 'Product Modulator Gains',
-            unit: '× / 1/V',
-            role: 'Controls signal levels across m(t)→gain, c(t)→gain, product mixer, and output scaling without creating a conventional AM carrier.',
-          },
-          {
-            name: 'Coherent Phase & Freq Errors (φ, Δf)',
-            unit: 'deg / Hz',
-            role: 'Demonstrates cos(φ) attenuation, 90° quadrature null, and slow beat-frequency distortion when un-synchronized.',
-          },
-          {
-            name: 'Costas Loop (Kp, Ki, Bn, Range)',
-            unit: 'Hz / rad',
-            role: 'Sets closed-loop capture speed, damping, and maximum frequency offset ±Δf_max the NCO can acquire.',
-          },
-        ]}
-        experiments={[
-          {
-            title: '1. Balanced Modulator & Suppressed Carrier',
-            goal: 'Verify symmetric LSB/USB sidebands with >45 dB carrier suppression at fc.',
-            expectedObservation:
-              'S(f) shows sidebands at fc ± fm with negligible residual carrier peak at fc = 500 Hz.',
-            onApply: () => {
-              setInputSource('math');
-              setMathMode('classic');
-              setConfig(createDefaultDsbEndToEndConfig('math'));
-              setActiveTab('tx');
-            },
-          },
-          {
-            title: '2. Coherent Quadrature Null (φ = 90°)',
-            goal: 'Observe complete message collapse in Receiver 1 when LO is 90° out of phase.',
-            expectedObservation:
-              'Coherent LPF output drops near 0 V because cos(90°) = 0 while Costas Loop still locks in Compare Mode.',
-            onApply: () => {
-              setInputSource('math');
-              const base = createDefaultDsbEndToEndConfig('math');
-              base.coherent.phaseErrorDeg = 90;
-              setConfig(base);
-              setActiveTab('receiver');
-              setReceiverMode('comparison');
-            },
-          },
-          {
-            title: '3. Costas Loop Frequency Acquisition (Δf = 15 Hz)',
-            goal: 'Watch the closed-loop NCO acquire a 15 Hz carrier frequency offset while Coherent RX suffers beating.',
-            expectedObservation:
-              'Costas NCO trace ramps from 515 Hz down to 500 Hz, Q-arm settles toward 0, and Compare Mode contrasts clean Costas lock vs. Coherent beating.',
-            onApply: () => {
-              setInputSource('math');
-              const base = createDefaultDsbEndToEndConfig('math');
-              base.tx.durationSec = 0.4;
-              base.coherent.freqErrorHz = 15;
-              base.costas.freqOffsetHz = 15;
-              base.costas.phaseOffsetDeg = 40;
-              base.costas.ncoRangeHz = 60;
-              base.costas.loopBandwidthHz = 28;
-              const { kp, ki } = deriveCostasPiGainsFromBw(28, base.costas.dampingFactor);
-              base.costas.proportionalGainKp = Number(kp.toFixed(2));
-              base.costas.integralGainKi = Number(ki.toFixed(1));
-              setConfig(base);
-              setActiveTab('receiver');
-              setReceiverMode('comparison');
-            },
-          },
-          {
-            title: '4. Costas Out-of-Range Unlock (Δf > ±Range)',
-            goal: 'Set frequency offset beyond NCO tracking bounds to verify genuine closed-loop failure.',
-            expectedObservation:
-              'NCO saturates at ±15 Hz clamp, phase error cycles continuously, and Costas telemetry reports Unlocked.',
-            onApply: () => {
-              setInputSource('math');
-              const base = createDefaultDsbEndToEndConfig('math');
-              base.tx.durationSec = 0.35;
-              base.costas.freqOffsetHz = 45;
-              base.costas.ncoRangeHz = 15;
-              setConfig(base);
-              setActiveTab('receiver');
-              setReceiverMode('costas');
-            },
-          },
-          {
-            title: '5. Channel AWGN & Narrowband Interference',
-            goal: 'Enable AWGN + in-band interference in Stage 2 Channel and inspect intermediate stage outputs.',
-            expectedObservation:
-              'Channel displays clean breakdown after gain, AWGN, and interferer, degrading both receivers consistently.',
-            onApply: () => {
-              setInputSource('math');
-              const base = createDefaultDsbEndToEndConfig('math');
-              base.channel.mode = 'impaired';
-              base.channel.gain = 0.7;
-              base.channel.noiseEnabled = true;
-              base.channel.snrDb = 12;
-              base.channel.narrowbandInterfererEnabled = true;
-              base.channel.narrowbandFreqHz = 535;
-              base.channel.narrowbandAmplitude = 0.45;
-              setConfig(base);
-              setActiveTab('channel');
-            },
-          },
-        ]}
-        helpSteps={[
-          'Select Input Message (Math, Audio, or Video) and adjust carrier & balanced modulator gains strictly in Stage 1 Transmitter.',
-          'Open Stage 2 Communication Channel to enable/tune individual channel gain (dB), AWGN, thermal noise, impulse bursts, interference, bandwidth, and phase distortion.',
-          'Open Stage 3 Receiver to compare Coherent Detector vs. closed-loop Costas Loop on the exact same channel output r(t).',
-        ]}
-      />
+      {/* Bottom Guided Experiments, Test Suite & Theory */}
+      <section className="rounded-lg border border-slate-200 bg-white">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 px-5 py-3">
+          <h2 className="text-sm font-semibold text-slate-900">
+            DSB-SC Guided Experiments, Verification Suite &amp; Theory
+          </h2>
+          <div className="flex items-center gap-1 rounded-md bg-slate-100 p-1">
+            <button
+              type="button"
+              onClick={() => setBottomTab('experiments')}
+              className={`flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium whitespace-nowrap ${
+                bottomTab === 'experiments'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <FlaskConical className="h-3.5 w-3.5" />
+              Guided Experiments ({guidedExperiments.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setBottomTab('tests')}
+              className={`flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium whitespace-nowrap ${
+                bottomTab === 'tests'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <ClipboardCheck className="h-3.5 w-3.5" />
+              Test Suite ({testReport.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setBottomTab('theory')}
+              className={`flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium whitespace-nowrap ${
+                bottomTab === 'theory'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <BookOpen className="h-3.5 w-3.5" />
+              Theory &amp; Block Diagrams
+            </button>
+          </div>
+        </div>
+
+        <div className="p-5">
+          {bottomTab === 'experiments' && (
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+              {guidedExperiments.map((exp) => (
+                <div
+                  key={exp.id}
+                  className="flex flex-col justify-between rounded-md border border-slate-200 bg-slate-50/70 p-4"
+                >
+                  <div className="space-y-2 text-xs leading-relaxed">
+                    <h3 className="text-sm font-semibold text-slate-900">{exp.title}</h3>
+                    <p className="text-slate-700">
+                      <span className="font-semibold text-slate-900">Objective: </span>
+                      {exp.objective}
+                    </p>
+                    <p className="text-slate-600">
+                      <span className="font-semibold text-slate-900">Instructions: </span>
+                      {exp.instructions}
+                    </p>
+                    <p className="text-slate-700">
+                      <span className="font-semibold text-slate-900">Expected Observation: </span>
+                      {exp.expectedObservation}
+                    </p>
+                    <p className="text-slate-600">
+                      <span className="font-semibold text-slate-900">Explanation: </span>
+                      {exp.explanation}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={exp.apply}
+                    className="mt-4 w-full rounded-md border border-blue-600 bg-white px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-50 transition-colors whitespace-nowrap"
+                  >
+                    Load Experiment
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {bottomTab === 'tests' && (
+            <TestReportPanel
+              title={`DSB-SC Verification Suite (${testReport.length} Test Cases)`}
+              subtitle="Executed directly against simulateDsbSc(), simulateDsbScAudioPlayback(), and simulateDsbScVideoFrame() across transmitter gains, all 7 channel impairments, coherent demodulator, Costas loop, and multimedia pipelines."
+              rows={testReport}
+              onExecute={() => setTestReport(runDsbScTestSuite())}
+              onReset={() => setTestReport(createNotTestedDsbReport())}
+            />
+          )}
+
+          {bottomTab === 'theory' && (
+            <div className="space-y-6">
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                <div className="rounded-md border border-slate-200 bg-slate-50 p-4">
+                  <div className="text-xs font-semibold text-slate-900 mb-3 flex items-center gap-1.5">
+                    <Radio className="h-3.5 w-3.5 text-blue-600" />
+                    DSB-SC Balanced Product Modulator
+                  </div>
+                  <svg
+                    viewBox="0 0 540 120"
+                    className="w-full h-auto text-xs"
+                    role="img"
+                    aria-label="DSB-SC Transmitter Block Diagram"
+                  >
+                    <rect x="10" y="25" width="110" height="44" rx="6" fill="#ffffff" stroke="#cbd5e1" />
+                    <text x="65" y="45" textAnchor="middle" fill="#0f172a" fontWeight="600" fontSize="11">
+                      Gm · m(t)
+                    </text>
+                    <text x="65" y="60" textAnchor="middle" fill="#64748b" fontSize="9.5">
+                      BW = W
+                    </text>
+
+                    <line x1="120" y1="47" x2="185" y2="47" stroke="#475569" strokeWidth="1.5" />
+                    <polygon points="185,43 193,47 185,51" fill="#475569" />
+
+                    <circle cx="215" cy="47" r="20" fill="#eff6ff" stroke="#2563eb" strokeWidth="1.8" />
+                    <text x="215" y="52" textAnchor="middle" fill="#1d4ed8" fontWeight="700" fontSize="15">
+                      ×
+                    </text>
+
+                    <rect x="145" y="84" width="140" height="30" rx="6" fill="#ffffff" stroke="#cbd5e1" />
+                    <text x="215" y="103" textAnchor="middle" fill="#0f172a" fontWeight="600" fontSize="10.5">
+                      Gc·Ac cos(2πfct+φc)
+                    </text>
+                    <line x1="215" y1="84" x2="215" y2="70" stroke="#475569" strokeWidth="1.5" />
+                    <polygon points="211,73 215,67 219,73" fill="#475569" />
+
+                    <line x1="235" y1="47" x2="315" y2="47" stroke="#475569" strokeWidth="1.5" />
+                    <polygon points="315,43 323,47 315,51" fill="#475569" />
+
+                    <rect x="325" y="20" width="205" height="54" rx="6" fill="#ffffff" stroke="#2563eb" />
+                    <text x="427" y="42" textAnchor="middle" fill="#0f172a" fontWeight="600" fontSize="11">
+                      s_tx(t) = k_scale·G_mod·m_g·c_g
+                    </text>
+                    <text x="427" y="59" textAnchor="middle" fill="#0e7490" fontSize="10">
+                      USB + LSB · Carrier Suppressed · BW = 2W
+                    </text>
+                  </svg>
+                </div>
+
+                <div className="rounded-md border border-slate-200 bg-slate-50 p-4">
+                  <div className="text-xs font-semibold text-slate-900 mb-3 flex items-center gap-1.5">
+                    <Waves className="h-3.5 w-3.5 text-emerald-600" />
+                    Parallel Coherent &amp; Costas Loop Receivers
+                  </div>
+                  <svg
+                    viewBox="0 0 540 120"
+                    className="w-full h-auto text-xs"
+                    role="img"
+                    aria-label="DSB-SC Receiver Parallel Split Block Diagram"
+                  >
+                    <rect x="8" y="38" width="90" height="44" rx="6" fill="#ffffff" stroke="#cbd5e1" />
+                    <text x="53" y="58" textAnchor="middle" fill="#0f172a" fontWeight="600" fontSize="11">
+                      Channel r(t)
+                    </text>
+                    <text x="53" y="73" textAnchor="middle" fill="#64748b" fontSize="9">
+                      Split → Both RX
+                    </text>
+
+                    <path d="M 98 60 L 145 30" stroke="#475569" strokeWidth="1.5" fill="none" />
+                    <path d="M 98 60 L 145 90" stroke="#475569" strokeWidth="1.5" fill="none" />
+
+                    <rect x="148" y="10" width="185" height="38" rx="6" fill="#eff6ff" stroke="#2563eb" />
+                    <text x="240" y="28" textAnchor="middle" fill="#1e3a8a" fontWeight="600" fontSize="10.5">
+                      Coherent: × c_LO(t) → LPF
+                    </text>
+                    <text x="240" y="42" textAnchor="middle" fill="#3b82f6" fontSize="9">
+                      Fixed LO + Δf / Δφ testing
+                    </text>
+
+                    <rect x="148" y="72" width="185" height="38" rx="6" fill="#ecfdf5" stroke="#059669" />
+                    <text x="240" y="90" textAnchor="middle" fill="#065f46" fontWeight="600" fontSize="10.5">
+                      Costas Loop: I/Q Mix → I·Q → PI → NCO
+                    </text>
+                    <text x="240" y="104" textAnchor="middle" fill="#047857" fontSize="9">
+                      Closed-loop carrier sync
+                    </text>
+
+                    <line x1="333" y1="29" x2="395" y2="55" stroke="#475569" strokeWidth="1.5" />
+                    <line x1="333" y1="91" x2="395" y2="65" stroke="#475569" strokeWidth="1.5" />
+
+                    <rect x="398" y="34" width="132" height="52" rx="6" fill="#ffffff" stroke="#0f172a" />
+                    <text x="464" y="55" textAnchor="middle" fill="#0f172a" fontWeight="600" fontSize="10.5">
+                      Parallel Comparison
+                    </text>
+                    <text x="464" y="72" textAnchor="middle" fill="#64748b" fontSize="9">
+                      MSE · RMSE · ρ · SNR · Delay
+                    </text>
+                  </svg>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 text-xs leading-relaxed">
+                <div className="space-y-3 lg:col-span-7">
+                  <div className="rounded-md border border-slate-200 bg-slate-50 p-4 space-y-2">
+                    <h3 className="font-semibold text-slate-900 flex items-center gap-1.5">
+                      <Activity className="h-3.5 w-3.5 text-blue-600" />
+                      DSB-SC Equations &amp; Costas Feedback Dynamics
+                    </h3>
+                    <div className="font-mono text-slate-900 space-y-1">
+                      <div>TX: s_tx(t) = k_scale·G_mod·[G_m·m(t)]·[G_c·Ac cos(2πfct + φc)]</div>
+                      <div>Spectrum: S(f) = (K_tx·Ac/2) [M(f − fc) + M(f + fc)]</div>
+                      <div>Coherent Out: y(t) ∝ m(t)·cos(2πΔft + φ)</div>
+                      <div>Costas PD: e(t) = I_LPF(t)·Q_LPF(t) = −½ A_rx² m²(t) sin(2φ_e)</div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="lg:col-span-5 space-y-2 divide-y divide-slate-200 rounded-md border border-slate-200 p-4">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                    Receiver Architecture Contrast
+                  </h3>
+                  <div className="pt-2">
+                    <strong className="text-slate-900">Coherent Detector:</strong> Requires exact
+                    frequency and phase match; Δφ = 90° causes total quadrature null.
+                  </div>
+                  <div className="pt-2">
+                    <strong className="text-slate-900">Costas Loop:</strong> Tracks frequency drift
+                    and channel phase rotation via negative feedback I/Q error, with 0°/180° polarity
+                    equilibrium.
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      </section>
     </div>
   );
 }

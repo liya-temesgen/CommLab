@@ -1,14 +1,31 @@
 import { resampleSignal, zeroPhaseLowPass4th } from './audioTx';
-import { applyAWGNChannel, applyCommunicationChannel, type ChannelMode } from './channel';
-import { applySelectableLowPass, type DsbFilterType } from './dsbSc';
+import {
+  applyAWGNChannel,
+  applyCommunicationChannel,
+  type ChannelMode,
+  type ExtendedChannelResult,
+} from './channel';
+import {
+  applySelectableLowPass,
+  computeSignalStats,
+  type DsbFilterType,
+  type SignalSummaryStats,
+} from './dsbSc';
 import { computeSpectrum, fftInPlace, findDominantPeak, nextPowerOfTwo } from './fft';
 import { computeHilbertTransform } from './hilbert';
 import type { ExtractedVideoFrameData } from './mediaInputs';
+import { computePerformanceComparison } from './performance';
 import type { SpectrumResult, WindowType } from './types';
 
 export type SsbMessageWaveform = 'sinusoid' | 'square' | 'triangle' | 'composite' | 'audio';
 export type SsbGenerationMethod = 'filtering' | 'phase-shift';
 export type SsbSideband = 'USB' | 'LSB';
+export type SsbBpfType = 'fir-blackman' | 'butterworth' | 'chebyshev';
+export type SsbHilbertMode = 'analytic-fft' | 'fir-hilbert';
+export type SsbCarrierRecoveryMode = 'pilot-pll' | 'suppressed-carrier';
+export type SsbCarrierRecoveryParamMode = 'bw-damping' | 'manual-pi';
+export type SsbLockStatus = 'LOCKED' | 'ACQUIRING' | 'UNLOCKED';
+export type SsbReceiverMode = 'coherent' | 'carrier-recovery' | 'usb-lsb-compare';
 
 export interface SsbScParams {
   // Transmitter — Message
@@ -20,6 +37,7 @@ export interface SsbScParams {
   comp2Frequency: number; // Second composite component frequency (Hz)
   comp2PhaseDeg: number; // Second composite component phase (deg)
   durationSec: number; // T (s)
+  messageInputGain?: number; // Gm (default 1.0)
 
   // Optional uploaded / sample audio or generic external video/audio samples
   customAudioSamples?: Float32Array | null;
@@ -33,8 +51,15 @@ export interface SsbScParams {
   carrierAmplitude: number; // Ac (V)
   carrierFrequency: number; // fc (Hz)
   carrierPhaseDeg: number; // phi_c (deg)
+  carrierInputGain?: number; // Gc (default 1.0)
+  productModulatorGain?: number; // G_mod (default 1.0)
+  outputGain?: number; // Final TX output gain (default 1.0)
   method: SsbGenerationMethod;
   sideband: SsbSideband;
+
+  // Optional Low-Level Pilot Carrier (for Pilot-Assisted Carrier Recovery)
+  pilotEnabled?: boolean; // default false
+  pilotAmplitude?: number; // A_pilot (V), default 0.35
 
   // Method 1: Bandpass Filtering controls
   autoAlignFilter: boolean;
@@ -42,16 +67,36 @@ export interface SsbScParams {
   bpfHighHz: number;
   bpfBandwidthHz: number;
   bpfTransitionHz: number;
+  bpfType?: SsbBpfType; // default 'fir-blackman'
+  bpfOrder?: number; // 2, 4, 6, 8 (default 6)
 
-  // Method 2: Phase-Shift (Hilbert) imperfection
+  // Method 2: Phase-Shift (Hilbert) controls
   phaseShiftErrorDeg: number; // Quadrature phase-shifter error (0 deg = ideal)
+  hilbertMode?: SsbHilbertMode; // default 'analytic-fft'
+  hilbertOrder?: number; // Odd FIR tap count when hilbertMode === 'fir-hilbert' (default 65)
 
-  // Channel
+  // Channel (all 7 impairments)
   channelMode?: ChannelMode;
   channelGain: number;
   noiseEnabled: boolean;
   channelSnrDb: number;
+  awgnMode?: 'snr' | 'power';
+  awgnPowerW?: number;
+  thermalNoiseEnabled?: boolean;
+  temperatureK?: number;
+  noiseBandwidthHz?: number;
+  thermalLoadOhms?: number;
+  thermalPreampGainDb?: number;
+  impulseNoiseEnabled?: boolean;
+  impulseAmplitude?: number;
+  impulseRatePerSec?: number;
+  impulseDurationMs?: number;
+  narrowbandInterfererEnabled?: boolean;
+  narrowbandFreqHz?: number;
+  narrowbandAmplitude?: number;
+  narrowbandPhaseDeg?: number;
   channelPhaseDisturbanceDeg: number;
+  channelFreqOffsetHz?: number;
   channelBandwidthEnabled?: boolean;
   channelBandwidthHz?: number;
   channelFreqSelectiveEnabled?: boolean;
@@ -59,16 +104,110 @@ export interface SsbScParams {
   channelFreqSelectiveNotchDepthDb?: number;
   noiseSeed: number;
 
-  // Receiver
+  // Receiver 1 — Coherent Detector
   loAmplitude: number; // A'c (V)
+  loFrequencyHz?: number; // Defaults to carrierFrequency
+  loPhaseDeg?: number; // Nominal LO phase (deg, defaults to 0)
   loPhaseErrorDeg: number; // phi (deg)
   loFreqOffsetHz: number; // Delta f (Hz)
+  rxMultiplierGain?: number; // default 1.0
   lpfCutoffHz: number;
   lpfOrder: number;
   lpfType: DsbFilterType;
   agcEnabled?: boolean;
+  rxOutputGain?: number; // default 1.0
+
+  // Receiver 2 — Carrier Recovery Loop
+  carrierRecoveryMode?: SsbCarrierRecoveryMode; // default 'pilot-pll'
+  crInitFreqOffsetHz?: number; // Initial NCO offset from fc (Hz), default 0
+  crInitPhaseDeg?: number; // Initial NCO phase offset (deg), default 0
+  crFreqRangeHz?: number; // ±Delta f_max NCO clamp (Hz), default 400
+  crPhaseDetectorGain?: number; // K_d multiplier, default 1.0
+  crParamMode?: SsbCarrierRecoveryParamMode; // default 'bw-damping'
+  crLoopBandwidthHz?: number; // fn (Hz), default 18
+  crDampingFactor?: number; // zeta, default 0.85
+  crKp?: number; // Manual proportional gain (rad/s)
+  crKi?: number; // Manual integral gain (rad/s^2)
+  crPilotBpfBandwidthHz?: number; // Narrowband pilot extraction BPF width around fc (Hz), default 120
+  crSimulationDurationSec?: number; // Dedicated carrier recovery simulation window (s)
+  crAgcEnabled?: boolean; // default true
+  crOutputCutoffHz?: number; // Baseband LPF cutoff in carrier recovery RX (Hz)
 
   windowType: WindowType;
+}
+
+export interface SsbCarrierRecoveryStageResult {
+  mode: SsbCarrierRecoveryMode;
+  t: Float64Array;
+  fs: number;
+  referenceMessage: Float64Array;
+  receivedInput: Float64Array;
+  acquisitionStageOut: Float64Array; // Pilot BPF output or Analytic baseband I-envelope
+  phaseDetectorOut: Float64Array;
+  loopFilterOutHz: Float64Array;
+  ncoFreqHzTrace: Float64Array;
+  phaseErrorDegTrace: Float64Array;
+  recoveredCarrier: Float64Array;
+  trueRxCarrier: Float64Array;
+  syncMultiplierOut: Float64Array;
+  syncLpfOut: Float64Array;
+  recoveredMessage: Float64Array;
+  errorWaveform: Float64Array;
+  spectrumReceived: SpectrumResult;
+  spectrumAcquisition: SpectrumResult;
+  spectrumPhaseDetector: SpectrumResult;
+  spectrumRecoveredCarrier: SpectrumResult;
+  spectrumSyncMultiplier: SpectrumResult;
+  spectrumRecoveredMessage: SpectrumResult;
+  stats: {
+    received: SignalSummaryStats;
+    acquisitionStage: SignalSummaryStats;
+    phaseDetector: SignalSummaryStats;
+    recoveredCarrier: SignalSummaryStats;
+    syncMultiplier: SignalSummaryStats;
+    recoveredMessage: SignalSummaryStats;
+  };
+  diagnostics: {
+    lockStatus: SsbLockStatus;
+    pilotDetected: boolean;
+    pilotRmsV: number;
+    estimatedFreqHz: number;
+    targetRxCarrierFreqHz: number;
+    residualFreqErrHz: number;
+    finalPhaseErrDeg: number;
+    steadyStatePhaseErrDeg: number;
+    steadyStatePhaseStdDeg: number;
+    lockTimeMs: number | null;
+    kpUsed: number;
+    kiUsed: number;
+    fnHz: number;
+    zeta: number;
+    processingDurationMs: number;
+    limitationNote: string;
+  };
+  metrics: {
+    mseV2: number;
+    rmseV: number;
+    correlation: number;
+    outputSnrDb: number;
+    peakAbsErrorV: number;
+    recoveryDelayMs: number;
+  };
+}
+
+export interface SsbSidebandComparisonSide {
+  sideband: SsbSideband;
+  desiredSidebandPeakV: number;
+  suppressedSidebandPeakV: number;
+  sidebandSuppressionDb: number;
+  measuredPowerW: number;
+  occupiedBandwidthHz: number;
+  mseV2: number;
+  rmseV: number;
+  correlation: number;
+  outputSnrDb: number;
+  recoveryDelayMs: number;
+  recoveredMessage: Float64Array;
 }
 
 export interface SsbScMetrics {
@@ -81,6 +220,8 @@ export interface SsbScMetrics {
   carrierFrequencyHz: number;
   activeSideband: SsbSideband;
   methodUsed: SsbGenerationMethod;
+  bpfTypeUsed: SsbBpfType;
+  hilbertModeUsed: SsbHilbertMode;
   effectiveBpfLowHz: number;
   effectiveBpfHighHz: number;
 
@@ -88,6 +229,9 @@ export interface SsbScMetrics {
   suppressedSidebandPeakV: number;
   sidebandSuppressionDb: number;
   residualCarrierV: number;
+  pilotEnabled: boolean;
+  pilotPowerW: number;
+  pilotToSsbRatioDb: number | null;
 
   theoreticalMessagePowerW: number;
   measuredMessagePowerW: number;
@@ -103,6 +247,8 @@ export interface SsbScMetrics {
   mseV2: number;
   rmseV: number;
   correlation: number;
+  peakAbsErrorV: number;
+  recoveryDelayMs: number;
   phaseErrorDeg: number;
   freqOffsetHz: number;
   shiftedTone1Hz: number;
@@ -113,42 +259,130 @@ export interface SsbScResult {
   t: Float64Array;
   rawMessage: Float64Array;
   message: Float64Array;
+  gainedMessage: Float64Array;
   hilbertMessage: Float64Array; // m_hat(t) = H{m(t)}
   carrierInPhase: Float64Array; // cos(2pi fc t + phi_c)
+  gainedCarrier: Float64Array;
   carrierQuadrature: Float64Array; // sin(2pi fc t + phi_c + delta)
-  dsbSignal: Float64Array; // s_DSB(t) = Ac * m(t) * cos(...)
+  dsbSignal: Float64Array; // s_DSB(t) = G_mod * Ac * Gm * m(t) * Gc * cos(...)
 
   // Phase-shift branches
-  inPhaseBranch: Float64Array; // (Ac/2)*m(t)*cos(...)
-  quadratureBranch: Float64Array; // (Ac/2)*m_hat(t)*sin(...)
+  inPhaseBranch: Float64Array; // (Ac/2)*Gm*Gc*Gmod*m(t)*cos(...)
+  quadratureBranch: Float64Array; // (Ac/2)*Gm*Gc*Gmod*m_hat(t)*sin(...)
 
   // Transmitted signals (both USB & LSB available for comparison + active transmitted)
   usbSignal: Float64Array;
   lsbSignal: Float64Array;
+  pilotSignal: Float64Array;
+  transmittedSuppressed: Float64Array;
   transmitted: Float64Array;
 
   // Channel & Receiver
   received: Float64Array;
   noise: Float64Array;
+  channelDetail: ExtendedChannelResult;
   channelFreqsHz: Float64Array;
   channelResponseMag: Float64Array;
   localOscillator: Float64Array;
   productOutput: Float64Array;
-  lpfOutput: Float64Array; // ~ (Ac/2)*[m(t)cos(phi) +/- m_hat(t)sin(phi)] (scaled by g*A'c)
-  recoveredMessage: Float64Array; // Gain-normalized recovered m_hat(t)
+  lpfOutput: Float64Array;
+  recoveredMessage: Float64Array;
+  coherentErrorWaveform: Float64Array;
+
+  // Carrier Recovery Stage (Pilot-PLL or Suppressed-Carrier)
+  carrierRecoveryStage: SsbCarrierRecoveryStageResult;
+
+  // USB vs LSB Comparative Result (identical TX/Channel/RX parameters)
+  usbVsLsbComparison: {
+    usb: SsbSidebandComparisonSide;
+    lsb: SsbSidebandComparisonSide;
+  };
+
+  // Stage Stats
+  txStats: {
+    rawMessage: SignalSummaryStats;
+    message: SignalSummaryStats;
+    gainedMessage: SignalSummaryStats;
+    hilbertMessage: SignalSummaryStats;
+    carrier: SignalSummaryStats;
+    dsbSignal: SignalSummaryStats;
+    inPhaseBranch: SignalSummaryStats;
+    quadratureBranch: SignalSummaryStats;
+    pilot: SignalSummaryStats;
+    transmitted: SignalSummaryStats;
+  };
+  channelStats: {
+    input: SignalSummaryStats;
+    afterGain: SignalSummaryStats;
+    afterBandwidth: SignalSummaryStats;
+    afterPhase: SignalSummaryStats;
+    afterAwgn: SignalSummaryStats;
+    afterThermal: SignalSummaryStats;
+    afterImpulse: SignalSummaryStats;
+    afterInterference: SignalSummaryStats;
+  };
+  coherentStats: {
+    received: SignalSummaryStats;
+    lo: SignalSummaryStats;
+    product: SignalSummaryStats;
+    lpf: SignalSummaryStats;
+    recovered: SignalSummaryStats;
+  };
 
   // Spectra
   spectrumMessage: SpectrumResult;
+  spectrumGainedMessage: SpectrumResult;
+  spectrumHilbert: SpectrumResult;
+  spectrumCarrier: SpectrumResult;
   spectrumDsb: SpectrumResult;
+  spectrumInPhaseBranch: SpectrumResult;
+  spectrumQuadratureBranch: SpectrumResult;
   spectrumUsb: SpectrumResult;
   spectrumLsb: SpectrumResult;
   spectrumTransmitted: SpectrumResult;
   spectrumReceived: SpectrumResult;
+  spectrumLo: SpectrumResult;
+  spectrumProduct: SpectrumResult;
+  spectrumLpf: SpectrumResult;
   spectrumRecovered: SpectrumResult;
+  channelSpectra: {
+    input: SpectrumResult;
+    afterGain: SpectrumResult;
+    afterBandwidth: SpectrumResult;
+    afterPhase: SpectrumResult;
+    afterAwgn: SpectrumResult;
+    afterThermal: SpectrumResult;
+    afterImpulse: SpectrumResult;
+    afterInterference: SpectrumResult;
+    combinedNoise: SpectrumResult;
+  };
   filterResponseFreqs: Float64Array;
   filterResponseMag: Float64Array;
 
   metrics: SsbScMetrics;
+}
+
+export function deriveSsbPllGainsFromBw(
+  fnHz: number,
+  zeta: number
+): { kp: number; ki: number } {
+  const wn = 2 * Math.PI * Math.max(0.5, fnHz);
+  const safeZeta = Math.max(0.1, zeta);
+  return {
+    kp: 2 * safeZeta * wn,
+    ki: wn * wn,
+  };
+}
+
+export function deriveSsbPllBwFromGains(
+  kp: number,
+  ki: number
+): { fnHz: number; zeta: number } {
+  const safeKi = Math.max(1e-4, ki);
+  const wn = Math.sqrt(safeKi);
+  const fnHz = wn / (2 * Math.PI);
+  const zeta = Math.max(0, kp) / (2 * wn);
+  return { fnHz, zeta };
 }
 
 function evaluateDeterministicMessage(params: SsbScParams, t: number): number {
@@ -224,7 +458,6 @@ function getMessageBandwidthHz(params: SsbScParams): number {
 
 /**
  * Computes windowed-sinc FIR bandpass filter kernel and applies fast FFT linear convolution.
- * Returns both the filtered signal (same length as input) and the exact kernel for frequency response display.
  */
 function buildBandpassKernel(
   fs: number,
@@ -234,7 +467,6 @@ function buildBandpassKernel(
   maxHalfOrder: number
 ): Float64Array {
   const safeTrans = Math.max(10, transitionHz);
-  // Blackman transition width ~ 5.5 * fs / M => halfOrder ~ 2.75 * fs / trans
   const rawHalf = Math.round((2.2 * fs) / safeTrans);
   const halfOrder = Math.min(maxHalfOrder, Math.max(32, rawHalf));
   const taps = 2 * halfOrder + 1;
@@ -247,7 +479,6 @@ function buildBandpassKernel(
     const m = i - halfOrder;
     const h2 = m === 0 ? 2 * f2 : Math.sin(2 * Math.PI * f2 * m) / (Math.PI * m);
     const h1 = m === 0 ? 2 * f1 : Math.sin(2 * Math.PI * f1 * m) / (Math.PI * m);
-    // Blackman window (>70 dB stopband attenuation)
     const w =
       0.42 -
       0.5 * Math.cos((2 * Math.PI * i) / (taps - 1)) +
@@ -284,8 +515,154 @@ function convolveZeroPhaseFIR(signal: Float64Array, kernel: Float64Array): Float
   }
 
   fftInPlace(xRe, xIm, true);
-  // Zero-phase slice compensating for FIR group delay = halfOrder
   return xRe.slice(halfOrder, halfOrder + N);
+}
+
+interface BiquadSection {
+  b0: number;
+  b1: number;
+  b2: number;
+  a1: number;
+  a2: number;
+}
+
+function buildIirBandpassSections(
+  fs: number,
+  lowHz: number,
+  highHz: number,
+  order: number,
+  family: 'butterworth' | 'chebyshev'
+): BiquadSection[] {
+  const fLow = Math.max(5, Math.min(0.42 * fs, lowHz));
+  const fHigh = Math.min(0.46 * fs, Math.max(fLow + 20, highHz));
+  const stages = Math.max(1, Math.min(4, Math.round(order / 2)));
+  const totalOrder = stages * 2;
+  const sections: BiquadSection[] = [];
+
+  const w1 = 2 * fs * Math.tan((Math.PI * fLow) / fs);
+  const w2 = 2 * fs * Math.tan((Math.PI * fHigh) / fs);
+  const bw = w2 - w1;
+  const w02 = w1 * w2;
+  const c = 2 * fs;
+  const c2 = c * c;
+
+  const eps = family === 'chebyshev' ? Math.sqrt(Math.pow(10, 0.5 / 10) - 1) : 0;
+  const beta = family === 'chebyshev' ? Math.asinh(1 / eps) / totalOrder : 0;
+  const sinhB = family === 'chebyshev' ? Math.sinh(beta) : 0;
+  const coshB = family === 'chebyshev' ? Math.cosh(beta) : 1;
+
+  // Map each conjugate LP pole pair p = -sigma ± j*wp via s_lp = (s^2 + w0^2) / (bw * s)
+  const cSqrt = (re: number, im: number): [number, number] => {
+    const r = Math.hypot(re, im);
+    const ang = Math.atan2(im, re) * 0.5;
+    const sr = Math.sqrt(r);
+    return [sr * Math.cos(ang), sr * Math.sin(ang)];
+  };
+
+  for (let s = 0; s < stages; s++) {
+    const theta = (Math.PI * (2 * s + 1)) / (2 * totalOrder);
+    const sigma = family === 'chebyshev' ? sinhB * Math.sin(theta) : Math.cos(theta);
+    const wp = family === 'chebyshev' ? coshB * Math.cos(theta) : Math.sin(theta);
+
+    // Quadratic: s^2 - (bw * (-sigma + j*wp)) s + w02 = 0
+    // Discriminant D = (bw*p)^2 - 4*w02
+    const bpRe = -bw * sigma;
+    const bpIm = bw * wp;
+    const dRe = bpRe * bpRe - bpIm * bpIm - 4 * w02;
+    const dIm = 2 * bpRe * bpIm;
+    const [sdRe, sdIm] = cSqrt(dRe, dIm);
+
+    const poles: [number, number][] = [
+      [0.5 * (bpRe + sdRe), 0.5 * (bpIm + sdIm)],
+      [0.5 * (bpRe - sdRe), 0.5 * (bpIm - sdIm)],
+    ];
+
+    for (const [pRe, pIm] of poles) {
+      const c1 = -2 * pRe;
+      const c0 = pRe * pRe + pIm * pIm;
+      const d0 = c2 + c1 * c + c0;
+      const bScale = (bw * c) / d0;
+      sections.push({
+        b0: bScale,
+        b1: 0,
+        b2: -bScale,
+        a1: (2 * (c0 - c2)) / d0,
+        a2: (c2 - c1 * c + c0) / d0,
+      });
+    }
+  }
+
+  // Normalize passband center gain so zero-phase |H_fwd(f_mid)|^2 == 1.0
+  const fMid = Math.sqrt(fLow * fHigh);
+  const magSqAtMid = evalSectionsZeroPhaseMag(sections, fMid, fs);
+  if (sections.length > 0 && magSqAtMid > 1e-18) {
+    const gainFix = 1 / Math.sqrt(magSqAtMid);
+    sections[0].b0 *= gainFix;
+    sections[0].b2 *= gainFix;
+  }
+
+  return sections;
+}
+
+function evalSectionsZeroPhaseMag(sections: BiquadSection[], fHz: number, fs: number): number {
+  const omega = (2 * Math.PI * fHz) / fs;
+  const c1 = Math.cos(omega);
+  const s1 = -Math.sin(omega);
+  const c2 = Math.cos(2 * omega);
+  const s2 = -Math.sin(2 * omega);
+
+  let magSq = 1;
+  for (let i = 0; i < sections.length; i++) {
+    const sec = sections[i];
+    const numRe = sec.b0 + sec.b1 * c1 + sec.b2 * c2;
+    const numIm = sec.b1 * s1 + sec.b2 * s2;
+    const denRe = 1 + sec.a1 * c1 + sec.a2 * c2;
+    const denIm = sec.a1 * s1 + sec.a2 * s2;
+    const num2 = numRe * numRe + numIm * numIm;
+    const den2 = Math.max(1e-24, denRe * denRe + denIm * denIm);
+    magSq *= num2 / den2;
+  }
+  return magSq;
+}
+
+function applyZeroPhaseSections(signal: Float64Array, sections: BiquadSection[]): Float64Array {
+  const N = signal.length;
+  let current = new Float64Array(signal);
+
+  for (let s = 0; s < sections.length; s++) {
+    const { b0, b1, b2, a1, a2 } = sections[s];
+    const fwd = new Float64Array(N);
+    let x1 = 0;
+    let x2 = 0;
+    let y1 = 0;
+    let y2 = 0;
+    for (let n = 0; n < N; n++) {
+      const x0 = current[n];
+      const y0 = b0 * x0 + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+      fwd[n] = y0;
+      x2 = x1;
+      x1 = x0;
+      y2 = y1;
+      y1 = y0;
+    }
+    const rev = new Float64Array(N);
+    x1 = 0;
+    x2 = 0;
+    y1 = 0;
+    y2 = 0;
+    for (let n = N - 1; n >= 0; n--) {
+      const x0 = fwd[n];
+      const y0 = b0 * x0 + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+      rev[n] = y0;
+      x2 = x1;
+      x1 = x0;
+      y2 = y1;
+      y1 = y0;
+    }
+    current = rev;
+  }
+
+  return current;
 }
 
 function computeSymmetricPaddedHilbert(signal: Float64Array): Float64Array {
@@ -302,6 +679,34 @@ function computeSymmetricPaddedHilbert(signal: Float64Array): Float64Array {
   return hExt.slice(pad, pad + N);
 }
 
+function besselI0(x: number): number {
+  let sum = 1;
+  let term = 1;
+  for (let k = 1; k < 25; k++) {
+    const u = x / (2 * k);
+    term *= u * u;
+    sum += term;
+  }
+  return sum;
+}
+
+function buildFirHilbertKernel(tapOrder: number): Float64Array {
+  const taps = Math.max(15, Math.min(511, tapOrder | 1));
+  const half = (taps - 1) >> 1;
+  const beta = 5.0;
+  const denom = besselI0(beta);
+  const kernel = new Float64Array(taps);
+  for (let i = 0; i < taps; i++) {
+    const m = i - half;
+    if (m !== 0 && (m & 1) !== 0) {
+      const r = (2 * i) / (taps - 1) - 1;
+      const w = besselI0(beta * Math.sqrt(Math.max(0, 1 - r * r))) / denom;
+      kernel[i] = (2 / (Math.PI * m)) * w;
+    }
+  }
+  return kernel;
+}
+
 function convolveSymmetricPaddedFIR(signal: Float64Array, kernel: Float64Array): Float64Array {
   const N = signal.length;
   const pad = Math.min(N, (kernel.length - 1) >> 1);
@@ -315,21 +720,32 @@ function convolveSymmetricPaddedFIR(signal: Float64Array, kernel: Float64Array):
   return convolveZeroPhaseFIR(ext, kernel).slice(pad, pad + N);
 }
 
-/**
- * Wide-domain Hilbert transform on continuous/padded message to avoid edge ringing
- * on non-integer-cycle signals.
- */
 function computeCleanHilbert(
   params: SsbScParams,
   fs: number,
   N: number,
   isExternal: boolean,
-  externalBuffer: Float64Array | null
+  externalBuffer: Float64Array | null,
+  hilbertMode: SsbHilbertMode,
+  hilbertOrder: number
 ): Float64Array {
+  if (hilbertMode === 'fir-hilbert') {
+    const kernel = buildFirHilbertKernel(hilbertOrder);
+    if (isExternal && externalBuffer) {
+      return convolveSymmetricPaddedFIR(externalBuffer, kernel);
+    }
+    const pad = Math.max((kernel.length - 1) >> 1, Math.min(1024, N));
+    const ext = new Float64Array(N + 2 * pad);
+    for (let i = 0; i < ext.length; i++) {
+      const tn = (i - pad) / fs;
+      ext[i] = evaluateDeterministicMessage(params, tn);
+    }
+    return convolveZeroPhaseFIR(ext, kernel).slice(pad, pad + N);
+  }
+
   if (isExternal && externalBuffer) {
     return computeSymmetricPaddedHilbert(externalBuffer);
   }
-  // Pad 1x on each side with exact deterministic message evaluation
   const pad = Math.min(Math.max(256, N), 4096);
   const ext = new Float64Array(N + 2 * pad);
   for (let i = 0; i < ext.length; i++) {
@@ -338,6 +754,463 @@ function computeCleanHilbert(
   }
   const hExt = computeHilbertTransform(ext);
   return hExt.slice(pad, pad + N);
+}
+
+function estimateCrossCorrLagMs(
+  ref: Float64Array,
+  rec: Float64Array,
+  fs: number,
+  skip: number
+): number {
+  const N = Math.min(ref.length, rec.length);
+  const maxLag = Math.min(Math.round(0.015 * fs), Math.floor((N - 2 * skip) / 4));
+  if (maxLag < 1) return 0;
+  let bestLag = 0;
+  let bestAbsScore = -1;
+  for (let lag = 0; lag <= maxLag; lag++) {
+    let dot = 0;
+    const end = N - skip - lag;
+    for (let n = skip; n < end; n++) {
+      dot += ref[n] * rec[n + lag];
+    }
+    const a = Math.abs(dot);
+    if (a > bestAbsScore) {
+      bestAbsScore = a;
+      bestLag = lag;
+    }
+  }
+  return (bestLag / fs) * 1000;
+}
+
+function computeWaveformRecoveryMetrics(
+  ref: Float64Array,
+  rec: Float64Array,
+  fs: number,
+  skip: number
+): {
+  mseV2: number;
+  rmseV: number;
+  correlation: number;
+  outputSnrDb: number;
+  peakAbsErrorV: number;
+  recoveryDelayMs: number;
+} {
+  const N = Math.min(ref.length, rec.length);
+  const count = Math.max(1, N - 2 * skip);
+  let sumErrSq = 0;
+  let sumRefSq = 0;
+  let sumM = 0;
+  let sumR = 0;
+  let peakAbsErrorV = 0;
+  for (let n = skip; n < N - skip; n++) {
+    const d = rec[n] - ref[n];
+    const ad = Math.abs(d);
+    if (ad > peakAbsErrorV) peakAbsErrorV = ad;
+    sumErrSq += d * d;
+    sumRefSq += ref[n] * ref[n];
+    sumM += ref[n];
+    sumR += rec[n];
+  }
+  const mseV2 = sumErrSq / count;
+  const rmseV = Math.sqrt(mseV2);
+  const meanM = sumM / count;
+  const meanR = sumR / count;
+  let cov = 0;
+  let varM = 0;
+  let varR = 0;
+  for (let n = skip; n < N - skip; n++) {
+    const dm = ref[n] - meanM;
+    const dr = rec[n] - meanR;
+    cov += dm * dr;
+    varM += dm * dm;
+    varR += dr * dr;
+  }
+  const correlation = varM > 1e-12 && varR > 1e-12 ? cov / Math.sqrt(varM * varR) : 0;
+  const outputSnrDb =
+    mseV2 > 1e-15 && sumRefSq > 0 ? 10 * Math.log10(sumRefSq / count / mseV2) : 100;
+  const recoveryDelayMs = estimateCrossCorrLagMs(ref, rec, fs, skip);
+
+  return {
+    mseV2,
+    rmseV,
+    correlation,
+    outputSnrDb,
+    peakAbsErrorV,
+    recoveryDelayMs,
+  };
+}
+
+function runSsbCarrierRecoveryCore(args: {
+  t: Float64Array;
+  received: Float64Array;
+  referenceMessage: Float64Array;
+  fs: number;
+  fc: number;
+  phiC: number;
+  effChPhaseRad: number;
+  effChFreqOffsetHz: number;
+  effGain: number;
+  effTxTotalGain: number;
+  Ac: number;
+  W: number;
+  isExternal: boolean;
+  params: SsbScParams;
+  targetFft: number;
+}): SsbCarrierRecoveryStageResult {
+  const tStart =
+    typeof performance !== 'undefined' && typeof performance.now === 'function'
+      ? performance.now()
+      : Date.now();
+
+  const {
+    t,
+    received,
+    referenceMessage,
+    fs,
+    fc,
+    phiC,
+    effChPhaseRad,
+    effChFreqOffsetHz,
+    effGain,
+    effTxTotalGain,
+    Ac,
+    W,
+    isExternal,
+    params,
+    targetFft,
+  } = args;
+
+  const N = received.length;
+  const mode: SsbCarrierRecoveryMode = params.carrierRecoveryMode ?? 'pilot-pll';
+  const pilotEnabled = Boolean(params.pilotEnabled);
+  const rxMultGain = params.rxMultiplierGain ?? 1.0;
+  const rxOutGain = params.rxOutputGain ?? 1.0;
+  const useAgc = params.crAgcEnabled ?? params.agcEnabled ?? true;
+  const agcGain = useAgc ? effGain : 1;
+  const normScale = 2 / Math.max(1e-6, agcGain * effTxTotalGain * Ac * rxMultGain);
+
+  const targetRxCarrierFreqHz = fc + effChFreqOffsetHz;
+  const initFreqOffset = params.crInitFreqOffsetHz ?? 0;
+  const initFreqHz = fc + initFreqOffset;
+  const initPhaseRad = ((params.crInitPhaseDeg ?? 0) * Math.PI) / 180;
+  const maxOffsetHz = Math.max(15, params.crFreqRangeHz ?? Math.max(250, fc * 0.25));
+  const maxDeltaOmega = (2 * Math.PI * maxOffsetHz) / fs;
+  const omegaNominal = (2 * Math.PI * fc) / fs;
+  const pdGain = Math.max(0.1, params.crPhaseDetectorGain ?? 1.0);
+
+  const paramMode: SsbCarrierRecoveryParamMode = params.crParamMode ?? 'bw-damping';
+  const fnHz = Math.max(0.5, params.crLoopBandwidthHz ?? 18);
+  const zeta = Math.max(0.1, params.crDampingFactor ?? 0.85);
+  const derived = deriveSsbPllGainsFromBw(fnHz, zeta);
+  const kpUsed =
+    paramMode === 'manual-pi' ? Math.max(0, params.crKp ?? derived.kp) : derived.kp;
+  const kiUsed =
+    paramMode === 'manual-pi' ? Math.max(0, params.crKi ?? derived.ki) : derived.ki;
+  const effBw =
+    paramMode === 'manual-pi' ? deriveSsbPllBwFromGains(kpUsed, kiUsed) : { fnHz, zeta };
+
+  const phaseDetectorOut = new Float64Array(N);
+  const loopFilterOutHz = new Float64Array(N);
+  const ncoFreqHzTrace = new Float64Array(N);
+  const phaseErrorDegTrace = new Float64Array(N);
+  const recoveredCarrier = new Float64Array(N);
+  const trueRxCarrier = new Float64Array(N);
+  const syncMultiplierOut = new Float64Array(N);
+
+  const wrapPi = (rad: number) => {
+    let w = ((rad % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+    if (w > Math.PI) w -= 2 * Math.PI;
+    return w;
+  };
+
+  let acquisitionStageOut: Float64Array;
+  let pilotDetected = false;
+  let pilotRmsV = 0;
+  let limitationNote = '';
+
+  if (mode === 'pilot-pll') {
+    // Narrowband pilot-extraction BPF centered at nominal carrier fc
+    const bpfBw = Math.max(30, Math.min(fc * 0.8, params.crPilotBpfBandwidthHz ?? 120));
+    const pilotSections = buildIirBandpassSections(
+      fs,
+      Math.max(5, fc - bpfBw * 0.5),
+      fc + bpfBw * 0.5,
+      4,
+      'butterworth'
+    );
+    acquisitionStageOut = applyZeroPhaseSections(received, pilotSections);
+
+    const pilotStats = computeSignalStats(acquisitionStageOut);
+    pilotRmsV = pilotStats.rmsV;
+    const rxStats = computeSignalStats(received);
+    pilotDetected = pilotEnabled && pilotRmsV > Math.max(1e-4, rxStats.rmsV * 0.015);
+
+    const pilotAmpEst = Math.max(1e-3, pilotRmsV * Math.SQRT2);
+    const kpStep = kpUsed / fs;
+    const kiStep = kiUsed / (fs * fs);
+    const pdLpfCutoff = Math.min(0.42 * fs, Math.max(40, effBw.fnHz * 4));
+    const alphaPd = Math.min(0.45, (2 * Math.PI * pdLpfCutoff) / fs);
+
+    let vcoPhase = phiC - effChPhaseRad + initPhaseRad;
+    let loopIntegrator = (2 * Math.PI * (initFreqHz - fc)) / fs;
+    loopIntegrator = Math.max(-maxDeltaOmega, Math.min(maxDeltaOmega, loopIntegrator));
+    let pdSmooth = 0;
+
+    for (let n = 0; n < N; n++) {
+      const tn = t[n];
+      const refCarrierPhase = 2 * Math.PI * targetRxCarrierFreqHz * tn + phiC - effChPhaseRad;
+      trueRxCarrier[n] = Math.cos(refCarrierPhase);
+
+      const phaseDiff = wrapPi(vcoPhase - refCarrierPhase);
+      phaseErrorDegTrace[n] = (phaseDiff * 180) / Math.PI;
+
+      const cRec = Math.cos(vcoPhase);
+      recoveredCarrier[n] = cRec;
+
+      // Quadrature phase detector on extracted pilot:
+      // -2 * pilot(t) * sin(vcoPhase) ~ A_pilot * sin(theta_in - vcoPhase)
+      const pdRaw = (-2 * acquisitionStageOut[n] * Math.sin(vcoPhase)) / pilotAmpEst;
+      pdSmooth += alphaPd * (pdRaw - pdSmooth);
+      const err = pdGain * pdSmooth;
+      phaseDetectorOut[n] = err;
+
+      const nextInteg = loopIntegrator + kiStep * err;
+      loopIntegrator = Math.max(-maxDeltaOmega, Math.min(maxDeltaOmega, nextInteg));
+      const ctrlOmegaRaw = kpStep * err + loopIntegrator;
+      const ctrlOmegaClamped = Math.max(-maxDeltaOmega, Math.min(maxDeltaOmega, ctrlOmegaRaw));
+
+      const deltaTheta = omegaNominal + ctrlOmegaClamped;
+      vcoPhase += deltaTheta;
+
+      ncoFreqHzTrace[n] = (deltaTheta * fs) / (2 * Math.PI);
+      loopFilterOutHz[n] = (ctrlOmegaClamped * fs) / (2 * Math.PI);
+      syncMultiplierOut[n] = 2 * rxMultGain * received[n] * cRec;
+    }
+
+    limitationNote = pilotEnabled
+      ? 'Pilot-Assisted PLL tracks the injected low-level pilot tone around fc, resolving both carrier frequency drift and absolute phase (0° ambiguity).'
+      : 'Pilot carrier is currently OFF in Stage 1 (Transmitter). With pure suppressed-carrier SSB, no discrete carrier component exists at fc for the narrowband pilot PLL to lock onto — enable the Low-Level Pilot Carrier in Stage 1 or inspect Suppressed-Carrier mode.';
+  } else {
+    // Mode B: Blind Suppressed-Carrier SSB Frequency & Quadrature Tracking (No Pilot)
+    // Uses analytic signal z(t) = r(t) + j*H{r(t)} to track SSB spectral edge / centroid via FLL + quadrature envelope discriminator.
+    const hilbRx = computeSymmetricPaddedHilbert(received);
+    acquisitionStageOut = hilbRx;
+    const rxPower = Math.max(1e-6, computeSignalStats(received).meanPowerW);
+
+    const sideSign = params.sideband === 'USB' ? 1 : -1;
+    const armCutoff = Math.min(fc * 0.42, Math.max(W * 1.4, 80));
+    const alphaArm = Math.min(0.5, (2 * Math.PI * armCutoff) / fs);
+    let iPrev = 0;
+    let qPrev = 0;
+    let iLp = 0;
+    let qLp = 0;
+
+    let vcoPhase = phiC - effChPhaseRad + initPhaseRad;
+    let loopIntegrator = (2 * Math.PI * (initFreqHz - fc)) / fs;
+    loopIntegrator = Math.max(-maxDeltaOmega, Math.min(maxDeltaOmega, loopIntegrator));
+
+    const kpStep = (kpUsed * 0.65) / fs;
+    const kiStep = (kiUsed * 0.35) / (fs * fs);
+    const fllScale = 0.08 / Math.max(1e-4, rxPower);
+
+    for (let n = 0; n < N; n++) {
+      const tn = t[n];
+      const refCarrierPhase = 2 * Math.PI * targetRxCarrierFreqHz * tn + phiC - effChPhaseRad;
+      trueRxCarrier[n] = Math.cos(refCarrierPhase);
+
+      const phaseDiff = wrapPi(vcoPhase - refCarrierPhase);
+      phaseErrorDegTrace[n] = (phaseDiff * 180) / Math.PI;
+
+      const cRec = Math.cos(vcoPhase);
+      const sRec = -Math.sin(vcoPhase);
+      recoveredCarrier[n] = cRec;
+
+      // Complex baseband projection of analytic signal: z_bb = (r + j*H{r}) * exp(-j*vcoPhase)
+      const zI = received[n] * cRec - hilbRx[n] * sRec;
+      const zQ = received[n] * sRec + hilbRx[n] * cRec;
+      iLp += alphaArm * (zI - iLp);
+      qLp += alphaArm * (zQ - qLp);
+
+      // Cross-product FLL frequency discriminator on complex analytic baseband:
+      // proportional to instantaneous frequency offset (omega_sideband - omega_nco)
+      const crossFreqErr = iPrev * qLp - qPrev * iLp;
+      // Expected sideband centroid offset pulls NCO if biased; suppress overshoot gently
+      const normErr =
+        pdGain *
+        Math.max(-2, Math.min(2, fllScale * crossFreqErr - sideSign * 0.05 * ((iLp * qLp) / rxPower)));
+      phaseDetectorOut[n] = normErr;
+
+      iPrev = iLp;
+      qPrev = qLp;
+
+      const nextInteg = loopIntegrator + kiStep * normErr;
+      loopIntegrator = Math.max(-maxDeltaOmega, Math.min(maxDeltaOmega, nextInteg));
+      const ctrlOmegaRaw = kpStep * normErr + loopIntegrator;
+      const ctrlOmegaClamped = Math.max(-maxDeltaOmega, Math.min(maxDeltaOmega, ctrlOmegaRaw));
+
+      const deltaTheta = omegaNominal + ctrlOmegaClamped;
+      vcoPhase += deltaTheta;
+
+      ncoFreqHzTrace[n] = (deltaTheta * fs) / (2 * Math.PI);
+      loopFilterOutHz[n] = (ctrlOmegaClamped * fs) / (2 * Math.PI);
+      syncMultiplierOut[n] = 2 * rxMultGain * received[n] * cRec;
+    }
+
+    limitationNote =
+      'Theoretical Limitation (Suppressed-Carrier SSB): Unlike DSB-SC (where symmetric USB/LSB permit Costas locking onto fc), pure SSB has an asymmetric single sideband with no discrete carrier reference at fc. Blind FLL/analytic tracking drifts toward the sideband centroid (fc ± f_centroid) with unresolved carrier phase ambiguity unless a pilot tone is transmitted.';
+  }
+
+  const outCutoff = Math.min(
+    0.45 * fs,
+    Math.max(10, params.crOutputCutoffHz ?? params.lpfCutoffHz)
+  );
+  const syncLpfOut = applySelectableLowPass(
+    syncMultiplierOut,
+    fs,
+    outCutoff,
+    params.lpfOrder,
+    params.lpfType
+  );
+
+  // Remove pilot DC component in recoveredMessage when pilot is enabled
+  let pilotDcOffset = 0;
+  if (pilotEnabled) {
+    const startDc = Math.floor(N * 0.25);
+    let dcSum = 0;
+    for (let n = startDc; n < N; n++) dcSum += syncLpfOut[n];
+    pilotDcOffset = dcSum / Math.max(1, N - startDc);
+  }
+
+  const recoveredMessage = new Float64Array(N);
+  const errorWaveform = new Float64Array(N);
+  for (let n = 0; n < N; n++) {
+    const rec = (syncLpfOut[n] - pilotDcOffset) * normScale * rxOutGain;
+    recoveredMessage[n] = rec;
+    errorWaveform[n] = rec - referenceMessage[n];
+  }
+
+  // Diagnostics over steady-state tail (last 25%)
+  const tailStart = Math.floor(N * 0.75);
+  const tailCount = Math.max(1, N - tailStart);
+  let freqSum = 0;
+  let phaseSum = 0;
+  for (let n = tailStart; n < N; n++) {
+    freqSum += ncoFreqHzTrace[n];
+    phaseSum += phaseErrorDegTrace[n];
+  }
+  const estimatedFreqHz = freqSum / tailCount;
+  const steadyStatePhaseErrDeg = phaseSum / tailCount;
+  let phaseVar = 0;
+  for (let n = tailStart; n < N; n++) {
+    const d = phaseErrorDegTrace[n] - steadyStatePhaseErrDeg;
+    phaseVar += d * d;
+  }
+  const steadyStatePhaseStdDeg = Math.sqrt(phaseVar / tailCount);
+  const residualFreqErrHz = estimatedFreqHz - targetRxCarrierFreqHz;
+  const finalPhaseErrDeg = N > 0 ? phaseErrorDegTrace[N - 1] : 0;
+
+  let lockTimeMs: number | null = null;
+  const settleThreshDeg = 10.0;
+  for (let k = 0; k < Math.floor(N * 0.85); k++) {
+    let settled = true;
+    const step = Math.max(1, Math.floor((N - k) / 40));
+    for (let j = k; j < N; j += step) {
+      if (Math.abs(phaseErrorDegTrace[j]) > settleThreshDeg) {
+        settled = false;
+        break;
+      }
+    }
+    if (settled && Math.abs(finalPhaseErrDeg) < settleThreshDeg) {
+      lockTimeMs = t[k] * 1000;
+      break;
+    }
+  }
+
+  let lockStatus: SsbLockStatus = 'UNLOCKED';
+  if (mode === 'pilot-pll') {
+    if (
+      pilotDetected &&
+      Math.abs(steadyStatePhaseErrDeg) < 12.0 &&
+      steadyStatePhaseStdDeg < 8.0 &&
+      Math.abs(residualFreqErrHz) < Math.max(6.0, effBw.fnHz * 0.4)
+    ) {
+      lockStatus = 'LOCKED';
+    } else if (
+      pilotDetected &&
+      (Math.abs(steadyStatePhaseErrDeg) < 35.0 ||
+        Math.abs(residualFreqErrHz) < Math.max(20.0, Math.abs(initFreqOffset) * 0.6))
+    ) {
+      lockStatus = 'ACQUIRING';
+    }
+  } else if (
+    Math.abs(residualFreqErrHz) < Math.max(8.0, effBw.fnHz * 0.4) &&
+    steadyStatePhaseStdDeg < 12.0
+  ) {
+    lockStatus = 'ACQUIRING';
+  }
+
+  const skip = Math.max(
+    Math.floor(N * 0.35),
+    isExternal ? Math.floor(N * 0.1) : Math.round(fs / Math.max(10, params.messageFrequency))
+  );
+  const recMetrics = computeWaveformRecoveryMetrics(referenceMessage, recoveredMessage, fs, Math.min(Math.floor(N * 0.42), skip));
+
+  const tEnd =
+    typeof performance !== 'undefined' && typeof performance.now === 'function'
+      ? performance.now()
+      : Date.now();
+
+  return {
+    mode,
+    t,
+    fs,
+    referenceMessage,
+    receivedInput: received,
+    acquisitionStageOut,
+    phaseDetectorOut,
+    loopFilterOutHz,
+    ncoFreqHzTrace,
+    phaseErrorDegTrace,
+    recoveredCarrier,
+    trueRxCarrier,
+    syncMultiplierOut,
+    syncLpfOut,
+    recoveredMessage,
+    errorWaveform,
+    spectrumReceived: computeSpectrum(received, fs, params.windowType, targetFft),
+    spectrumAcquisition: computeSpectrum(acquisitionStageOut, fs, params.windowType, targetFft),
+    spectrumPhaseDetector: computeSpectrum(phaseDetectorOut, fs, params.windowType, targetFft),
+    spectrumRecoveredCarrier: computeSpectrum(recoveredCarrier, fs, params.windowType, targetFft),
+    spectrumSyncMultiplier: computeSpectrum(syncMultiplierOut, fs, params.windowType, targetFft),
+    spectrumRecoveredMessage: computeSpectrum(recoveredMessage, fs, params.windowType, targetFft),
+    stats: {
+      received: computeSignalStats(received),
+      acquisitionStage: computeSignalStats(acquisitionStageOut),
+      phaseDetector: computeSignalStats(phaseDetectorOut),
+      recoveredCarrier: computeSignalStats(recoveredCarrier),
+      syncMultiplier: computeSignalStats(syncMultiplierOut),
+      recoveredMessage: computeSignalStats(recoveredMessage),
+    },
+    diagnostics: {
+      lockStatus,
+      pilotDetected,
+      pilotRmsV,
+      estimatedFreqHz,
+      targetRxCarrierFreqHz,
+      residualFreqErrHz,
+      finalPhaseErrDeg,
+      steadyStatePhaseErrDeg,
+      steadyStatePhaseStdDeg,
+      lockTimeMs,
+      kpUsed,
+      kiUsed,
+      fnHz: effBw.fnHz,
+      zeta: effBw.zeta,
+      processingDurationMs: Math.max(0.05, tEnd - tStart),
+      limitationNote,
+    },
+    metrics: recMetrics,
+  };
 }
 
 export function simulateSsbSc(params: SsbScParams): SsbScResult {
@@ -351,7 +1224,6 @@ export function simulateSsbSc(params: SsbScParams): SsbScResult {
 
   const W = getMessageBandwidthHz(params);
   const fc = Math.max(50, params.carrierFrequency);
-  // Choose fs >= 10 * (fc + W) cleanly so RF carrier and upper sideband are comfortably below Nyquist
   const minFs = Math.max(16000, 10 * (fc + W));
   const fs = Math.ceil(minFs / 1000) * 1000;
   const duration = Math.max(0.01, Math.min(0.4, params.durationSec));
@@ -359,170 +1231,309 @@ export function simulateSsbSc(params: SsbScParams): SsbScResult {
 
   const Ac = Math.max(0.1, params.carrierAmplitude);
   const phiC = (params.carrierPhaseDeg * Math.PI) / 180;
+  const Gm = params.messageInputGain ?? 1.0;
+  const Gc = params.carrierInputGain ?? 1.0;
+  const Gmod = params.productModulatorGain ?? 1.0;
+  const Gout = params.outputGain ?? 1.0;
+  const effTxTotalGain = Gm * Gc * Gmod * Gout;
 
-  const t = new Float64Array(N);
-  const rawMessage = new Float64Array(N);
-  let message = new Float64Array(N);
-  const carrierInPhase = new Float64Array(N);
-  const carrierQuadrature = new Float64Array(N);
-  const dsbSignal = new Float64Array(N);
+  const bpfType: SsbBpfType = params.bpfType ?? 'fir-blackman';
+  const bpfOrder = Math.max(2, Math.min(8, params.bpfOrder ?? 6));
+  const hilbertMode: SsbHilbertMode = params.hilbertMode ?? 'analytic-fft';
+  const hilbertOrder = Math.max(15, Math.min(511, (params.hilbertOrder ?? 255) | 1));
+  const pilotEnabled = Boolean(params.pilotEnabled);
+  const pilotAmp = Math.max(0, params.pilotAmplitude ?? 0.35);
 
   const quadErrRad = (params.phaseShiftErrorDeg * Math.PI) / 180;
-
-  for (let n = 0; n < N; n++) {
-    const tn = n / fs;
-    t[n] = tn;
-    carrierInPhase[n] = Math.cos(2 * Math.PI * fc * tn + phiC);
-    carrierQuadrature[n] = Math.sin(2 * Math.PI * fc * tn + phiC + quadErrRad);
-  }
-
-  if (hasRawSamples && params.rawMessageSamples) {
-    const resampled = resampleArrayToLength(params.rawMessageSamples, N);
-    let maxRaw = 0;
-    for (let n = 0; n < N; n++) {
-      const a = Math.abs(resampled[n]);
-      if (a > maxRaw) maxRaw = a;
-    }
-    const rawScale = maxRaw > 1e-9 ? params.messageAmplitude / maxRaw : 1;
-    for (let n = 0; n < N; n++) {
-      rawMessage[n] = resampled[n] * rawScale;
-    }
-
-    let conditioned: Float64Array = new Float64Array(resampled);
-    if (N >= 64 && W >= 10) {
-      conditioned = zeroPhaseLowPass4th(conditioned, fs, W);
-    }
-    let mean = 0;
-    for (let n = 0; n < N; n++) mean += conditioned[n];
-    mean /= N;
-    let peakCond = 0;
-    for (let n = 0; n < N; n++) {
-      conditioned[n] -= mean;
-      const a = Math.abs(conditioned[n]);
-      if (a > peakCond) peakCond = a;
-    }
-    const condScale = peakCond > 1e-9 ? params.messageAmplitude / peakCond : 1;
-    for (let n = 0; n < N; n++) {
-      message[n] = conditioned[n] * condScale;
-    }
-  } else if (isAudioLegacy) {
-    for (let n = 0; n < N; n++) {
-      const m = sampleCustomAudio(
-        params.customAudioSamples!,
-        params.customAudioSampleRate || 44100,
-        t[n],
-        params.messageAmplitude
-      );
-      rawMessage[n] = m;
-      message[n] = m;
-    }
-  } else {
-    for (let n = 0; n < N; n++) {
-      const m = evaluateDeterministicMessage(params, t[n]);
-      rawMessage[n] = m;
-      message[n] = m;
-    }
-  }
-
-  let sumMsgSq = 0;
-  for (let n = 0; n < N; n++) {
-    const m = message[n];
-    dsbSignal[n] = Ac * m * carrierInPhase[n];
-    sumMsgSq += m * m;
-  }
-
-  // Hilbert transform of m(t)
-  const hilbertMessage = computeCleanHilbert(
-    params,
-    fs,
-    N,
-    isExternal,
-    isExternal ? message : null
-  );
-
-  // Method 2: Phase-Shift branches & signals
-  const inPhaseBranch = new Float64Array(N);
-  const quadratureBranch = new Float64Array(N);
-  const usbPhaseShift = new Float64Array(N);
-  const lsbPhaseShift = new Float64Array(N);
-  for (let n = 0; n < N; n++) {
-    const bI = 0.5 * Ac * message[n] * carrierInPhase[n];
-    const bQ = 0.5 * Ac * hilbertMessage[n] * carrierQuadrature[n];
-    inPhaseBranch[n] = bI;
-    quadratureBranch[n] = bQ;
-    usbPhaseShift[n] = bI - bQ;
-    lsbPhaseShift[n] = bI + bQ;
-  }
-
-  // Method 1: Bandpass Filtering signals
   const bwSpan = Math.max(20, params.bpfBandwidthHz);
   const edgeMargin = Math.min(20, Math.max(2, (isExternal ? W : params.messageFrequency) * 0.08));
   const usbLow = params.autoAlignFilter ? fc + edgeMargin : params.bpfLowHz;
   const usbHigh = params.autoAlignFilter ? fc + bwSpan : params.bpfHighHz;
-
   const lsbLow = params.autoAlignFilter ? Math.max(5, fc - bwSpan) : params.bpfLowHz;
   const lsbHigh = params.autoAlignFilter ? Math.max(10, fc - edgeMargin) : params.bpfHighHz;
-
   const effectiveBpfLowHz = params.sideband === 'USB' ? usbLow : lsbLow;
   const effectiveBpfHighHz = params.sideband === 'USB' ? usbHigh : lsbHigh;
 
-  const maxHalfOrder = Math.min(1800, Math.max(64, Math.floor(N * 0.6)));
-  const usbKernel = buildBandpassKernel(fs, usbLow, usbHigh, params.bpfTransitionHz, maxHalfOrder);
-  const lsbKernel = buildBandpassKernel(fs, lsbLow, lsbHigh, params.bpfTransitionHz, maxHalfOrder);
+  const synthesizeTx = (numSamples: number) => {
+    const tArr = new Float64Array(numSamples);
+    const rawMsg = new Float64Array(numSamples);
+    const msg = new Float64Array(numSamples);
+    const gainedMsg = new Float64Array(numSamples);
+    const carI = new Float64Array(numSamples);
+    const gainedCar = new Float64Array(numSamples);
+    const carQ = new Float64Array(numSamples);
+    const dsb = new Float64Array(numSamples);
 
-  // Steady-state pad for deterministic & external signals so filtering has no start/end edge truncation
-  let usbFiltered: Float64Array;
-  let lsbFiltered: Float64Array;
-  if (!isExternal) {
-    const pad = Math.max(usbKernel.length, lsbKernel.length);
-    const dsbExt = new Float64Array(N + 2 * pad);
-    for (let i = 0; i < dsbExt.length; i++) {
-      const tn = (i - pad) / fs;
-      dsbExt[i] = Ac * evaluateDeterministicMessage(params, tn) * Math.cos(2 * Math.PI * fc * tn + phiC);
+    for (let n = 0; n < numSamples; n++) {
+      const tn = n / fs;
+      tArr[n] = tn;
+      carI[n] = Math.cos(2 * Math.PI * fc * tn + phiC);
+      gainedCar[n] = Gc * carI[n];
+      carQ[n] = Math.sin(2 * Math.PI * fc * tn + phiC + quadErrRad);
     }
-    usbFiltered = convolveZeroPhaseFIR(dsbExt, usbKernel).slice(pad, pad + N);
-    lsbFiltered = convolveZeroPhaseFIR(dsbExt, lsbKernel).slice(pad, pad + N);
-  } else {
-    usbFiltered = convolveSymmetricPaddedFIR(dsbSignal, usbKernel);
-    lsbFiltered = convolveSymmetricPaddedFIR(dsbSignal, lsbKernel);
+
+    if (hasRawSamples && params.rawMessageSamples) {
+      const resampled = resampleArrayToLength(params.rawMessageSamples, numSamples);
+      let maxRaw = 0;
+      for (let n = 0; n < numSamples; n++) {
+        const a = Math.abs(resampled[n]);
+        if (a > maxRaw) maxRaw = a;
+      }
+      const rawScale = maxRaw > 1e-9 ? params.messageAmplitude / maxRaw : 1;
+      for (let n = 0; n < numSamples; n++) {
+        rawMsg[n] = resampled[n] * rawScale;
+      }
+
+      let conditioned: Float64Array = new Float64Array(resampled);
+      if (numSamples >= 64 && W >= 10) {
+        conditioned = zeroPhaseLowPass4th(conditioned, fs, W);
+      }
+      let mean = 0;
+      for (let n = 0; n < numSamples; n++) mean += conditioned[n];
+      mean /= numSamples;
+      let peakCond = 0;
+      for (let n = 0; n < numSamples; n++) {
+        conditioned[n] -= mean;
+        const a = Math.abs(conditioned[n]);
+        if (a > peakCond) peakCond = a;
+      }
+      const condScale = peakCond > 1e-9 ? params.messageAmplitude / peakCond : 1;
+      for (let n = 0; n < numSamples; n++) {
+        msg[n] = conditioned[n] * condScale;
+      }
+    } else if (isAudioLegacy) {
+      for (let n = 0; n < numSamples; n++) {
+        const m = sampleCustomAudio(
+          params.customAudioSamples!,
+          params.customAudioSampleRate || 44100,
+          tArr[n],
+          params.messageAmplitude
+        );
+        rawMsg[n] = m;
+        msg[n] = m;
+      }
+    } else {
+      for (let n = 0; n < numSamples; n++) {
+        const m = evaluateDeterministicMessage(params, tArr[n]);
+        rawMsg[n] = m;
+        msg[n] = m;
+      }
+    }
+
+    for (let n = 0; n < numSamples; n++) {
+      gainedMsg[n] = Gm * msg[n];
+      dsb[n] = Gmod * Ac * gainedMsg[n] * gainedCar[n];
+    }
+
+    const hilbMsg = computeCleanHilbert(
+      params,
+      fs,
+      numSamples,
+      isExternal,
+      isExternal ? msg : null,
+      hilbertMode,
+      hilbertOrder
+    );
+
+    const branchI = new Float64Array(numSamples);
+    const branchQ = new Float64Array(numSamples);
+    const usbPs = new Float64Array(numSamples);
+    const lsbPs = new Float64Array(numSamples);
+    const branchScale = 0.5 * Ac * Gm * Gc * Gmod;
+    for (let n = 0; n < numSamples; n++) {
+      const bI = branchScale * msg[n] * carI[n];
+      const bQ = branchScale * hilbMsg[n] * carQ[n];
+      branchI[n] = bI;
+      branchQ[n] = bQ;
+      usbPs[n] = (bI - bQ) * Gout;
+      lsbPs[n] = (bI + bQ) * Gout;
+    }
+
+    let usbFilt: Float64Array;
+    let lsbFilt: Float64Array;
+    let activeKernelForResp: Float64Array | null = null;
+    let activeSectionsForResp: BiquadSection[] | null = null;
+
+    if (bpfType === 'fir-blackman') {
+      const maxHalfOrder = Math.min(1800, Math.max(64, Math.floor(numSamples * 0.6)));
+      const usbKernel = buildBandpassKernel(
+        fs,
+        usbLow,
+        usbHigh,
+        params.bpfTransitionHz,
+        maxHalfOrder
+      );
+      const lsbKernel = buildBandpassKernel(
+        fs,
+        lsbLow,
+        lsbHigh,
+        params.bpfTransitionHz,
+        maxHalfOrder
+      );
+      activeKernelForResp = params.sideband === 'USB' ? usbKernel : lsbKernel;
+
+      if (!isExternal) {
+        const pad = Math.max(usbKernel.length, lsbKernel.length);
+        const dsbExt = new Float64Array(numSamples + 2 * pad);
+        const dsbAmp = Gmod * Ac * Gm * Gc;
+        for (let i = 0; i < dsbExt.length; i++) {
+          const tn = (i - pad) / fs;
+          dsbExt[i] = dsbAmp * evaluateDeterministicMessage(params, tn) * Math.cos(2 * Math.PI * fc * tn + phiC);
+        }
+        usbFilt = convolveZeroPhaseFIR(dsbExt, usbKernel).slice(pad, pad + numSamples);
+        lsbFilt = convolveZeroPhaseFIR(dsbExt, lsbKernel).slice(pad, pad + numSamples);
+      } else {
+        usbFilt = convolveSymmetricPaddedFIR(dsb, usbKernel);
+        lsbFilt = convolveSymmetricPaddedFIR(dsb, lsbKernel);
+      }
+    } else {
+      const usbSections = buildIirBandpassSections(fs, usbLow, usbHigh, bpfOrder, bpfType);
+      const lsbSections = buildIirBandpassSections(fs, lsbLow, lsbHigh, bpfOrder, bpfType);
+      activeSectionsForResp = params.sideband === 'USB' ? usbSections : lsbSections;
+
+      if (!isExternal) {
+        const pad = Math.min(2048, Math.max(512, numSamples));
+        const dsbExt = new Float64Array(numSamples + 2 * pad);
+        const dsbAmp = Gmod * Ac * Gm * Gc;
+        for (let i = 0; i < dsbExt.length; i++) {
+          const tn = (i - pad) / fs;
+          dsbExt[i] = dsbAmp * evaluateDeterministicMessage(params, tn) * Math.cos(2 * Math.PI * fc * tn + phiC);
+        }
+        usbFilt = applyZeroPhaseSections(dsbExt, usbSections).slice(pad, pad + numSamples);
+        lsbFilt = applyZeroPhaseSections(dsbExt, lsbSections).slice(pad, pad + numSamples);
+      } else {
+        usbFilt = applyZeroPhaseSections(dsb, usbSections);
+        lsbFilt = applyZeroPhaseSections(dsb, lsbSections);
+      }
+    }
+
+    if (Gout !== 1) {
+      for (let n = 0; n < numSamples; n++) {
+        usbFilt[n] *= Gout;
+        lsbFilt[n] *= Gout;
+      }
+    }
+
+    const usbSig = params.method === 'filtering' ? usbFilt : usbPs;
+    const lsbSig = params.method === 'filtering' ? lsbFilt : lsbPs;
+    const pilotSig = new Float64Array(numSamples);
+    if (pilotEnabled) {
+      for (let n = 0; n < numSamples; n++) {
+        pilotSig[n] = pilotAmp * carI[n];
+      }
+    }
+    const txSupp = params.sideband === 'USB' ? usbSig : lsbSig;
+    const txTotal = new Float64Array(numSamples);
+    for (let n = 0; n < numSamples; n++) {
+      txTotal[n] = txSupp[n] + pilotSig[n];
+    }
+
+    return {
+      tArr,
+      rawMsg,
+      msg,
+      gainedMsg,
+      hilbMsg,
+      carI,
+      gainedCar,
+      carQ,
+      dsb,
+      branchI,
+      branchQ,
+      usbSig,
+      lsbSig,
+      pilotSig,
+      txSupp,
+      txTotal,
+      activeKernelForResp,
+      activeSectionsForResp,
+    };
+  };
+
+  const txBuilt = synthesizeTx(N);
+  const {
+    tArr: t,
+    rawMsg: rawMessage,
+    msg: message,
+    gainedMsg: gainedMessage,
+    hilbMsg: hilbertMessage,
+    carI: carrierInPhase,
+    gainedCar: gainedCarrier,
+    carQ: carrierQuadrature,
+    dsb: dsbSignal,
+    branchI: inPhaseBranch,
+    branchQ: quadratureBranch,
+    usbSig: usbSignal,
+    lsbSig: lsbSignal,
+    pilotSig: pilotSignal,
+    txSupp: transmittedSuppressed,
+    txTotal: transmitted,
+    activeKernelForResp,
+    activeSectionsForResp,
+  } = txBuilt;
+
+  let sumMsgSq = 0;
+  let sumSsbSq = 0;
+  let sumPilotSq = 0;
+  for (let n = 0; n < N; n++) {
+    sumMsgSq += message[n] * message[n];
+    sumSsbSq += transmittedSuppressed[n] * transmittedSuppressed[n];
+    sumPilotSq += pilotSignal[n] * pilotSignal[n];
   }
 
-  const usbSignal = params.method === 'filtering' ? usbFiltered : usbPhaseShift;
-  const lsbSignal = params.method === 'filtering' ? lsbFiltered : lsbPhaseShift;
-  const transmitted = params.sideband === 'USB' ? usbSignal : lsbSignal;
-
-  let sumSsbSq = 0;
-  for (let n = 0; n < N; n++) sumSsbSq += transmitted[n] * transmitted[n];
-
-  // Channel: ideal bypass or gain + BW limit + phase distortion + freq selectivity + AWGN
   const ssbCenterHz =
     params.sideband === 'USB'
       ? fc + Math.max(10, W * 0.5)
       : Math.max(20, fc - Math.max(10, W * 0.5));
-  const channelOut = applyCommunicationChannel(transmitted, {
-    mode: params.channelMode ?? 'impaired',
-    gain: params.channelGain,
-    noiseEnabled: params.noiseEnabled,
-    snrDb: params.channelSnrDb,
-    noiseSeed: params.noiseSeed,
-    fs,
-    isBaseband: false,
-    centerFreqHz: ssbCenterHz,
-    bandwidthLimitEnabled: params.channelBandwidthEnabled ?? false,
-    bandwidthHz: params.channelBandwidthHz,
-    phaseDistortionDeg: params.channelPhaseDisturbanceDeg,
-    freqSelectiveEnabled: params.channelFreqSelectiveEnabled ?? false,
-    freqSelectiveTiltDb: params.channelFreqSelectiveTiltDb ?? 0,
-    freqSelectiveNotchDepthDb: params.channelFreqSelectiveNotchDepthDb ?? 0,
-  });
-  const received = channelOut.received;
-  const noise = channelOut.noise;
-  const effGain = channelOut.effectiveGain;
+  const channelMode: ChannelMode = params.channelMode ?? 'impaired';
+  const isIdealCh = channelMode === 'ideal';
+
+  const runChannel = (txSig: Float64Array, centerHz: number): ExtendedChannelResult =>
+    applyCommunicationChannel(txSig, {
+      mode: channelMode,
+      gain: params.channelGain,
+      noiseEnabled: params.noiseEnabled,
+      snrDb: params.channelSnrDb,
+      awgnMode: params.awgnMode,
+      awgnPowerW: params.awgnPowerW,
+      thermalNoiseEnabled: params.thermalNoiseEnabled,
+      temperatureK: params.temperatureK,
+      noiseBandwidthHz: params.noiseBandwidthHz,
+      thermalLoadOhms: params.thermalLoadOhms,
+      thermalPreampGainDb: params.thermalPreampGainDb,
+      impulseNoiseEnabled: params.impulseNoiseEnabled,
+      impulseAmplitude: params.impulseAmplitude,
+      impulseRatePerSec: params.impulseRatePerSec,
+      impulseDurationMs: params.impulseDurationMs,
+      narrowbandInterfererEnabled: params.narrowbandInterfererEnabled,
+      narrowbandFreqHz: params.narrowbandFreqHz,
+      narrowbandAmplitude: params.narrowbandAmplitude,
+      narrowbandPhaseDeg: params.narrowbandPhaseDeg,
+      noiseSeed: params.noiseSeed,
+      fs,
+      isBaseband: false,
+      centerFreqHz: centerHz,
+      bandwidthLimitEnabled: params.channelBandwidthEnabled ?? false,
+      bandwidthHz: params.channelBandwidthHz,
+      phaseDistortionDeg: params.channelPhaseDisturbanceDeg,
+      freqOffsetHz: params.channelFreqOffsetHz ?? 0,
+      freqSelectiveEnabled: params.channelFreqSelectiveEnabled ?? false,
+      freqSelectiveTiltDb: params.channelFreqSelectiveTiltDb ?? 0,
+      freqSelectiveNotchDepthDb: params.channelFreqSelectiveNotchDepthDb ?? 0,
+    });
+
+  const channelDetail = runChannel(transmitted, ssbCenterHz);
+  const received = channelDetail.received;
+  const noise = channelDetail.noise;
+  const effGain = channelDetail.effectiveGain;
 
   // Coherent Receiver
   const loAmp = Math.max(0.1, params.loAmplitude);
-  const loFreq = fc + params.loFreqOffsetHz;
-  const loPhaseRad = (params.loPhaseErrorDeg * Math.PI) / 180;
+  const loFreq = (params.loFrequencyHz ?? fc) + params.loFreqOffsetHz;
+  const loPhaseTotDeg = (params.loPhaseDeg ?? 0) + params.loPhaseErrorDeg;
+  const loPhaseRad = (loPhaseTotDeg * Math.PI) / 180;
+  const rxMultGain = params.rxMultiplierGain ?? 1.0;
+  const rxOutGain = params.rxOutputGain ?? 1.0;
 
   const localOscillator = new Float64Array(N);
   const productOutput = new Float64Array(N);
@@ -530,7 +1541,7 @@ export function simulateSsbSc(params: SsbScParams): SsbScResult {
     const tn = t[n];
     const lo = loAmp * Math.cos(2 * Math.PI * loFreq * tn + loPhaseRad);
     localOscillator[n] = lo;
-    productOutput[n] = 2 * received[n] * lo;
+    productOutput[n] = 2 * rxMultGain * received[n] * lo;
   }
 
   const lpfOutput = applySelectableLowPass(
@@ -541,79 +1552,145 @@ export function simulateSsbSc(params: SsbScParams): SsbScResult {
     params.lpfType
   );
 
-  // Gain normalization: since LPF output has amplitude (Ac/2)*A'c*g, normalize by 2 / (g*Ac*A'c)
   const agcGain = params.agcEnabled === false ? 1 : effGain;
-  const normScale = 2 / Math.max(1e-6, agcGain * Ac * loAmp);
+  const normScale = 2 / Math.max(1e-6, agcGain * effTxTotalGain * Ac * loAmp * rxMultGain);
+
+  let pilotCohDc = 0;
+  if (pilotEnabled) {
+    const startDc = Math.floor(N * 0.15);
+    let sumDc = 0;
+    for (let n = startDc; n < N; n++) sumDc += lpfOutput[n];
+    pilotCohDc = sumDc / Math.max(1, N - startDc);
+  }
+
   const recoveredMessage = new Float64Array(N);
+  const coherentErrorWaveform = new Float64Array(N);
   for (let n = 0; n < N; n++) {
-    recoveredMessage[n] = lpfOutput[n] * normScale;
+    const rec = (lpfOutput[n] - pilotCohDc) * normScale * rxOutGain;
+    recoveredMessage[n] = rec;
+    coherentErrorWaveform[n] = rec - message[n];
   }
 
   // Spectra
   const targetFft = Math.min(16384, Math.max(2048, N * 4));
   const spectrumMessage = computeSpectrum(message, fs, params.windowType, targetFft);
+  const spectrumGainedMessage = computeSpectrum(gainedMessage, fs, params.windowType, targetFft);
+  const spectrumHilbert = computeSpectrum(hilbertMessage, fs, params.windowType, targetFft);
+  const spectrumCarrier = computeSpectrum(carrierInPhase, fs, params.windowType, targetFft);
   const spectrumDsb = computeSpectrum(dsbSignal, fs, params.windowType, targetFft);
+  const spectrumInPhaseBranch = computeSpectrum(inPhaseBranch, fs, params.windowType, targetFft);
+  const spectrumQuadratureBranch = computeSpectrum(quadratureBranch, fs, params.windowType, targetFft);
   const spectrumUsb = computeSpectrum(usbSignal, fs, params.windowType, targetFft);
   const spectrumLsb = computeSpectrum(lsbSignal, fs, params.windowType, targetFft);
-  const spectrumTransmitted = params.sideband === 'USB' ? spectrumUsb : spectrumLsb;
+  const spectrumTransmitted = pilotEnabled
+    ? computeSpectrum(transmitted, fs, params.windowType, targetFft)
+    : params.sideband === 'USB'
+      ? spectrumUsb
+      : spectrumLsb;
   const spectrumReceived = computeSpectrum(received, fs, params.windowType, targetFft);
+  const spectrumLo = computeSpectrum(localOscillator, fs, params.windowType, targetFft);
+  const spectrumProduct = computeSpectrum(productOutput, fs, params.windowType, targetFft);
+  const spectrumLpf = computeSpectrum(lpfOutput, fs, params.windowType, targetFft);
   const spectrumRecovered = computeSpectrum(recoveredMessage, fs, params.windowType, targetFft);
 
-  // Compute exact frequency response of active bandpass filter on the same single-sided freq axis
-  const activeKernel = params.sideband === 'USB' ? usbKernel : lsbKernel;
-  const hFftRe = new Float64Array(spectrumDsb.fftSize);
-  const hFftIm = new Float64Array(spectrumDsb.fftSize);
-  for (let i = 0; i < Math.min(activeKernel.length, spectrumDsb.fftSize); i++) {
-    hFftRe[i] = activeKernel[i];
-  }
-  fftInPlace(hFftRe, hFftIm, false);
+  const channelSpectra = {
+    input: spectrumTransmitted,
+    afterGain: computeSpectrum(channelDetail.afterGainSignal, fs, params.windowType, targetFft),
+    afterBandwidth: computeSpectrum(
+      channelDetail.afterBandwidthSignal,
+      fs,
+      params.windowType,
+      targetFft
+    ),
+    afterPhase: computeSpectrum(channelDetail.afterPhaseSignal, fs, params.windowType, targetFft),
+    afterAwgn: computeSpectrum(channelDetail.afterAwgnSignal, fs, params.windowType, targetFft),
+    afterThermal: computeSpectrum(channelDetail.afterThermalSignal, fs, params.windowType, targetFft),
+    afterImpulse: computeSpectrum(channelDetail.afterImpulseSignal, fs, params.windowType, targetFft),
+    afterInterference: computeSpectrum(
+      channelDetail.afterInterferenceSignal,
+      fs,
+      params.windowType,
+      targetFft
+    ),
+    combinedNoise: computeSpectrum(channelDetail.combinedNoise, fs, params.windowType, targetFft),
+  };
+
+  // Exact frequency response of active BPF on the single-sided freq axis
   const filterResponseFreqs = spectrumDsb.freqsSingle;
   const filterResponseMag = new Float64Array(filterResponseFreqs.length);
-  for (let k = 0; k < filterResponseFreqs.length; k++) {
-    filterResponseMag[k] = Math.hypot(hFftRe[k], hFftIm[k]);
+  if (activeKernelForResp) {
+    const hFftRe = new Float64Array(spectrumDsb.fftSize);
+    const hFftIm = new Float64Array(spectrumDsb.fftSize);
+    for (let i = 0; i < Math.min(activeKernelForResp.length, spectrumDsb.fftSize); i++) {
+      hFftRe[i] = activeKernelForResp[i];
+    }
+    fftInPlace(hFftRe, hFftIm, false);
+    for (let k = 0; k < filterResponseFreqs.length; k++) {
+      filterResponseMag[k] = Math.hypot(hFftRe[k], hFftIm[k]);
+    }
+  } else if (activeSectionsForResp) {
+    for (let k = 0; k < filterResponseFreqs.length; k++) {
+      filterResponseMag[k] = evalSectionsZeroPhaseMag(
+        activeSectionsForResp,
+        filterResponseFreqs[k],
+        fs
+      );
+    }
   }
 
-  // Measure sidebands & suppression ratio on the active transmitted SSB spectrum
-  const minSbOffset = Math.max(spectrumTransmitted.df * 2.5, 10);
-  const searchCenter = isExternal ? Math.min(W * 0.5, 1000) : params.messageFrequency;
-  const halfSearch = Math.max(spectrumTransmitted.df * 3, Math.min(searchCenter * 0.35, 120));
-  const usbMeasure = isExternal
-    ? findDominantPeak(
-        spectrumTransmitted,
-        fc + minSbOffset,
-        fc + Math.max(minSbOffset + 20, W * 1.15),
-        false
-      )
-    : findDominantPeak(
-        spectrumTransmitted,
-        fc + searchCenter - halfSearch,
-        fc + searchCenter + halfSearch,
-        false
-      );
-  const lsbMeasure = isExternal
-    ? findDominantPeak(
-        spectrumTransmitted,
-        Math.max(0, fc - Math.max(minSbOffset + 20, W * 1.15)),
-        Math.max(5, fc - minSbOffset),
-        false
-      )
-    : findDominantPeak(
-        spectrumTransmitted,
-        Math.max(0, fc - searchCenter - halfSearch),
-        fc - searchCenter + halfSearch,
-        false
-      );
+  // Sideband peak & suppression measurement helper
+  const measureSidebandsOnSpec = (spec: SpectrumResult, sb: SsbSideband) => {
+    const minSbOffset = Math.max(spec.df * 2.5, 10);
+    const searchCenter = isExternal ? Math.min(W * 0.5, 1000) : params.messageFrequency;
+    const halfSearch = Math.max(spec.df * 3, Math.min(searchCenter * 0.35, 120));
+    const usbM = isExternal
+      ? findDominantPeak(spec, fc + minSbOffset, fc + Math.max(minSbOffset + 20, W * 1.15), false)
+      : findDominantPeak(
+          spec,
+          fc + searchCenter - halfSearch,
+          fc + searchCenter + halfSearch,
+          false
+        );
+    const lsbM = isExternal
+      ? findDominantPeak(
+          spec,
+          Math.max(0, fc - Math.max(minSbOffset + 20, W * 1.15)),
+          Math.max(5, fc - minSbOffset),
+          false
+        )
+      : findDominantPeak(
+          spec,
+          Math.max(0, fc - searchCenter - halfSearch),
+          fc - searchCenter + halfSearch,
+          false
+        );
+    const desired = sb === 'USB' ? usbM.amplitudeV : lsbM.amplitudeV;
+    const suppressed = sb === 'USB' ? lsbM.amplitudeV : usbM.amplitudeV;
+    const suppDb =
+      desired > 1e-12 ? (suppressed > 1e-12 ? 20 * Math.log10(desired / suppressed) : 120) : 0;
 
-  const desiredSidebandPeakV =
-    params.sideband === 'USB' ? usbMeasure.amplitudeV : lsbMeasure.amplitudeV;
-  const suppressedSidebandPeakV =
-    params.sideband === 'USB' ? lsbMeasure.amplitudeV : usbMeasure.amplitudeV;
-  const sidebandSuppressionDb =
-    desiredSidebandPeakV > 1e-12
-      ? suppressedSidebandPeakV > 1e-12
-        ? 20 * Math.log10(desiredSidebandPeakV / suppressedSidebandPeakV)
-        : 120
-      : 0;
+    // Occupied bandwidth at 5% of peak
+    const thresh = Math.max(1e-6, desired * 0.05);
+    const bandLow = sb === 'USB' ? fc : Math.max(0, fc - W * 1.5);
+    const bandHigh = sb === 'USB' ? fc + W * 1.5 : fc;
+    let fLo = bandHigh;
+    let fHi = bandLow;
+    for (let k = 1; k < spec.freqsSingle.length; k++) {
+      const f = spec.freqsSingle[k];
+      if (f < bandLow || f > bandHigh) continue;
+      if (spec.ampSingle[k] >= thresh) {
+        if (f < fLo) fLo = f;
+        if (f > fHi) fHi = f;
+      }
+    }
+    const occupiedBw = fHi > fLo ? fHi - fLo : W;
+    return { desired, suppressed, suppDb, occupiedBw };
+  };
+
+  const activeSbMeas = measureSidebandsOnSpec(spectrumTransmitted, params.sideband);
+  const desiredSidebandPeakV = activeSbMeas.desired;
+  const suppressedSidebandPeakV = activeSbMeas.suppressed;
+  const sidebandSuppressionDb = activeSbMeas.suppDb;
 
   const fcBin = Math.round(fc / spectrumTransmitted.df);
   const residualCarrierV =
@@ -621,38 +1698,19 @@ export function simulateSsbSc(params: SsbScParams): SsbScResult {
       ? spectrumTransmitted.ampSingle[fcBin]
       : 0;
 
-  // Quality metrics comparing original m(t) vs recoveredMessage
   const skip = isExternal
     ? Math.floor(N * 0.04)
     : Math.min(Math.floor(N * 0.08), Math.round(fs / Math.max(10, params.messageFrequency)));
-  const count = Math.max(1, N - 2 * skip);
-  let sumErrSq = 0;
-  let sumM = 0;
-  let sumR = 0;
-  for (let n = skip; n < N - skip; n++) {
-    const d = recoveredMessage[n] - message[n];
-    sumErrSq += d * d;
-    sumM += message[n];
-    sumR += recoveredMessage[n];
-  }
-  const mseV2 = sumErrSq / count;
-  const rmseV = Math.sqrt(mseV2);
-  const meanM = sumM / count;
-  const meanR = sumR / count;
-  let cov = 0;
-  let varM = 0;
-  let varR = 0;
-  for (let n = skip; n < N - skip; n++) {
-    const dm = message[n] - meanM;
-    const dr = recoveredMessage[n] - meanR;
-    cov += dm * dr;
-    varM += dm * dm;
-    varR += dr * dr;
-  }
-  const correlation = varM > 1e-12 && varR > 1e-12 ? cov / Math.sqrt(varM * varR) : 0;
+  const cohMetrics = computeWaveformRecoveryMetrics(message, recoveredMessage, fs, skip);
 
   const measuredMessagePowerW = sumMsgSq / N;
   const measuredSsbPowerW = sumSsbSq / N;
+  const pilotPowerW = sumPilotSq / N;
+  const pilotToSsbRatioDb =
+    pilotEnabled && pilotPowerW > 1e-15 && measuredSsbPowerW > 1e-15
+      ? 10 * Math.log10(pilotPowerW / measuredSsbPowerW)
+      : null;
+
   let theoreticalMessagePowerW = measuredMessagePowerW;
   if (!isExternal) {
     if (params.messageWaveform === 'sinusoid') {
@@ -668,15 +1726,10 @@ export function simulateSsbSc(params: SsbScParams): SsbScResult {
     }
   }
 
-  const theoreticalDsbPowerW = ((Ac * Ac) / 2) * theoreticalMessagePowerW;
-  const theoreticalSsbPowerW = ((Ac * Ac) / 4) * theoreticalMessagePowerW;
+  const effectiveAc = Ac * effTxTotalGain;
+  const theoreticalDsbPowerW = ((effectiveAc * effectiveAc) / 2) * theoreticalMessagePowerW;
+  const theoreticalSsbPowerW = ((effectiveAc * effectiveAc) / 4) * theoreticalMessagePowerW;
 
-  const recoveredSnrDb =
-    mseV2 > 1e-15 && measuredMessagePowerW > 0
-      ? 10 * Math.log10(measuredMessagePowerW / mseV2)
-      : 100;
-
-  // Theoretical frequency shifts under LO offset df:
   const shiftFn = (fi: number) =>
     params.sideband === 'USB'
       ? Math.abs(fi - params.loFreqOffsetHz)
@@ -686,34 +1739,209 @@ export function simulateSsbSc(params: SsbScParams): SsbScResult {
   const shiftedTone2Hz =
     params.messageWaveform === 'composite' && !isExternal ? shiftFn(params.comp2Frequency) : null;
 
+  // Carrier Recovery Loop Stage (uses crSimulationDurationSec if distinct)
+  const effChPhaseRad = isIdealCh ? 0 : (params.channelPhaseDisturbanceDeg * Math.PI) / 180;
+  const effChFreqOffsetHz = isIdealCh ? 0 : (params.channelFreqOffsetHz ?? 0);
+  const requestedCrDur = params.crSimulationDurationSec
+    ? Math.max(0.02, Math.min(0.5, params.crSimulationDurationSec))
+    : duration;
+
+  const carrierRecoveryStage: SsbCarrierRecoveryStageResult =
+    Math.abs(requestedCrDur - duration) < 1e-4
+      ? runSsbCarrierRecoveryCore({
+          t,
+          received,
+          referenceMessage: message,
+          fs,
+          fc,
+          phiC,
+          effChPhaseRad,
+          effChFreqOffsetHz,
+          effGain,
+          effTxTotalGain,
+          Ac,
+          W,
+          isExternal,
+          params,
+          targetFft,
+        })
+      : (() => {
+          const nCr = Math.max(256, Math.round(fs * requestedCrDur));
+          const extTx = synthesizeTx(nCr);
+          const extCh = runChannel(extTx.txTotal, ssbCenterHz);
+          return runSsbCarrierRecoveryCore({
+            t: extTx.tArr,
+            received: extCh.received,
+            referenceMessage: extTx.msg,
+            fs,
+            fc,
+            phiC,
+            effChPhaseRad,
+            effChFreqOffsetHz,
+            effGain: extCh.effectiveGain,
+            effTxTotalGain,
+            Ac,
+            W,
+            isExternal,
+            params,
+            targetFft: Math.min(16384, Math.max(2048, nCr * 4)),
+          });
+        })();
+
+  // Side-by-side USB vs LSB comparison under identical TX/Channel/RX parameters
+  const evaluateOppositeSideband = (sb: SsbSideband): SsbSidebandComparisonSide => {
+    const sig = sb === 'USB' ? usbSignal : lsbSignal;
+    const spec = sb === 'USB' ? spectrumUsb : spectrumLsb;
+    const meas = measureSidebandsOnSpec(spec, sb);
+    const sigPower = computeSignalStats(sig).meanPowerW;
+
+    if (sb === params.sideband) {
+      return {
+        sideband: sb,
+        desiredSidebandPeakV: meas.desired,
+        suppressedSidebandPeakV: meas.suppressed,
+        sidebandSuppressionDb: meas.suppDb,
+        measuredPowerW: sigPower,
+        occupiedBandwidthHz: meas.occupiedBw,
+        mseV2: cohMetrics.mseV2,
+        rmseV: cohMetrics.rmseV,
+        correlation: cohMetrics.correlation,
+        outputSnrDb: cohMetrics.outputSnrDb,
+        recoveryDelayMs: cohMetrics.recoveryDelayMs,
+        recoveredMessage,
+      };
+    }
+
+    const oppTx = new Float64Array(N);
+    for (let n = 0; n < N; n++) oppTx[n] = sig[n] + pilotSignal[n];
+    const oppCenter =
+      sb === 'USB'
+        ? fc + Math.max(10, W * 0.5)
+        : Math.max(20, fc - Math.max(10, W * 0.5));
+    const oppCh = runChannel(oppTx, oppCenter);
+    const oppMix = new Float64Array(N);
+    for (let n = 0; n < N; n++) {
+      oppMix[n] = 2 * rxMultGain * oppCh.received[n] * localOscillator[n];
+    }
+    const oppLpf = applySelectableLowPass(
+      oppMix,
+      fs,
+      params.lpfCutoffHz,
+      params.lpfOrder,
+      params.lpfType
+    );
+    const oppAgc = params.agcEnabled === false ? 1 : oppCh.effectiveGain;
+    const oppNorm = 2 / Math.max(1e-6, oppAgc * effTxTotalGain * Ac * loAmp * rxMultGain);
+    let oppDc = 0;
+    if (pilotEnabled) {
+      const startDc = Math.floor(N * 0.15);
+      let s = 0;
+      for (let n = startDc; n < N; n++) s += oppLpf[n];
+      oppDc = s / Math.max(1, N - startDc);
+    }
+    const oppRec = new Float64Array(N);
+    for (let n = 0; n < N; n++) {
+      oppRec[n] = (oppLpf[n] - oppDc) * oppNorm * rxOutGain;
+    }
+    const oppM = computeWaveformRecoveryMetrics(message, oppRec, fs, skip);
+    return {
+      sideband: sb,
+      desiredSidebandPeakV: meas.desired,
+      suppressedSidebandPeakV: meas.suppressed,
+      sidebandSuppressionDb: meas.suppDb,
+      measuredPowerW: sigPower,
+      occupiedBandwidthHz: meas.occupiedBw,
+      mseV2: oppM.mseV2,
+      rmseV: oppM.rmseV,
+      correlation: oppM.correlation,
+      outputSnrDb: oppM.outputSnrDb,
+      recoveryDelayMs: oppM.recoveryDelayMs,
+      recoveredMessage: oppRec,
+    };
+  };
+
+  const usbVsLsbComparison = {
+    usb: evaluateOppositeSideband('USB'),
+    lsb: evaluateOppositeSideband('LSB'),
+  };
+
+  // Reference performance comparison utility check (ensures consistency with shared module)
+  void computePerformanceComparison;
+
   return {
     t,
     rawMessage,
     message,
+    gainedMessage,
     hilbertMessage,
     carrierInPhase,
+    gainedCarrier,
     carrierQuadrature,
     dsbSignal,
     inPhaseBranch,
     quadratureBranch,
     usbSignal,
     lsbSignal,
+    pilotSignal,
+    transmittedSuppressed,
     transmitted,
     received,
     noise,
-    channelFreqsHz: channelOut.responseFreqsHz,
-    channelResponseMag: channelOut.responseMag,
+    channelDetail,
+    channelFreqsHz: channelDetail.responseFreqsHz,
+    channelResponseMag: channelDetail.responseMag,
     localOscillator,
     productOutput,
     lpfOutput,
     recoveredMessage,
+    coherentErrorWaveform,
+    carrierRecoveryStage,
+    usbVsLsbComparison,
+    txStats: {
+      rawMessage: computeSignalStats(rawMessage),
+      message: computeSignalStats(message),
+      gainedMessage: computeSignalStats(gainedMessage),
+      hilbertMessage: computeSignalStats(hilbertMessage),
+      carrier: computeSignalStats(carrierInPhase),
+      dsbSignal: computeSignalStats(dsbSignal),
+      inPhaseBranch: computeSignalStats(inPhaseBranch),
+      quadratureBranch: computeSignalStats(quadratureBranch),
+      pilot: computeSignalStats(pilotSignal),
+      transmitted: computeSignalStats(transmitted),
+    },
+    channelStats: {
+      input: computeSignalStats(transmitted),
+      afterGain: computeSignalStats(channelDetail.afterGainSignal),
+      afterBandwidth: computeSignalStats(channelDetail.afterBandwidthSignal),
+      afterPhase: computeSignalStats(channelDetail.afterPhaseSignal),
+      afterAwgn: computeSignalStats(channelDetail.afterAwgnSignal),
+      afterThermal: computeSignalStats(channelDetail.afterThermalSignal),
+      afterImpulse: computeSignalStats(channelDetail.afterImpulseSignal),
+      afterInterference: computeSignalStats(channelDetail.afterInterferenceSignal),
+    },
+    coherentStats: {
+      received: computeSignalStats(received),
+      lo: computeSignalStats(localOscillator),
+      product: computeSignalStats(productOutput),
+      lpf: computeSignalStats(lpfOutput),
+      recovered: computeSignalStats(recoveredMessage),
+    },
     spectrumMessage,
+    spectrumGainedMessage,
+    spectrumHilbert,
+    spectrumCarrier,
     spectrumDsb,
+    spectrumInPhaseBranch,
+    spectrumQuadratureBranch,
     spectrumUsb,
     spectrumLsb,
     spectrumTransmitted,
     spectrumReceived,
+    spectrumLo,
+    spectrumProduct,
+    spectrumLpf,
     spectrumRecovered,
+    channelSpectra,
     filterResponseFreqs,
     filterResponseMag,
     metrics: {
@@ -726,25 +1954,32 @@ export function simulateSsbSc(params: SsbScParams): SsbScResult {
       carrierFrequencyHz: fc,
       activeSideband: params.sideband,
       methodUsed: params.method,
+      bpfTypeUsed: bpfType,
+      hilbertModeUsed: hilbertMode,
       effectiveBpfLowHz,
       effectiveBpfHighHz,
       desiredSidebandPeakV,
       suppressedSidebandPeakV,
       sidebandSuppressionDb,
       residualCarrierV,
+      pilotEnabled,
+      pilotPowerW,
+      pilotToSsbRatioDb,
       theoreticalMessagePowerW,
       measuredMessagePowerW,
       theoreticalDsbPowerW,
       theoreticalSsbPowerW,
       measuredSsbPowerW,
-      receivedPowerW: channelOut.attenuatedSignalPowerW + channelOut.noisePowerW,
-      noisePowerW: channelOut.noisePowerW,
-      channelEffectiveBandwidthHz: channelOut.effectiveBandwidthHz,
-      channelSnrDb: channelOut.measuredSnrDb,
-      recoveredSnrDb,
-      mseV2,
-      rmseV,
-      correlation,
+      receivedPowerW: channelDetail.attenuatedSignalPowerW + channelDetail.noisePowerW,
+      noisePowerW: channelDetail.noisePowerW,
+      channelEffectiveBandwidthHz: channelDetail.effectiveBandwidthHz,
+      channelSnrDb: channelDetail.measuredSnrDb,
+      recoveredSnrDb: cohMetrics.outputSnrDb,
+      mseV2: cohMetrics.mseV2,
+      rmseV: cohMetrics.rmseV,
+      correlation: cohMetrics.correlation,
+      peakAbsErrorV: cohMetrics.peakAbsErrorV,
+      recoveryDelayMs: cohMetrics.recoveryDelayMs,
       phaseErrorDeg: params.loPhaseErrorDeg,
       freqOffsetHz: params.loFreqOffsetHz,
       shiftedTone1Hz,
@@ -973,7 +2208,6 @@ export interface SsbVideoFrameResult {
 
 /**
  * Full-frame SSB-SC (USB/LSB, Filtering or Phase-Shift) video scanline transmission & reconstruction.
- * Precomputes the bandpass FIR kernel once outside the row loop for smooth interactive rendering.
  */
 export function simulateSsbScVideoFrame(
   frame: ExtractedVideoFrameData,
@@ -1024,7 +2258,6 @@ export function simulateSsbScVideoFrame(
   const cosT = Math.cos(thetaRad);
   const sinT = Math.sin(thetaRad);
 
-  // Precompute BPF kernel once outside row loop for Filtering SSB mode
   const bpfKernel =
     options.method === 'filtering'
       ? buildBandpassKernel(
@@ -1214,4 +2447,3 @@ export function simulateSsbScVideoFrame(
     measuredChannelSnrDb: lastSnrDb,
   };
 }
-

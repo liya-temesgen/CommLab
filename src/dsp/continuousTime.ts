@@ -306,10 +306,32 @@ export function formatCTEquation(params: CTSignalParams): string {
 
 export function generateCTSignal(params: CTSignalParams, numPoints = 1001): CTSignalData {
   const T = Math.max(0.2, params.durationSec);
-  const resolvedCount =
+  let effectiveFreqHz = 0;
+  if (
+    params.signalType === 'sine' ||
+    params.signalType === 'cosine' ||
+    params.signalType === 'square' ||
+    params.signalType === 'triangle' ||
+    params.signalType === 'sawtooth'
+  ) {
+    effectiveFreqHz = Math.max(0, params.frequencyHz);
+  } else if (params.signalType === 'composite') {
+    effectiveFreqHz = Math.max(
+      params.comp1.enabled ? params.comp1.frequencyHz : 0,
+      params.comp2.enabled ? params.comp2.frequencyHz : 0,
+      params.comp3.enabled ? params.comp3.frequencyHz : 0
+    );
+  }
+  const samplingCount =
     params.samplingRateHz && params.samplingRateHz > 0
-      ? Math.min(8001, Math.max(33, Math.round(T * params.samplingRateHz) + 1))
-      : numPoints;
+      ? Math.round(T * params.samplingRateHz) + 1
+      : 0;
+  const smoothCycleCount =
+    effectiveFreqHz > 0 ? Math.ceil(T * effectiveFreqHz * 40) + 1 : 0;
+  const resolvedCount = Math.min(
+    8001,
+    Math.max(numPoints, samplingCount, smoothCycleCount)
+  );
   const tStart = -T / 2;
   const dt = T / (resolvedCount - 1);
   const samplingRateHz = (resolvedCount - 1) / T;

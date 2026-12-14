@@ -254,6 +254,70 @@ export function createNotTestedSsbReport(): LabTestReportRow[] {
       theoretical: 'AGC On recovers unity m(t) (ρ > 0.999, SNR_out > 28 dB); AGC Off leaves 0.5× gain',
       acceptanceCriteria: 'AGC On RMSE < 0.02 V & AGC Off RMSE > 10 × AGC On RMSE',
     },
+    {
+      id: 'SSB-25',
+      name: 'TX Gain Staging (G_m, G_mod, G_out) & Power Scaling',
+      category: 'Transmitter · Gain Staging',
+      inputParams: 'G_m=1.5, G_mod=2.0, G_out=0.5 → K_tx=1.5 vs baseline K_tx=1.0',
+      theoretical: 'P_SSB scales by K_tx² = 2.25× and coherent RX normalizes back to m(t)',
+      acceptanceCriteria: '|P_ratio − 2.25| < 0.03 and ρ > 0.999',
+    },
+    {
+      id: 'SSB-26',
+      name: 'Selectable BPF Families (Blackman FIR, Butterworth, Chebyshev)',
+      category: 'Transmitter · Filter Method',
+      inputParams: 'Method=filtering, USB @ fc=8000 Hz, fm=500 Hz across 3 filter families',
+      theoretical: 'All 3 BPF families achieve > 25 dB sideband suppression & ρ > 0.99',
+      acceptanceCriteria: 'Supp > 25 dB and ρ > 0.99 for FIR, Butterworth & Chebyshev',
+    },
+    {
+      id: 'SSB-27',
+      name: 'FIR Hilbert Transformer vs. Analytic FFT Mode',
+      category: 'Transmitter · Phase-Shift',
+      inputParams: 'hilbertMode=fir-hilbert (255 taps vs 41 taps) on 500 Hz SSB-USB',
+      theoretical: '255-tap FIR achieves > 35 dB suppression and outperforms 41-tap low-order FIR',
+      acceptanceCriteria: '255-tap supp > 35 dB, ρ > 0.995 & supp(255) > supp(41)',
+    },
+    {
+      id: 'SSB-28',
+      name: 'Multi-Source Channel Impairments (Thermal, Impulse, Narrowband, Drift)',
+      category: 'Communication Channel',
+      inputParams: 'Thermal (290K) + Impulse + Narrowband (8400 Hz) + Δf_ch = 15 Hz',
+      theoretical: 'All individual noise components > 0 W and total noise equals sum of components',
+      acceptanceCriteria: 'P_th>0, P_imp>0, P_int>0 and channel SNR < clean',
+    },
+    {
+      id: 'SSB-29',
+      name: 'Coherent Receiver Gain Controls (G_mult, G_out, f_LO)',
+      category: 'Receiver · Coherent',
+      inputParams: 'G_mult=2.0, G_out=1.5 vs baseline G_out=1.0; f_LO = fc + 0',
+      theoretical: 'Recovered amplitude scales by G_out = 1.5× while G_mult is normalized',
+      acceptanceCriteria: '|RMS_ratio − 1.50| < 0.01 and ρ > 0.999',
+    },
+    {
+      id: 'SSB-30',
+      name: 'Pilot-Assisted PLL Carrier Recovery under Phase & Frequency Drift',
+      category: 'Receiver · Carrier Recovery',
+      inputParams: 'Pilot A=0.4 V, Δθ_ch=45°, Δf_ch=18 Hz, crInitPhaseDeg=35°, fn=24 Hz',
+      theoretical: 'Pilot PLL locks to fc+18 Hz, tracks phase, and recovers m(t) with ρ > 0.95',
+      acceptanceCriteria: 'LOCKED status, |Δf_res| < 5 Hz, pilotDetected=true, ρ > 0.95',
+    },
+    {
+      id: 'SSB-31',
+      name: 'Suppressed-Carrier SSB Recovery Behavior & Limitation Diagnostics',
+      category: 'Receiver · Carrier Recovery',
+      inputParams: 'pilotEnabled=false, carrierRecoveryMode=suppressed-carrier',
+      theoretical: 'Reports pilotDetected=false, non-LOCKED status & explicit ambiguity note',
+      acceptanceCriteria: 'Finite traces, pilotDetected=false & diagnostic limitation populated',
+    },
+    {
+      id: 'SSB-32',
+      name: 'USB vs. LSB Comparative Parity & 50% Bandwidth Efficiency',
+      category: 'Receiver · Comparison',
+      inputParams: 'Equal TX/Channel/RX settings comparing USB vs LSB side-by-side',
+      theoretical: 'Both USB and LSB achieve ρ > 0.999, > 60 dB suppression, B_SSB = 0.5 B_DSB',
+      acceptanceCriteria: 'ρ_USB > 0.999, ρ_LSB > 0.999, |P_USB − P_LSB| < 0.01 W',
+    },
   ];
 
   return specs.map((s) => ({
@@ -1164,6 +1228,263 @@ export function runSsbScTestSuite(): LabTestReportRow[] {
       measured: `AGC On RMSE=${perfOn.rmse.toFixed(4)} V (SNR=${perfOn.outputSnrDb.toFixed(1)} dB) | AGC Off RMSE=${perfOff.rmse.toFixed(4)} V`,
       errorDesc: `MSE_on=${perfOn.mse.toExponential(2)} V²`,
       acceptanceCriteria: 'AGC On RMSE < 0.02 V & AGC Off RMSE > 10 × AGC On RMSE',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // SSB-25: TX Gain Staging (Gm, Gmod, Gout)
+  {
+    const gained = simulateSsbSc({
+      ...BASE_SSB_TEST_PARAMS,
+      messageInputGain: 1.5,
+      productModulatorGain: 2.0,
+      outputGain: 0.5,
+    });
+    const ratio = gained.metrics.measuredSsbPowerW / Math.max(1e-12, basePsUsb.metrics.measuredSsbPowerW);
+    const passed = Math.abs(ratio - 2.25) < 0.03 && gained.metrics.correlation > 0.999;
+    results.push({
+      id: 'SSB-25',
+      name: 'TX Gain Staging (G_m, G_mod, G_out) & Power Scaling',
+      category: 'Transmitter · Gain Staging',
+      inputParams: 'G_m=1.5, G_mod=2.0, G_out=0.5 → K_tx=1.5 vs baseline K_tx=1.0',
+      theoretical: 'P_SSB scales by K_tx² = 2.25× and coherent RX normalizes back to m(t)',
+      measured: `P_ratio=${ratio.toFixed(4)}, ρ=${gained.metrics.correlation.toFixed(5)}`,
+      errorDesc: `Δratio=${Math.abs(ratio - 2.25).toExponential(2)}`,
+      acceptanceCriteria: '|P_ratio − 2.25| < 0.03 and ρ > 0.999',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // SSB-26: Selectable BPF Families (FIR Blackman, Butterworth, Chebyshev)
+  {
+    const firSim = simulateSsbSc({
+      ...BASE_SSB_TEST_PARAMS,
+      method: 'filtering',
+      bpfType: 'fir-blackman',
+      bpfTransitionHz: 250,
+    });
+    const bwSim = simulateSsbSc({
+      ...BASE_SSB_TEST_PARAMS,
+      method: 'filtering',
+      bpfType: 'butterworth',
+      bpfOrder: 6,
+    });
+    const chebSim = simulateSsbSc({
+      ...BASE_SSB_TEST_PARAMS,
+      method: 'filtering',
+      bpfType: 'chebyshev',
+      bpfOrder: 6,
+    });
+    const passed =
+      firSim.metrics.sidebandSuppressionDb > 25 &&
+      bwSim.metrics.sidebandSuppressionDb > 25 &&
+      chebSim.metrics.sidebandSuppressionDb > 25 &&
+      firSim.metrics.correlation > 0.99 &&
+      bwSim.metrics.correlation > 0.99 &&
+      chebSim.metrics.correlation > 0.99;
+    results.push({
+      id: 'SSB-26',
+      name: 'Selectable BPF Families (Blackman FIR, Butterworth, Chebyshev)',
+      category: 'Transmitter · Filter Method',
+      inputParams: 'Method=filtering, USB @ fc=8000 Hz, fm=500 Hz across 3 filter families',
+      theoretical: 'All 3 BPF families achieve > 25 dB sideband suppression & ρ > 0.99',
+      measured: `FIR=${firSim.metrics.sidebandSuppressionDb.toFixed(1)} dB, Butter=${bwSim.metrics.sidebandSuppressionDb.toFixed(1)} dB, Cheb=${chebSim.metrics.sidebandSuppressionDb.toFixed(1)} dB`,
+      errorDesc: `ρ_min=${Math.min(firSim.metrics.correlation, bwSim.metrics.correlation, chebSim.metrics.correlation).toFixed(4)}`,
+      acceptanceCriteria: 'Supp > 25 dB and ρ > 0.99 for FIR, Butterworth & Chebyshev',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // SSB-27: FIR Hilbert Transformer vs Analytic FFT
+  {
+    const fir255 = simulateSsbSc({
+      ...BASE_SSB_TEST_PARAMS,
+      method: 'phase-shift',
+      hilbertMode: 'fir-hilbert',
+      hilbertOrder: 255,
+    });
+    const fir41 = simulateSsbSc({
+      ...BASE_SSB_TEST_PARAMS,
+      method: 'phase-shift',
+      hilbertMode: 'fir-hilbert',
+      hilbertOrder: 41,
+    });
+    const passed =
+      fir255.metrics.sidebandSuppressionDb > 35 &&
+      fir255.metrics.correlation > 0.995 &&
+      fir255.metrics.sidebandSuppressionDb > fir41.metrics.sidebandSuppressionDb;
+    results.push({
+      id: 'SSB-27',
+      name: 'FIR Hilbert Transformer vs. Analytic FFT Mode',
+      category: 'Transmitter · Phase-Shift',
+      inputParams: 'hilbertMode=fir-hilbert (255 taps vs 41 taps) on 500 Hz SSB-USB',
+      theoretical: '255-tap FIR achieves > 35 dB suppression and outperforms 41-tap low-order FIR',
+      measured: `255-tap=${fir255.metrics.sidebandSuppressionDb.toFixed(1)} dB (ρ=${fir255.metrics.correlation.toFixed(4)}) vs 41-tap=${fir41.metrics.sidebandSuppressionDb.toFixed(1)} dB`,
+      errorDesc: `ΔSupp=${(fir255.metrics.sidebandSuppressionDb - fir41.metrics.sidebandSuppressionDb).toFixed(1)} dB`,
+      acceptanceCriteria: '255-tap supp > 35 dB, ρ > 0.995 & supp(255) > supp(41)',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // SSB-28: All 7 Channel Impairments
+  {
+    const chSim = simulateSsbSc({
+      ...BASE_SSB_TEST_PARAMS,
+      channelMode: 'impaired',
+      channelGain: 0.75,
+      noiseEnabled: true,
+      channelSnrDb: 22,
+      thermalNoiseEnabled: true,
+      temperatureK: 290,
+      noiseBandwidthHz: 4000,
+      thermalPreampGainDb: 115,
+      impulseNoiseEnabled: true,
+      impulseAmplitude: 1.1,
+      impulseRatePerSec: 40,
+      impulseDurationMs: 1.5,
+      narrowbandInterfererEnabled: true,
+      narrowbandFreqHz: 8400,
+      narrowbandAmplitude: 0.3,
+      channelFreqOffsetHz: 15,
+    });
+    const cd = chSim.channelDetail;
+    const passed =
+      cd.thermalNoisePowerW > 0 &&
+      cd.awgnPowerW > 0 &&
+      cd.impulsePowerW > 0 &&
+      cd.interferencePowerW > 0 &&
+      Number.isFinite(cd.measuredSnrDb) &&
+      cd.measuredSnrDb < 25;
+    results.push({
+      id: 'SSB-28',
+      name: 'Multi-Source Channel Impairments (Thermal, Impulse, Narrowband, Drift)',
+      category: 'Communication Channel',
+      inputParams: 'Thermal (290K) + Impulse + Narrowband (8400 Hz) + Δf_ch = 15 Hz',
+      theoretical: 'All individual noise components > 0 W and total noise degrades channel SNR',
+      measured: `SNR=${cd.measuredSnrDb.toFixed(1)} dB (P_th=${cd.thermalNoisePowerW.toExponential(1)}, P_imp=${cd.impulsePowerW.toExponential(1)}, P_int=${cd.interferencePowerW.toExponential(1)})`,
+      errorDesc: `P_total=${cd.noisePowerW.toExponential(2)} W`,
+      acceptanceCriteria: 'P_th>0, P_imp>0, P_int>0 and channel SNR < 25 dB',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // SSB-29: Coherent Receiver Gain Controls
+  {
+    const rxGainSim = simulateSsbSc({
+      ...BASE_SSB_TEST_PARAMS,
+      loFrequencyHz: 8000,
+      rxMultiplierGain: 2.0,
+      rxOutputGain: 1.5,
+    });
+    const rmsRatio = rxGainSim.coherentStats.recovered.rmsV / Math.max(1e-12, basePsUsb.coherentStats.recovered.rmsV);
+    const passed = Math.abs(rmsRatio - 1.5) < 0.01 && rxGainSim.metrics.correlation > 0.999;
+    results.push({
+      id: 'SSB-29',
+      name: 'Coherent Receiver Gain Controls (G_mult, G_out, f_LO)',
+      category: 'Receiver · Coherent',
+      inputParams: 'G_mult=2.0, G_out=1.5 vs baseline G_out=1.0; f_LO = fc',
+      theoretical: 'Recovered amplitude scales by G_out = 1.5× while G_mult is normalized',
+      measured: `RMS_ratio=${rmsRatio.toFixed(4)}, ρ=${rxGainSim.metrics.correlation.toFixed(5)}`,
+      errorDesc: `Δratio=${Math.abs(rmsRatio - 1.5).toExponential(2)}`,
+      acceptanceCriteria: '|RMS_ratio − 1.50| < 0.01 and ρ > 0.999',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // SSB-30: Pilot-Assisted PLL Carrier Recovery under Phase & Frequency Drift
+  {
+    const pllSim = simulateSsbSc({
+      ...BASE_SSB_TEST_PARAMS,
+      durationSec: 0.12,
+      crSimulationDurationSec: 0.12,
+      pilotEnabled: true,
+      pilotAmplitude: 0.45,
+      carrierRecoveryMode: 'pilot-pll',
+      channelMode: 'impaired',
+      channelPhaseDisturbanceDeg: 45,
+      channelFreqOffsetHz: 18,
+      crInitPhaseDeg: 30,
+      crLoopBandwidthHz: 24,
+      crDampingFactor: 0.85,
+      crPilotBpfBandwidthHz: 140,
+    });
+    const cr = pllSim.carrierRecoveryStage;
+    const passed =
+      cr.diagnostics.pilotDetected &&
+      cr.diagnostics.lockStatus === 'LOCKED' &&
+      Math.abs(cr.diagnostics.residualFreqErrHz) < 5.0 &&
+      cr.metrics.correlation > 0.95;
+    results.push({
+      id: 'SSB-30',
+      name: 'Pilot-Assisted PLL Carrier Recovery under Phase & Frequency Drift',
+      category: 'Receiver · Carrier Recovery',
+      inputParams: 'Pilot A=0.45 V, Δθ_ch=45°, Δf_ch=18 Hz, crInitPhaseDeg=30°, fn=24 Hz',
+      theoretical: 'Pilot PLL locks to fc+18 Hz, tracks phase, and recovers m(t) with ρ > 0.95',
+      measured: `Status=${cr.diagnostics.lockStatus}, f_NCO=${cr.diagnostics.estimatedFreqHz.toFixed(1)} Hz (Δf=${cr.diagnostics.residualFreqErrHz.toFixed(2)} Hz), ρ=${cr.metrics.correlation.toFixed(4)}`,
+      errorDesc: `φ_ss=${cr.diagnostics.steadyStatePhaseErrDeg.toFixed(1)}°`,
+      acceptanceCriteria: 'LOCKED status, |Δf_res| < 5 Hz, pilotDetected=true, ρ > 0.95',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // SSB-31: Suppressed-Carrier Recovery Diagnostics & Limitation Notice
+  {
+    const scSim = simulateSsbSc({
+      ...BASE_SSB_TEST_PARAMS,
+      durationSec: 0.08,
+      crSimulationDurationSec: 0.08,
+      pilotEnabled: false,
+      carrierRecoveryMode: 'suppressed-carrier',
+      channelFreqOffsetHz: 12,
+    });
+    const cr = scSim.carrierRecoveryStage;
+    const passed =
+      !cr.diagnostics.pilotDetected &&
+      cr.diagnostics.lockStatus !== 'LOCKED' &&
+      cr.diagnostics.limitationNote.length > 40 &&
+      Number.isFinite(cr.diagnostics.estimatedFreqHz) &&
+      Number.isFinite(cr.metrics.rmseV);
+    results.push({
+      id: 'SSB-31',
+      name: 'Suppressed-Carrier SSB Recovery Behavior & Limitation Diagnostics',
+      category: 'Receiver · Carrier Recovery',
+      inputParams: 'pilotEnabled=false, carrierRecoveryMode=suppressed-carrier',
+      theoretical: 'Reports pilotDetected=false, non-LOCKED status & explicit ambiguity note',
+      measured: `Status=${cr.diagnostics.lockStatus}, f_NCO=${cr.diagnostics.estimatedFreqHz.toFixed(1)} Hz, pilot=${cr.diagnostics.pilotDetected}`,
+      errorDesc: `φ_std=${cr.diagnostics.steadyStatePhaseStdDeg.toFixed(1)}°`,
+      acceptanceCriteria: 'Finite traces, pilotDetected=false & diagnostic limitation populated',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // SSB-32: USB vs. LSB Comparative Parity
+  {
+    const cmp = basePsUsb.usbVsLsbComparison;
+    const pDiff = Math.abs(cmp.usb.measuredPowerW - cmp.lsb.measuredPowerW);
+    const passed =
+      cmp.usb.correlation > 0.999 &&
+      cmp.lsb.correlation > 0.999 &&
+      cmp.usb.sidebandSuppressionDb > 60 &&
+      cmp.lsb.sidebandSuppressionDb > 60 &&
+      pDiff < 0.01 &&
+      basePsUsb.metrics.bandwidthReductionPct === 50;
+    results.push({
+      id: 'SSB-32',
+      name: 'USB vs. LSB Comparative Parity & 50% Bandwidth Efficiency',
+      category: 'Receiver · Comparison',
+      inputParams: 'Equal TX/Channel/RX settings comparing USB vs LSB side-by-side',
+      theoretical: 'Both USB and LSB achieve ρ > 0.999, > 60 dB suppression, B_SSB = 0.5 B_DSB',
+      measured: `USB ρ=${cmp.usb.correlation.toFixed(5)} (${cmp.usb.sidebandSuppressionDb.toFixed(1)} dB) | LSB ρ=${cmp.lsb.correlation.toFixed(5)} (${cmp.lsb.sidebandSuppressionDb.toFixed(1)} dB)`,
+      errorDesc: `|P_USB − P_LSB|=${pDiff.toExponential(2)} W`,
+      acceptanceCriteria: 'ρ_USB > 0.999, ρ_LSB > 0.999, |P_USB − P_LSB| < 0.01 W',
       status: passed ? 'PASS' : 'FAIL',
       passed,
     });
