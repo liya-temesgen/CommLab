@@ -75,7 +75,7 @@ export interface InteractiveDftBin {
   included: boolean;
 }
 
-export type DftFilterPreset = 'all' | 'lowpass' | 'highpass' | 'bandpass' | 'top-k' | 'custom';
+export type DftFilterPreset = 'all' | 'lowpass' | 'highpass' | 'bandpass' | 'bandstop' | 'top-k' | 'custom';
 
 export interface InteractiveDftConfig {
   preset: DftFilterPreset;
@@ -100,6 +100,8 @@ export interface InteractiveDftResult {
   reconstructed: number[];
   errorSignal: number[];
   rmse: number;
+  mse: number;
+  maxAbsError: number;
   snrDb: number;
   correlation: number;
   activeBinCount: number;
@@ -734,6 +736,8 @@ export function computeInteractiveDftAnalysis(
       reconstructed: [],
       errorSignal: [],
       rmse: 0,
+      mse: 0,
+      maxAbsError: 0,
       snrDb: 96,
       correlation: 1,
       activeBinCount: 0,
@@ -793,6 +797,10 @@ export function computeInteractiveDftAnalysis(
       inc = freqHz >= config.lowCutoffHz;
     } else if (config.preset === 'bandpass') {
       inc = freqHz >= config.lowCutoffHz && freqHz <= Math.max(config.lowCutoffHz, config.highCutoffHz);
+    } else if (config.preset === 'bandstop') {
+      const fLo = Math.min(config.lowCutoffHz, config.highCutoffHz);
+      const fHi = Math.max(config.lowCutoffHz, config.highCutoffHz);
+      inc = !(freqHz >= fLo && freqHz <= fHi);
     } else if (config.preset === 'top-k' && topKAllowed) {
       inc = topKAllowed.has(k);
     } else if (config.preset === 'custom') {
@@ -882,10 +890,17 @@ export function computeInteractiveDftAnalysis(
     varO += doV * doV;
     varR += drV * drV;
   }
-  const rmse = Math.sqrt(sumSqErr / L);
+  const mse = sumSqErr / L;
+  const rmse = Math.sqrt(mse);
   const snrDb = sumSqErr > 1e-16 && sumSqOrig > 0 ? 10 * Math.log10(sumSqOrig / sumSqErr) : 96;
   const denom = Math.sqrt(varO * varR);
   const correlation = denom > 1e-12 ? cov / denom : 1;
+
+  let maxAbsError = 0;
+  for (let i = 0; i < L; i++) {
+    const absE = Math.abs(errorSignal[i]);
+    if (absE > maxAbsError) maxAbsError = absE;
+  }
 
   return {
     fftSize,
@@ -902,6 +917,8 @@ export function computeInteractiveDftAnalysis(
     reconstructed,
     errorSignal,
     rmse,
+    mse,
+    maxAbsError,
     snrDb,
     correlation,
     activeBinCount,

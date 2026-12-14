@@ -1,6 +1,6 @@
 import { runAmLabTestSuite } from '../src/dsp/amTests';
 import { runContinuousTimeTestSuite } from '../src/dsp/continuousTimeTests';
-import { runDsbFullTestSuite } from '../src/dsp/dsbScTests';
+import { runDsbScTestSuite } from '../src/dsp/dsbScTests';
 import { runFmTestSuite } from '../src/dsp/fmTests';
 import { runMultimediaTestSuite } from '../src/dsp/multimediaTests';
 import { runPmTestSuite } from '../src/dsp/pmTests';
@@ -9,7 +9,7 @@ import { runMathVerificationSuite } from '../src/dsp/verification';
 
 const [multimediaRows, dsbRows] = await Promise.all([
   runMultimediaTestSuite(),
-  runDsbFullTestSuite(),
+  runDsbScTestSuite(),
 ]);
 
 const suites = [
