@@ -8,7 +8,6 @@ import { FmLab } from './labs/FmLab';
 import { PmLab } from './labs/PmLab';
 import { SignalGeneratorLab } from './labs/SignalGeneratorLab';
 import { SsbScLab } from './labs/SsbScLab';
-import { TheoryAndHelpView } from './labs/TheoryAndHelpView';
 
 const NAV_ITEMS: { id: ActiveRoute; label: string }[] = [
   { id: 'dashboard', label: 'Dashboard' },
@@ -19,7 +18,6 @@ const NAV_ITEMS: { id: ActiveRoute; label: string }[] = [
   { id: 'pm', label: 'PM' },
   { id: 'fm', label: 'FM' },
   { id: 'comparison', label: 'Compare Lab' },
-  { id: 'theory', label: 'Theory & Tests' },
 ];
 
 export default function App() {
@@ -69,7 +67,7 @@ export default function App() {
             })}
           </nav>
 
-          {/* Zone 3: Theme Toggle + Primary Action */}
+          {/* Zone 3: Theme Toggle */}
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
@@ -90,14 +88,6 @@ export default function App() {
                 </>
               )}
             </button>
-
-            <button
-              type="button"
-              onClick={() => setRoute(route === 'theory' ? 'signals' : 'theory')}
-              className="hidden lg:inline-flex items-center rounded-md bg-gradient-to-r from-[#0284C7] to-[#4F46E5] px-4 py-1.5 text-xs font-semibold text-white shadow-sm hover:shadow-[0_0_14px_rgba(14,165,233,0.4)] dark:from-sky-500 dark:to-indigo-500 dark:hover:shadow-[0_0_16px_rgba(56,189,248,0.45)] transition-all whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              {route === 'theory' ? 'Signals Lab' : 'Theory & Tests'}
-            </button>
           </div>
         </div>
       </header>
@@ -112,7 +102,6 @@ export default function App() {
         {route === 'pm' && <PmLab />}
         {route === 'fm' && <FmLab />}
         {route === 'comparison' && <ExperimentComparisonLab />}
-        {route === 'theory' && <TheoryAndHelpView />}
       </main>
 
       {/* Quiet Footer */}
