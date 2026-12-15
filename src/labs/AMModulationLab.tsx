@@ -6,6 +6,14 @@ import {
   AmSamplingStagePanel,
   AmTransmitterStagePanel,
 } from '../components/AmPipelineStagePanels';
+import {
+  AmLinkBudgetControls,
+  AmLinkBudgetResultsPanel,
+} from '../components/AmLinkBudgetPanel';
+import {
+  AmNoiseFigureControls,
+  AmNoiseFigureResultsPanel,
+} from '../components/AmNoiseFigurePanel';
 import { AmSuperhetReceiverPanel } from '../components/AmSuperhetReceiverPanel';
 import { ChannelControlsCard } from '../components/ChannelControlsCard';
 import { ControlSlider } from '../components/ControlSlider';
@@ -37,6 +45,14 @@ import {
   type AmSamplingMode,
   type MathMessageWaveform,
 } from '../dsp/amEndToEnd';
+import {
+  computeLinkBudget,
+  computeNoiseFigureAnalysis,
+  createDefaultLinkBudgetConfig,
+  createDefaultNoiseFigureConfig,
+  type LinkBudgetConfig,
+  type NoiseFigureConfig,
+} from '../dsp/amRfAnalysis';
 import { computePerformanceComparison } from '../dsp/performance';
 import { createNotTestedAmReport, runAmLabTestSuite } from '../dsp/amTests';
 import {
@@ -77,6 +93,8 @@ type AmPipelineTab =
   | 'sampling'
   | 'channel'
   | 'receiver'
+  | 'link-budget'
+  | 'noise-figure'
   | 'tests';
 
 export function AMModulationLab() {
@@ -93,6 +111,17 @@ export function AMModulationLab() {
     createDefaultAmEndToEndConfig('math')
   );
   const [activeTab, setActiveTab] = useState<AmPipelineTab>('tx');
+  const [linkBudgetConfig, setLinkBudgetConfig] = useState<LinkBudgetConfig>(() =>
+    createDefaultLinkBudgetConfig(createDefaultAmEndToEndConfig('math').tx.carrierFrequencyHz)
+  );
+  const [noiseFigureConfig, setNoiseFigureConfig] = useState<NoiseFigureConfig>(() => {
+    const def = createDefaultAmEndToEndConfig('math');
+    return createDefaultNoiseFigureConfig(
+      def.receiver.method === 'superhet'
+        ? def.receiver.superhet.ifBandwidthHz
+        : def.receiver.envelope.lpfCutoffHz
+    );
+  });
 
   // Audio Input State (full duration end-to-end processing)
   const [audioData, setAudioData] = useState<MultiChannelAudioData>(() =>
@@ -693,6 +722,69 @@ export function AMModulationLab() {
   const fc = config.tx.carrierFrequencyHz;
   const fNyquistMin = 2 * e2e.stage2Sampling.fMaxSignalHz;
 
+  // Independent RF Link Budget & Noise Figure Analysis (reads TX fc, RX BW; never alters DSP stages)
+  const effectiveLinkBudgetConfig = useMemo<LinkBudgetConfig>(() => {
+    if (!linkBudgetConfig.syncTxCarrierFreq) return linkBudgetConfig;
+    const txFc = effectiveConfig.tx.carrierFrequencyHz;
+    return {
+      ...linkBudgetConfig,
+      carrierFreqHz: txFc,
+      carrierFreqUnit: txFc >= 1e6 ? 'MHz' : txFc >= 1e3 ? 'kHz' : 'Hz',
+    };
+  }, [linkBudgetConfig, effectiveConfig.tx.carrierFrequencyHz]);
+
+  const linkBudgetResult = useMemo(
+    () => computeLinkBudget(effectiveLinkBudgetConfig),
+    [effectiveLinkBudgetConfig]
+  );
+
+  const amRxBandwidthInfo = useMemo(() => {
+    if (effectiveConfig.receiver.method === 'superhet') {
+      return {
+        bwHz: effectiveConfig.receiver.superhet.ifBandwidthHz,
+        label: 'Superhet IF BW',
+      };
+    }
+    return {
+      bwHz: effectiveConfig.receiver.envelope.lpfCutoffHz,
+      label: 'Envelope LPF Cutoff',
+    };
+  }, [effectiveConfig.receiver]);
+
+  const superhetCascadedNfDb = useMemo(() => {
+    if (effectiveConfig.receiver.method !== 'superhet') return null;
+    const sh = effectiveConfig.receiver.superhet;
+    const f1 = Math.pow(10, Math.max(0, sh.lnaNoiseFigureDb) / 10);
+    const g1 = Math.pow(10, sh.lnaGainDb / 10);
+    const f2 = Math.pow(10, Math.max(0, sh.mixerNoiseFigureDb) / 10);
+    const g2 = Math.pow(10, sh.mixerConversionGainDb / 10);
+    const f3 = Math.pow(10, Math.max(0, sh.ifAmpNoiseFigureDb) / 10);
+    const fTotal =
+      f1 +
+      (f2 - 1) / Math.max(1e-6, g1) +
+      (f3 - 1) / Math.max(1e-6, g1 * g2);
+    return 10 * Math.log10(Math.max(1, fTotal));
+  }, [effectiveConfig.receiver]);
+
+  const effectiveNoiseFigureConfig = useMemo<NoiseFigureConfig>(() => {
+    if (!noiseFigureConfig.syncRxBandwidth) return noiseFigureConfig;
+    const rxBw = Math.max(1, amRxBandwidthInfo.bwHz);
+    return {
+      ...noiseFigureConfig,
+      bandwidthHz: rxBw,
+      bandwidthUnit: rxBw >= 1e6 ? 'MHz' : rxBw >= 1e3 ? 'kHz' : 'Hz',
+    };
+  }, [noiseFigureConfig, amRxBandwidthInfo.bwHz]);
+
+  const noiseFigureResult = useMemo(
+    () =>
+      computeNoiseFigureAnalysis(
+        effectiveNoiseFigureConfig,
+        linkBudgetResult.receivedPowerDbm
+      ),
+    [effectiveNoiseFigureConfig, linkBudgetResult.receivedPowerDbm]
+  );
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -726,9 +818,18 @@ export function AMModulationLab() {
           <button
             type="button"
             onClick={() => {
+              const def = createDefaultAmEndToEndConfig('math');
               setInputSource('math');
               setMathMode('classic');
-              setConfig(createDefaultAmEndToEndConfig('math'));
+              setConfig(def);
+              setLinkBudgetConfig(createDefaultLinkBudgetConfig(def.tx.carrierFrequencyHz));
+              setNoiseFigureConfig(
+                createDefaultNoiseFigureConfig(
+                  def.receiver.method === 'superhet'
+                    ? def.receiver.superhet.ifBandwidthHz
+                    : def.receiver.envelope.lpfCutoffHz
+                )
+              );
             }}
             className="flex items-center gap-1.5 rounded-md border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#1B263B] whitespace-nowrap shrink-0"
           >
@@ -745,6 +846,8 @@ export function AMModulationLab() {
           {activeTab === 'sampling' && 'Stage 2: Sampling (Fed by AM Transmitter Output)'}
           {activeTab === 'channel' && 'Stage 3: Communication Channel (Fed by AM Transmitter Output)'}
           {activeTab === 'receiver' && 'Stage 4: Receiver System (Fed by Communication Channel Output)'}
+          {activeTab === 'link-budget' && 'RF Analysis: Link Budget Analyzer (FSPL, Power Cascade & Margin)'}
+          {activeTab === 'noise-figure' && 'RF Analysis: Noise Figure Analyzer (Thermal Noise, Floor & SNR)'}
           {activeTab === 'tests' && 'Automated AM Verification Suite'}
         </div>
 
@@ -755,6 +858,8 @@ export function AMModulationLab() {
               { id: 'sampling', label: '2. Sampling' },
               { id: 'channel', label: '3. Communication Channel' },
               { id: 'receiver', label: '4. Receiver System' },
+              { id: 'link-budget', label: 'Link Budget' },
+              { id: 'noise-figure', label: 'Noise Figure' },
               { id: 'tests', label: `Test Suite (${testRows.length})` },
             ] as { id: AmPipelineTab; label: string }[]
           ).map((tab) => (
@@ -1586,9 +1691,29 @@ export function AMModulationLab() {
             </div>
           )}
 
+          {activeTab === 'link-budget' && (
+            <AmLinkBudgetControls
+              config={effectiveLinkBudgetConfig}
+              onChange={setLinkBudgetConfig}
+              txCarrierFreqHz={effectiveConfig.tx.carrierFrequencyHz}
+              txMeasuredPowerW={e2e.stage1Tx.stats.transmitted.meanPowerW}
+            />
+          )}
+
+          {activeTab === 'noise-figure' && (
+            <AmNoiseFigureControls
+              config={effectiveNoiseFigureConfig}
+              onChange={setNoiseFigureConfig}
+              linkedRxPowerDbm={linkBudgetResult.receivedPowerDbm}
+              amRxBandwidthHz={amRxBandwidthInfo.bwHz}
+              amRxBandwidthLabel={amRxBandwidthInfo.label}
+              superhetCascadedNfDb={superhetCascadedNfDb}
+            />
+          )}
+
           {/* Active Signal Flow Summary */}
           <div
-            className={`space-y-1.5 text-[11px] text-slate-600 ${
+            className={`space-y-1.5 text-[11px] text-slate-600 dark:text-slate-400 ${
               activeTab === 'tests' ? '' : 'border-t border-slate-100 dark:border-slate-700/50 pt-3'
             }`}
           >
@@ -1610,6 +1735,31 @@ export function AMModulationLab() {
               </div>
               <div>
                 {'   '}└─ 4. RX (← Ch): {config.receiver.method === 'envelope' ? 'Envelope RC' : '9-Stage Superhet'} (ρ={e2e.metrics.correlation.toFixed(3)})
+              </div>
+            </div>
+
+            <div className="pt-2 border-t border-slate-100 dark:border-slate-700/50 space-y-1">
+              <div className="font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Connected RF Analysis Tools
+              </div>
+              <div className="font-mono space-y-0.5 text-[10px]">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('link-budget')}
+                  className="block w-full text-left hover:text-blue-700 dark:hover:text-sky-300"
+                >
+                  • Link Budget: Pr={linkBudgetResult.receivedPowerDbm.toFixed(1)} dBm · Margin{' '}
+                  {linkBudgetResult.linkMarginDb >= 0 ? '+' : ''}
+                  {linkBudgetResult.linkMarginDb.toFixed(1)} dB ({linkBudgetResult.linkStatus})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('noise-figure')}
+                  className="block w-full text-left hover:text-blue-700 dark:hover:text-sky-300"
+                >
+                  • Noise Figure: NF={noiseFigureResult.noiseFigureDb.toFixed(1)} dB · SNR_out=
+                  {noiseFigureResult.snrOutDb.toFixed(1)} dB
+                </button>
               </div>
             </div>
           </div>
@@ -1796,6 +1946,30 @@ export function AMModulationLab() {
                 </>
               )}
             </div>
+          )}
+
+          {activeTab === 'link-budget' && (
+            <AmLinkBudgetResultsPanel
+              result={linkBudgetResult}
+              config={effectiveLinkBudgetConfig}
+              onJumpToNoiseFigure={() => setActiveTab('noise-figure')}
+            />
+          )}
+
+          {activeTab === 'noise-figure' && (
+            <AmNoiseFigureResultsPanel
+              result={noiseFigureResult}
+              config={effectiveNoiseFigureConfig}
+              channelAwgnEnabled={
+                effectiveConfig.channel.mode === 'impaired' &&
+                effectiveConfig.channel.noiseEnabled
+              }
+              channelThermalEnabled={
+                effectiveConfig.channel.mode === 'impaired' &&
+                Boolean(effectiveConfig.channel.thermalNoiseEnabled)
+              }
+              onJumpToLinkBudget={() => setActiveTab('link-budget')}
+            />
           )}
 
           {activeTab === 'tests' && (
