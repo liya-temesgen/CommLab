@@ -208,6 +208,9 @@ export interface AmEnvelopeReceiverStageResult {
   envelopeCapOut: Float64Array; // RC capacitor discharge voltage
   lpfRecovered: Float64Array; // baseband filtered + DC removed & scaled
   recoveredMessage: Float64Array;
+  diodeConductingMask: Uint8Array; // 1 when conditionedInput > V_gamma, else 0
+  capacitorChargingMask: Uint8Array; // 1 when diode charges capacitor, 0 during RC decay
+  diodeConductionPct: number;
   rOhms: number;
   cMicroFarads: number;
   tauSec: number;
@@ -975,26 +978,36 @@ export function runAmEnvelopeDetectorStage(
 
   // Step 1: Half-Wave Diode Rectifier with threshold V_gamma
   const rectified = new Float64Array(N);
+  const diodeConductingMask = new Uint8Array(N);
+  let conductCount = 0;
   let maxConductionV = 0;
   for (let i = 0; i < N; i++) {
-    const v = Math.max(0, conditionedInput[i] - vGamma);
+    const conducting = conditionedInput[i] > vGamma;
+    const v = conducting ? conditionedInput[i] - vGamma : 0;
     rectified[i] = v;
+    diodeConductingMask[i] = conducting ? 1 : 0;
+    if (conducting) conductCount++;
     if (v > maxConductionV) maxConductionV = v;
   }
+  const diodeConductionPct = N > 0 ? (conductCount / N) * 100 : 0;
 
   // Step 2: RC Peak Detector ODE (fast diode charging via R_s=25 Ohm, exponential decay R*C)
   const envelopeCapOut = new Float64Array(N);
+  const capacitorChargingMask = new Uint8Array(N);
   const rDiodeSeries = 25;
   const alphaCharge = 1 - Math.exp(-dt / Math.max(1e-8, rDiodeSeries * cFarads));
   const decay = Math.exp(-dt / tauSec);
   let vCap = rectified[0];
   envelopeCapOut[0] = vCap;
+  capacitorChargingMask[0] = rectified[0] > 0 ? 1 : 0;
   for (let i = 1; i < N; i++) {
     const vR = rectified[i];
     if (vR > vCap) {
       vCap = vCap + alphaCharge * (vR - vCap);
+      capacitorChargingMask[i] = 1;
     } else {
       vCap = vCap * decay;
+      capacitorChargingMask[i] = 0;
     }
     envelopeCapOut[i] = vCap;
   }
@@ -1061,6 +1074,9 @@ export function runAmEnvelopeDetectorStage(
     envelopeCapOut,
     lpfRecovered,
     recoveredMessage,
+    diodeConductingMask,
+    capacitorChargingMask,
+    diodeConductionPct,
     rOhms,
     cMicroFarads,
     tauSec,
@@ -1845,7 +1861,7 @@ export function createDefaultAmEndToEndConfig(
     },
     sampling: {
       enabled: true,
-      samplingRateHz: 1600,
+      samplingRateHz: 1700, // Exact 2x Nyquist = 2 * 2*(400 + 25) Hz
       durationSec: 0.16,
       samplingPhaseDeg: 0,
       samplingMode: 'instantaneous',
@@ -2083,3 +2099,151 @@ export function buildSyncedSuperhetParamsForMedia(
     noiseSeed: config.channel.noiseSeed,
   };
 }
+
+export interface AmReceiverComparisonBranch {
+  label: string;
+  recoveredMessage: Float64Array;
+  rmseV: number;
+  outputSnrDb: number;
+  correlation: number;
+  peakAbsErrorV: number;
+}
+
+export interface AmEnvelopeVsSuperhetComparison {
+  tInternal: Float64Array;
+  originalMessage: Float64Array;
+  envelope: AmReceiverComparisonBranch & {
+    rcCondition: AmEnvelopeReceiverStageResult['rcCondition'];
+    rcDiagnosticText: string;
+    tauMs: number;
+    diodeConductionPct: number;
+  };
+  superhet: AmReceiverComparisonBranch & {
+    detectorUsed: string;
+    cascadedNoiseFigureDb: number;
+    thermalSensitivityDbm: number;
+    rfImageRejectionDb: number;
+    ifAdjacentRejectionDb: number;
+  };
+  differenceWaveform: Float64Array;
+  snrAdvantageSuperhetDb: number;
+  corrAdvantageSuperhet: number;
+  summaryNote: string;
+}
+
+/**
+ * Runs BOTH the Envelope Detector and the 9-Stage Superheterodyne Receiver on the
+ * exact same Stage 1 TX + Stage 3 Channel output so their demodulation fidelity,
+ * noise resilience, and overmodulation behavior can be compared apples-to-apples.
+ */
+export function runAmEnvelopeVsSuperhetComparison(
+  stage1Tx: AmTransmitterStageResult,
+  stage3Channel: AmChannelStageResult,
+  config: AmEndToEndConfig
+): AmEnvelopeVsSuperhetComparison {
+  const rxMeta = buildReceiverMetadataFromTx(stage1Tx, config.tx);
+  const envRes = runAmEnvelopeDetectorStage(stage3Channel, rxMeta, config.receiver.envelope);
+  const shRes = runAmSuperhetReceiverOnStage3(stage3Channel, rxMeta, config.receiver.superhet, {
+    message: stage1Tx.message,
+    transmitted: stage1Tx.transmitted,
+    messageSpectrum: stage1Tx.spectra.message,
+    txSpectrum: stage1Tx.spectra.transmitted,
+  });
+
+  const envPerf = computePerformanceComparison(stage1Tx.message, envRes.recoveredMessage, 0.05);
+  const shRecovered = Float64Array.from(shRes.superhet.recoveredOutput);
+  const shPerf = computePerformanceComparison(stage1Tx.message, shRecovered, 0.05);
+
+  const N = stage1Tx.message.length;
+  const differenceWaveform = new Float64Array(N);
+  for (let i = 0; i < N; i++) {
+    differenceWaveform[i] = shRecovered[i] - envRes.recoveredMessage[i];
+  }
+
+  const snrAdvantageSuperhetDb = shPerf.outputSnrDb - envPerf.outputSnrDb;
+  const corrAdvantageSuperhet = shPerf.correlation - envPerf.correlation;
+
+  let summaryNote = '';
+  if (stage1Tx.effectiveModIndex > 1.02 && config.receiver.superhet.amDetectorType === 'coherent') {
+    summaryNote = `Overmodulation (μ_eff = ${stage1Tx.effectiveModIndex.toFixed(2)} > 1.0): Envelope detector rectifies negative envelope reversals (ρ = ${envPerf.correlation.toFixed(3)}), while Coherent Superhet preserves phase polarity (ρ = ${shPerf.correlation.toFixed(3)}).`;
+  } else if (Math.abs(snrAdvantageSuperhetDb) < 0.75 && Math.abs(corrAdvantageSuperhet) < 0.005) {
+    summaryNote = `High-SNR linear regime: both Envelope (ρ = ${envPerf.correlation.toFixed(4)}) and Superheterodyne (ρ = ${shPerf.correlation.toFixed(4)}) recover m(t) closely.`;
+  } else if (snrAdvantageSuperhetDb > 0) {
+    summaryNote = `Superheterodyne outperforms Envelope by +${snrAdvantageSuperhetDb.toFixed(2)} dB SNR (Δρ = ${corrAdvantageSuperhet >= 0 ? '+' : ''}${corrAdvantageSuperhet.toFixed(4)}) thanks to narrowband IF selectivity and coherent/low-threshold detection.`;
+  } else {
+    summaryNote = `Envelope Detector leads by +${Math.abs(snrAdvantageSuperhetDb).toFixed(2)} dB in this configuration (check Superhet LO phase offset, IF filter bandwidth, or audio gain).`;
+  }
+
+  return {
+    tInternal: stage1Tx.tInternal,
+    originalMessage: stage1Tx.message,
+    envelope: {
+      label: `Envelope Detector (τ = ${envRes.tauMs.toFixed(2)} ms, Vγ = ${envRes.diodeThresholdV.toFixed(2)} V)`,
+      recoveredMessage: envRes.recoveredMessage,
+      rmseV: envPerf.rmse,
+      outputSnrDb: envPerf.outputSnrDb,
+      correlation: envPerf.correlation,
+      peakAbsErrorV: envPerf.peakError,
+      rcCondition: envRes.rcCondition,
+      rcDiagnosticText: envRes.rcDiagnosticText,
+      tauMs: envRes.tauMs,
+      diodeConductionPct: envRes.diodeConductionPct,
+    },
+    superhet: {
+      label: `9-Stage Superheterodyne (${shRes.superhet.metrics.detectorUsed})`,
+      recoveredMessage: shRecovered,
+      rmseV: shPerf.rmse,
+      outputSnrDb: shPerf.outputSnrDb,
+      correlation: shPerf.correlation,
+      peakAbsErrorV: shPerf.peakError,
+      detectorUsed: shRes.superhet.metrics.detectorUsed,
+      cascadedNoiseFigureDb: shRes.superhet.metrics.cascadedNoiseFigureDb,
+      thermalSensitivityDbm: shRes.superhet.metrics.thermalSensitivityDbm,
+      rfImageRejectionDb: shRes.superhet.metrics.rfImageRejectionDb,
+      ifAdjacentRejectionDb: shRes.superhet.metrics.ifAdjacentRejectionDb,
+    },
+    differenceWaveform,
+    snrAdvantageSuperhetDb,
+    corrAdvantageSuperhet,
+    summaryNote,
+  };
+}
+
+export interface AmSamplingMethodComparisonRow {
+  method: ReconstructionMethod;
+  label: string;
+  reconstructed: Float64Array;
+  rmseV: number;
+  correlation: number;
+}
+
+/**
+ * Evaluates Sinc, Linear, and Zero-Order Hold (ZOH) reconstruction on the exact same
+ * Stage 2 discrete sample sequence s[n] for apples-to-apples DAC comparison.
+ */
+export function compareAmSamplingReconstructions(
+  stage1: AmTransmitterStageResult,
+  txConfig: AmTransmitterConfig,
+  samplingConfig: AmSamplingStageConfig
+): AmSamplingMethodComparisonRow[] {
+  const methods: Array<{ method: ReconstructionMethod; label: string }> = [
+    { method: 'sinc', label: 'Idealized Sinc LPF' },
+    { method: 'linear', label: 'Linear Interpolation' },
+    { method: 'zoh', label: 'Zero-Order Hold (ZOH)' },
+  ];
+  return methods.map((m) => {
+    const res = runAmSamplingStage(stage1, txConfig, {
+      ...samplingConfig,
+      enabled: true,
+      reconstructionMethod: m.method,
+    });
+    return {
+      method: m.method,
+      label: m.label,
+      reconstructed: res.reconstructedPreview,
+      rmseV: res.reconstructionRmseV,
+      correlation: res.reconstructionCorrelation,
+    };
+  });
+}
+

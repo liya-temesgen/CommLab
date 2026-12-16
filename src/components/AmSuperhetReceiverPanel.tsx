@@ -407,6 +407,105 @@ export function AmSuperhetReceiverPanel({
     result.ifResponseMag,
   ]);
 
+  const measuredStageGainDb = useMemo(() => {
+    let pIn = 0;
+    let pOut = 0;
+    const len = Math.min(stageInWave.length, stageOutWave.length);
+    for (let i = 0; i < len; i++) {
+      pIn += stageInWave[i] * stageInWave[i];
+      pOut += stageOutWave[i] * stageOutWave[i];
+    }
+    if (pIn <= 1e-18 || pOut <= 1e-18) return null;
+    return 10 * Math.log10(pOut / pIn);
+  }, [stageInWave, stageOutWave]);
+
+  const freqMapData = useMemo<Data[]>(() => {
+    const fMaxMap = Math.max(m.sumFreqHz * 1.08, m.imageFreqHz * 1.1, m.rfFreqHz * 1.5, 400);
+    const tones = [
+      { label: `IF (${m.ifActualFreqHz.toFixed(0)} Hz)`, f: m.ifActualFreqHz, h: 0.9, color: '#059669' },
+      { label: `RF Desired (${m.rfFreqHz.toFixed(0)} Hz)`, f: m.rfFreqHz, h: 1.0, color: '#0284c7' },
+      { label: `LO (${m.loActualFreqHz.toFixed(0)} Hz)`, f: m.loActualFreqHz, h: 0.95, color: '#7c3aed' },
+      { label: `Image (${m.imageFreqHz.toFixed(0)} Hz)`, f: m.imageFreqHz, h: 0.72, color: '#dc2626' },
+      { label: `Mixer Sum (${m.sumFreqHz.toFixed(0)} Hz)`, f: m.sumFreqHz, h: 0.55, color: '#ea580c' },
+    ];
+    const traces: Data[] = tones.map((t) => ({
+      x: [t.f, t.f],
+      y: [0, t.h],
+      type: 'scatter',
+      mode: 'lines+markers',
+      name: t.label,
+      line: { color: t.color, width: 2.5 },
+      marker: { color: t.color, size: 7 },
+    }));
+    const rfPtsX: number[] = [];
+    const rfPtsY: number[] = [];
+    for (let i = 0; i < result.rfResponseFreqsHz.length; i++) {
+      if (result.rfResponseFreqsHz[i] <= fMaxMap) {
+        rfPtsX.push(result.rfResponseFreqsHz[i]);
+        rfPtsY.push(result.rfResponseMag[i]);
+      }
+    }
+    if (rfPtsX.length > 0) {
+      traces.push({
+        x: rfPtsX,
+        y: rfPtsY,
+        type: 'scatter',
+        mode: 'lines',
+        name: 'RF Preselector |H_RF(f)|',
+        line: { color: '#0284c7', width: 1.5, dash: 'dot' },
+      });
+    }
+    return traces;
+  }, [m, result.rfResponseFreqsHz, result.rfResponseMag]);
+
+  const loPhaseCurveData = useMemo<Data[]>(() => {
+    const ph: number[] = [];
+    const cosGain: number[] = [];
+    const envGain: number[] = [];
+    for (let deg = -180; deg <= 180; deg += 5) {
+      ph.push(deg);
+      cosGain.push(Math.cos((deg * Math.PI) / 180));
+      envGain.push(1.0);
+    }
+    const curRad = (params.loPhaseDeg * Math.PI) / 180;
+    const curY =
+      params.amDetectorType === 'coherent' ? Math.cos(curRad) : 1.0;
+    return [
+      {
+        x: ph,
+        y: cosGain,
+        type: 'scatter',
+        mode: 'lines',
+        name: 'Coherent Gain cos(Δφ)',
+        line: { color: '#0284c7', width: 2.2 },
+      },
+      {
+        x: ph,
+        y: envGain,
+        type: 'scatter',
+        mode: 'lines',
+        name: 'Envelope Detector Gain (Phase-Insensitive)',
+        line: { color: '#059669', width: 1.6, dash: 'dash' },
+      },
+      {
+        x: [-90, 90],
+        y: [0, 0],
+        type: 'scatter',
+        mode: 'markers',
+        name: 'Quadrature Null (±90°)',
+        marker: { color: '#dc2626', size: 9, symbol: 'x' },
+      },
+      {
+        x: [params.loPhaseDeg],
+        y: [curY],
+        type: 'scatter',
+        mode: 'markers',
+        name: `Active LO Δφ = ${params.loPhaseDeg}°`,
+        marker: { color: '#7c3aed', size: 10 },
+      },
+    ];
+  }, [params.loPhaseDeg, params.amDetectorType]);
+
   const renderStageControls = () => {
     switch (selectedStage) {
       case 1:
@@ -1012,10 +1111,18 @@ export function AmSuperhetReceiverPanel({
             </span>
           </div>
 
-          <div className="grid grid-cols-2 gap-2.5 pt-1 sm:grid-cols-5 font-mono text-[11px] tabular-nums">
+          <div className="grid grid-cols-2 gap-2.5 pt-1 sm:grid-cols-6 font-mono text-[11px] tabular-nums">
             <div className="rounded bg-white dark:bg-[#131C2E] px-2.5 py-1.5 border border-slate-200 dark:border-slate-700/60">
               <div className="text-[10px] text-slate-500 dark:text-slate-400">Conv. Gain</div>
               <div className="font-semibold text-slate-900 dark:text-slate-100">{m.conversionGainDb.toFixed(1)} dB</div>
+            </div>
+            <div className="rounded bg-white dark:bg-[#131C2E] px-2.5 py-1.5 border border-slate-200 dark:border-slate-700/60">
+              <div className="text-[10px] text-slate-500 dark:text-slate-400">Stage ΔP (Meas.)</div>
+              <div className="font-semibold text-blue-700 dark:text-sky-300">
+                {measuredStageGainDb !== null
+                  ? `${measuredStageGainDb >= 0 ? '+' : ''}${measuredStageGainDb.toFixed(2)} dB`
+                  : '—'}
+              </div>
             </div>
             <div className="rounded bg-white dark:bg-[#131C2E] px-2.5 py-1.5 border border-slate-200 dark:border-slate-700/60">
               <div className="text-[10px] text-slate-500 dark:text-slate-400">RF Image Rej.</div>
@@ -1087,6 +1194,46 @@ export function AmSuperhetReceiverPanel({
                 }}
               />
             </div>
+          </div>
+        </div>
+
+        {/* Interactive Frequency Conversion Diagram & LO Phase-Mismatch Sensitivity */}
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-2 pt-2 border-t border-slate-100 dark:border-slate-700/50">
+          <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 space-y-1.5">
+            <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+              Frequency Conversion Map ({params.injectionMode === 'high-side' ? 'High-Side LO = RF + IF' : 'Low-Side LO = RF − IF'})
+            </div>
+            <PlotlyChart
+              height={240}
+              data={freqMapData}
+              layout={{
+                title: { text: `f_IF=${m.ifActualFreqHz.toFixed(0)}, f_RF=${m.rfFreqHz.toFixed(0)}, f_LO=${m.loActualFreqHz.toFixed(0)}, f_img=${m.imageFreqHz.toFixed(0)} Hz` },
+                xaxis: { title: { text: 'Frequency (Hz)' }, rangemode: 'tozero' },
+                yaxis: { title: { text: 'Normalized Marker / |H_RF|' }, range: [0, 1.15] },
+              }}
+            />
+          </div>
+
+          <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 space-y-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-slate-800 dark:text-slate-200">
+                LO Phase-Mismatch Sensitivity (Δφ_LO = {params.loPhaseDeg}°)
+              </span>
+              <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                {params.amDetectorType === 'coherent'
+                  ? `cos(${params.loPhaseDeg}°) = ${Math.cos((params.loPhaseDeg * Math.PI) / 180).toFixed(3)}`
+                  : 'Envelope Mode (Phase-Immune)'}
+              </span>
+            </div>
+            <PlotlyChart
+              height={240}
+              data={loPhaseCurveData}
+              layout={{
+                title: { text: 'Coherent cos(Δφ) Scaling & Quadrature Null (±90°) vs. Envelope' },
+                xaxis: { title: { text: 'LO Phase Offset Δφ (deg)' }, range: [-180, 180] },
+                yaxis: { title: { text: 'Demodulator Amplitude Gain' }, range: [-1.15, 1.2] },
+              }}
+            />
           </div>
         </div>
       </div>

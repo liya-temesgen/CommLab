@@ -37,6 +37,7 @@ export interface ChannelAnalysisPanelProps {
   thermalTheoreticalPowerW?: number;
   thermalNoisePowerDbm?: number;
   thermalNoisePowerW?: number;
+  thermalNoiseEnabled?: boolean;
   awgnPowerW?: number;
   impulsePowerW?: number;
   interferencePowerW?: number;
@@ -94,6 +95,7 @@ export function ChannelAnalysisPanel({
   thermalTheoreticalPowerW,
   thermalNoisePowerDbm,
   thermalNoisePowerW = 0,
+  thermalNoiseEnabled,
   awgnPowerW = 0,
   impulsePowerW = 0,
   interferencePowerW = 0,
@@ -333,20 +335,34 @@ export function ChannelAnalysisPanel({
           </div>
         </div>
 
-        {hasBreakdown && (
+        {hasBreakdown && (() => {
+          const isThermalActive = thermalNoiseEnabled ?? thermalNoisePowerW > 0;
+          return (
           <div className="mt-3 grid grid-cols-2 gap-2.5 border-t border-slate-100 dark:border-slate-700/50 pt-3 sm:grid-cols-4">
-            <div className="rounded border border-orange-100 dark:border-orange-400/25 bg-orange-50/60 dark:bg-orange-500/12 p-2">
-              <div className="text-[10px] font-semibold uppercase tracking-wide text-orange-800 dark:text-orange-300">
-                Thermal (N = kTB)
+            <div
+              className={`rounded border p-2 ${
+                isThermalActive
+                  ? 'border-orange-100 dark:border-orange-400/25 bg-orange-50/60 dark:bg-orange-500/12'
+                  : 'border-slate-200 dark:border-slate-700/60 bg-slate-50/60 dark:bg-[#162033]/70'
+              }`}
+            >
+              <div
+                className={`text-[10px] font-semibold uppercase tracking-wide ${
+                  isThermalActive
+                    ? 'text-orange-800 dark:text-orange-300'
+                    : 'text-slate-500 dark:text-slate-400'
+                }`}
+              >
+                {isThermalActive ? 'Thermal (N = kTB)' : 'Thermal kTB (Inactive)'}
               </div>
               <div className="font-mono text-xs font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
-                {thermalTheoreticalPowerW !== undefined
-                  ? `${thermalTheoreticalPowerW.toExponential(2)} W`
-                  : fmtPower(thermalNoisePowerW)}
+                {isThermalActive ? fmtPower(thermalNoisePowerW) : '0.000 W (Off)'}
               </div>
               {thermalNoisePowerDbm !== undefined && (
                 <div className="font-mono text-[10px] text-slate-600 dark:text-slate-400 tabular-nums">
-                  {thermalNoisePowerDbm.toFixed(1)} dBm · Wave: {fmtPower(thermalNoisePowerW)}
+                  {isThermalActive
+                    ? `${thermalNoisePowerDbm.toFixed(1)} dBm · Theory ${thermalTheoreticalPowerW !== undefined ? thermalTheoreticalPowerW.toExponential(2) : fmtPower(thermalNoisePowerW)} W`
+                    : `Ref kTB: ${thermalTheoreticalPowerW !== undefined ? `${thermalTheoreticalPowerW.toExponential(2)} W` : '—'} (${thermalNoisePowerDbm.toFixed(1)} dBm)`}
                 </div>
               )}
             </div>
@@ -375,7 +391,8 @@ export function ChannelAnalysisPanel({
               </div>
             </div>
           </div>
-        )}
+          );
+        })()}
       </div>
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">

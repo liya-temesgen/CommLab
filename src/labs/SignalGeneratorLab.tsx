@@ -1959,7 +1959,7 @@ export function SignalGeneratorLab() {
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                   }`}
                 >
-                  B. Fourier Series (Periodic)
+                  B. Fourier Series
                 </button>
               </div>
             </div>
@@ -1967,7 +1967,7 @@ export function SignalGeneratorLab() {
             <div className="text-xs text-slate-600 dark:text-slate-400">
               {fourierMode === 'transform'
                 ? 'Continuous spectrum X(f) for finite-energy & general continuous-time signals'
-                : 'Discrete harmonic decomposition (a₀, aₙ, bₙ, Cₙ) for periodic signals'}
+                : 'Discrete harmonic decomposition (a₀, aₙ, bₙ, Cₙ) for periodic signals & finite-segment periodic extensions'}
             </div>
           </div>
 

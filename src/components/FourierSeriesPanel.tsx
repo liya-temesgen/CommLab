@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Data } from 'plotly.js';
-import { FlaskConical, RotateCcw } from 'lucide-react';
+import type { Data, Shape } from 'plotly.js';
+import { FlaskConical, RotateCcw, Sparkles } from 'lucide-react';
 import { ControlSlider } from './ControlSlider';
 import { InputSourceSelector, type LabInputSource } from './MediaInputPanel';
 import { PlotlyChart } from './PlotlyChart';
 import {
+  buildPeriodicExtensionData,
   computeFourierSeries,
   computeSampledFourierSeries,
   DEFAULT_FOURIER_SERIES_PARAMS,
-  reconstructVideoFrameFourierSeries,
   type FourierSeriesParams,
   type FourierSeriesSignalType,
   type FourierSeriesSymmetry,
@@ -22,7 +22,11 @@ import {
   type VideoComponentChoice,
   type VideoExtractionMode,
 } from '../dsp/mediaInputs';
-import { extractPeriodicAudioSegment } from '../dsp/mediaTransforms';
+import {
+  extractDownsampledAudioPreview,
+  extractPeriodicAudioSegment,
+  findBestAudioSegmentStart,
+} from '../dsp/mediaTransforms';
 import { SIGNAL_COLORS, SIGNAL_FILLS } from '../dsp/signalColors';
 
 interface FourierSeriesPanelProps {
@@ -60,6 +64,8 @@ const SYMMETRY_OPTIONS: { id: FourierSeriesSymmetry; label: string }[] = [
   { id: 'odd', label: 'Odd Symmetry (an → 0)' },
 ];
 
+const HARMONIC_PRESETS = [1, 3, 5, 10, 20, 50];
+
 const HARMONIC_PALETTE = [
   '#2563eb',
   '#0d9488',
@@ -68,6 +74,9 @@ const HARMONIC_PALETTE = [
   '#4f46e5',
   '#b45309',
 ];
+
+const NON_PERIODIC_EXPLANATION =
+  'Fourier Series analysis of this non-periodic input is performed on a selected finite segment using periodic extension. The original input is not assumed to be periodic.';
 
 export function FourierSeriesPanel({
   activeInputSource = 'math',
@@ -89,10 +98,18 @@ export function FourierSeriesPanel({
   const [params, setParams] = useState<FourierSeriesParams>(DEFAULT_FOURIER_SERIES_PARAMS);
   const [seriesView, setSeriesView] = useState<'trig' | 'complex'>('trig');
   const [showErrorPlot, setShowErrorPlot] = useState(true);
-  const [audioCycles, setAudioCycles] = useState(2);
+
+  // Audio segment controls: default 1 cycle so f0 = 1/T0 agrees with pitch when reliable
+  const [audioSelectionMode, setAudioSelectionMode] = useState<'cycles' | 'duration'>('cycles');
+  const [audioCycles, setAudioCycles] = useState(1);
+  const [audioDurationMs, setAudioDurationMs] = useState(25);
+  const [extensionRepetitions, setExtensionRepetitions] = useState(4);
+
+  // Video scanline finite segment controls (sample indices along scanline)
+  const [videoSegStartPx, setVideoSegStartPx] = useState(0);
+  const [videoSegLengthPx, setVideoSegLengthPx] = useState(160);
 
   const origCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const recCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const effectiveSource: LabInputSource =
     activeInputSource === 'audio' && audioData
@@ -101,13 +118,46 @@ export function FourierSeriesPanel({
         ? 'video'
         : 'math';
 
-  // Audio periodic segment extraction
+  // Ensure audio start stays inside available duration
+  const maxAudioStartSec = useMemo(() => {
+    if (!audioData) return 0.5;
+    return Math.max(0, Number((audioData.durationSec - 0.005).toFixed(3)));
+  }, [audioData]);
+
+  const clampedAudioStartSec = Math.max(0, Math.min(maxAudioStartSec, audioStartSec));
+  const maxAvailableDurationMs = useMemo(() => {
+    if (!audioData) return 250;
+    const remMs = Math.max(5, Math.floor((audioData.durationSec - clampedAudioStartSec) * 1000));
+    return Math.min(250, remMs);
+  }, [audioData, clampedAudioStartSec]);
+
+  const effectiveDurationMs = Math.max(4, Math.min(maxAvailableDurationMs, audioDurationMs));
+
+  // Audio finite segment extraction (clamped strictly inside audio.durationSec)
   const audioPeriodicSeg = useMemo(() => {
     if (effectiveSource !== 'audio' || !audioData) return null;
-    return extractPeriodicAudioSegment(audioData, audioChannel, audioStartSec, audioCycles);
-  }, [effectiveSource, audioData, audioChannel, audioStartSec, audioCycles]);
+    return extractPeriodicAudioSegment(audioData, audioChannel, clampedAudioStartSec, audioCycles, {
+      selectionMode: audioSelectionMode,
+      durationSecOverride:
+        audioSelectionMode === 'duration' ? effectiveDurationMs / 1000 : undefined,
+    });
+  }, [
+    effectiveSource,
+    audioData,
+    audioChannel,
+    clampedAudioStartSec,
+    audioCycles,
+    audioSelectionMode,
+    effectiveDurationMs,
+  ]);
 
-  // Video active frame + 2D row-wise Fourier Series reconstruction + 1D scanline
+  // Full original audio preview waveform for Periodic Extension Visualization
+  const audioFullPreview = useMemo(() => {
+    if (effectiveSource !== 'audio' || !audioData) return null;
+    return extractDownsampledAudioPreview(audioData, audioChannel, 1400);
+  }, [effectiveSource, audioData, audioChannel]);
+
+  // Video active frame & scanline extraction
   const activeVideoFrame = useMemo(() => {
     if (effectiveSource !== 'video' || !videoFrames || videoFrames.length === 0) return null;
     return videoFrames[Math.min(selectedFrameIdx, videoFrames.length - 1)] ?? videoFrames[0];
@@ -123,17 +173,6 @@ export function FourierSeriesPanel({
     return Math.max(0, Math.min(maxPos, scanPosition));
   }, [activeVideoFrame, videoScanOrientation, scanPosition]);
 
-  const videoFrameFS = useMemo(() => {
-    if (!activeVideoFrame) return null;
-    return reconstructVideoFrameFourierSeries(
-      activeVideoFrame.rgba,
-      activeVideoFrame.width,
-      activeVideoFrame.height,
-      videoComponent,
-      params.numHarmonics
-    );
-  }, [activeVideoFrame, videoComponent, params.numHarmonics]);
-
   const videoScanline = useMemo(() => {
     if (!activeVideoFrame) return null;
     return extractFrameScanline(
@@ -145,8 +184,32 @@ export function FourierSeriesPanel({
     );
   }, [activeVideoFrame, videoScanOrientation, clampedScanPos, videoComponent]);
 
+  const videoScanTotalPx = videoScanline ? videoScanline.signal.length : 160;
+  const clampedVideoStartPx = Math.max(
+    0,
+    Math.min(Math.max(0, videoScanTotalPx - 16), videoSegStartPx)
+  );
+  const maxVideoSegLenPx = Math.max(16, videoScanTotalPx - clampedVideoStartPx);
+  const clampedVideoLenPx = Math.max(16, Math.min(maxVideoSegLenPx, videoSegLengthPx));
+
+  const videoSegmentSlice = useMemo(() => {
+    if (!videoScanline) return null;
+    const endPx = Math.min(videoScanline.signal.length, clampedVideoStartPx + clampedVideoLenPx);
+    const segSamples = videoScanline.signal.slice(clampedVideoStartPx, endPx);
+    const startNorm = clampedVideoStartPx / Math.max(1, videoScanTotalPx);
+    const durNorm = segSamples.length / Math.max(1, videoScanTotalPx);
+    return {
+      samples: segSamples,
+      startPx: clampedVideoStartPx,
+      endPx,
+      lengthPx: segSamples.length,
+      startNorm,
+      durationNorm: durNorm,
+    };
+  }, [videoScanline, clampedVideoStartPx, clampedVideoLenPx, videoScanTotalPx]);
+
   useEffect(() => {
-    if (effectiveSource !== 'video' || !activeVideoFrame || !videoFrameFS) return;
+    if (effectiveSource !== 'video' || !activeVideoFrame) return;
     const overlay = { mode: videoScanOrientation, posIndex: clampedScanPos } as const;
     drawVideoFrameWithOverlay(
       origCanvasRef.current,
@@ -155,15 +218,9 @@ export function FourierSeriesPanel({
       activeVideoFrame.rgba,
       overlay
     );
-    drawVideoFrameWithOverlay(
-      recCanvasRef.current,
-      videoFrameFS.width,
-      videoFrameFS.height,
-      videoFrameFS.reconstructedRgba,
-      overlay
-    );
-  }, [effectiveSource, activeVideoFrame, videoFrameFS, videoScanOrientation, clampedScanPos]);
+  }, [effectiveSource, activeVideoFrame, videoScanOrientation, clampedScanPos]);
 
+  // Compute Fourier Series strictly using exact segment duration T_0 = segmentDuration (f_0 = 1/T_0)
   const fsResult = useMemo(() => {
     if (effectiveSource === 'audio' && audioPeriodicSeg) {
       return computeSampledFourierSeries(
@@ -173,16 +230,37 @@ export function FourierSeriesPanel({
         audioPeriodicSeg.startSec
       );
     }
-    if (effectiveSource === 'video' && videoScanline) {
+    if (effectiveSource === 'video' && videoSegmentSlice) {
       return computeSampledFourierSeries(
-        videoScanline.signal,
-        1.0,
+        videoSegmentSlice.samples,
+        videoSegmentSlice.durationNorm,
         params.numHarmonics,
-        0
+        videoSegmentSlice.startNorm
       );
     }
     return computeFourierSeries(params);
-  }, [effectiveSource, audioPeriodicSeg, videoScanline, params]);
+  }, [effectiveSource, audioPeriodicSeg, videoSegmentSlice, params]);
+
+  // Periodic extension constructed directly from selected segment samples
+  const periodicExtension = useMemo(() => {
+    if (effectiveSource === 'audio' && audioPeriodicSeg) {
+      return buildPeriodicExtensionData(
+        audioPeriodicSeg.segment,
+        audioPeriodicSeg.segmentDurationSec,
+        audioPeriodicSeg.startSec,
+        extensionRepetitions
+      );
+    }
+    if (effectiveSource === 'video' && videoSegmentSlice) {
+      return buildPeriodicExtensionData(
+        videoSegmentSlice.samples,
+        videoSegmentSlice.durationNorm,
+        videoSegmentSlice.startNorm,
+        extensionRepetitions
+      );
+    }
+    return null;
+  }, [effectiveSource, audioPeriodicSeg, videoSegmentSlice, extensionRepetitions]);
 
   const T0 = 1 / Math.max(0.1, params.fundamentalFreqHz);
 
@@ -193,37 +271,61 @@ export function FourierSeriesPanel({
     setParams((prev) => ({ ...prev, [key]: val }));
   };
 
+  const handleAutoSelectAudioSegment = () => {
+    if (!audioData || !onAudioStartSecChange) return;
+    const best = findBestAudioSegmentStart(audioData, audioChannel, effectiveDurationMs / 1000);
+    onAudioStartSecChange(best.startSec);
+    if (!best.hasReliableF0) {
+      setAudioSelectionMode('duration');
+    }
+  };
+
+  const handleAutoSelectVideoSegment = () => {
+    if (!videoScanline) return;
+    const total = videoScanline.signal.length;
+    const targetLen = Math.min(total, Math.max(24, Math.round(total * 0.45)));
+    let bestStart = 0;
+    let bestVar = -1;
+    const step = Math.max(1, Math.floor((total - targetLen) / 20));
+    for (let s = 0; s <= total - targetLen; s += step) {
+      let mean = 0;
+      for (let i = 0; i < targetLen; i++) mean += videoScanline.signal[s + i];
+      mean /= targetLen;
+      let v = 0;
+      for (let i = 0; i < targetLen; i++) {
+        const d = videoScanline.signal[s + i] - mean;
+        v += d * d;
+      }
+      if (v > bestVar) {
+        bestVar = v;
+        bestStart = s;
+      }
+    }
+    setVideoSegStartPx(bestStart);
+    setVideoSegLengthPx(targetLen);
+  };
+
   const xDomainLabel =
-    effectiveSource === 'video'
-      ? 'Normalized Scan Coordinate u'
-      : 'Time t (s)';
+    effectiveSource === 'video' ? 'Normalized Scan Coordinate u' : 'Time t (s)';
   const freqDomainLabel =
     effectiveSource === 'video'
-      ? 'Spatial Harmonic Order n (cycles/scan)'
+      ? 'Spatial Harmonic Order n (cycles / T_seg)'
       : 'Harmonic Frequency n·f₀ (Hz)';
   const ampUnitLabel = effectiveSource === 'video' ? 'Intensity' : 'V';
 
-  // Plot 1: Original vs Reconstructed periodic signal
-  const reconTraces: Data[] = [
+  // Periodic Mathematical Signal Plots (existing math mode preserved normally)
+  const mathReconTraces: Data[] = [
     {
       x: fsResult.t,
       y: fsResult.original,
       type: 'scatter',
       mode: 'lines',
-      name:
-        effectiveSource === 'audio'
-          ? 'Extracted Periodic Audio Segment'
-          : effectiveSource === 'video'
-            ? 'Original Frame Scanline'
-            : 'Original Periodic x(t)',
+      name: 'Original Periodic x(t)',
       line: { color: SIGNAL_COLORS.originalMessage, width: 2.2 },
     },
     {
       x: fsResult.t,
-      y:
-        seriesView === 'trig'
-          ? fsResult.reconstructedTrig
-          : fsResult.reconstructedComplex,
+      y: seriesView === 'trig' ? fsResult.reconstructedTrig : fsResult.reconstructedComplex,
       type: 'scatter',
       mode: 'lines',
       name:
@@ -234,20 +336,6 @@ export function FourierSeriesPanel({
     },
   ];
 
-  // Plot 2: Individual harmonic components
-  const harmonicTraces: Data[] = fsResult.individualHarmonics.map((h, idx) => ({
-    x: fsResult.t,
-    y: h.y,
-    type: 'scatter',
-    mode: 'lines',
-    name:
-      effectiveSource === 'video'
-        ? `n=${h.n} (${h.freqHz.toFixed(0)} cyc)`
-        : `n=${h.n} (${h.freqHz.toFixed(1)} Hz)`,
-    line: { color: HARMONIC_PALETTE[idx % HARMONIC_PALETTE.length], width: 1.5 },
-  }));
-
-  // Plot 3: Reconstruction Error e_N(t) = x(t) - x_N(t)
   const errorTraces: Data[] = [
     {
       x: fsResult.t,
@@ -261,9 +349,201 @@ export function FourierSeriesPanel({
     },
   ];
 
+  // Non-Periodic Visualization 1: Original Input + Highlighted Selected Finite Segment
+  const originalWithSegmentPlot = useMemo(() => {
+    if (effectiveSource === 'audio' && audioFullPreview && audioPeriodicSeg) {
+      const segStart = audioPeriodicSeg.startSec;
+      const segEnd = audioPeriodicSeg.startSec + audioPeriodicSeg.segmentDurationSec;
+      const segT = audioPeriodicSeg.t;
+      const segY = Array.from(audioPeriodicSeg.segment);
+
+      const traces: Data[] = [
+        {
+          x: audioFullPreview.t,
+          y: audioFullPreview.y,
+          type: 'scatter',
+          mode: 'lines',
+          name: 'Original Audio Input (Non-Periodic)',
+          line: { color: 'rgba(100, 116, 139, 0.72)', width: 1.4 },
+        },
+        {
+          x: segT,
+          y: segY,
+          type: 'scatter',
+          mode: 'lines',
+          name: `Selected Finite Segment (${audioPeriodicSeg.sampleCount} samples, ${(audioPeriodicSeg.segmentDurationSec * 1000).toFixed(2)} ms)`,
+          line: { color: SIGNAL_COLORS.originalMessage, width: 2.3 },
+        },
+      ];
+
+      const shapes: Partial<Shape>[] = [
+        {
+          type: 'rect',
+          xref: 'x',
+          yref: 'paper',
+          x0: segStart,
+          x1: segEnd,
+          y0: 0,
+          y1: 1,
+          fillcolor: 'rgba(37, 99, 235, 0.12)',
+          line: { width: 0 },
+          layer: 'below',
+        },
+        {
+          type: 'line',
+          xref: 'x',
+          yref: 'paper',
+          x0: segStart,
+          x1: segStart,
+          y0: 0,
+          y1: 1,
+          line: { color: '#2563eb', width: 1.8, dash: 'dash' },
+        },
+        {
+          type: 'line',
+          xref: 'x',
+          yref: 'paper',
+          x0: segEnd,
+          x1: segEnd,
+          y0: 0,
+          y1: 1,
+          line: { color: '#2563eb', width: 1.8, dash: 'dash' },
+        },
+      ];
+
+      return { traces, shapes };
+    }
+
+    if (effectiveSource === 'video' && videoScanline && videoSegmentSlice) {
+      const fullX = Array.from(
+        { length: videoScanline.signal.length },
+        (_, i) => i / Math.max(1, videoScanline.signal.length)
+      );
+      const fullY = Array.from(videoScanline.signal);
+      const segStart = videoSegmentSlice.startNorm;
+      const segEnd = videoSegmentSlice.startNorm + videoSegmentSlice.durationNorm;
+      const segX = Array.from(
+        { length: videoSegmentSlice.lengthPx },
+        (_, i) => (videoSegmentSlice.startPx + i) / Math.max(1, videoScanline.signal.length)
+      );
+      const segY = Array.from(videoSegmentSlice.samples);
+
+      const traces: Data[] = [
+        {
+          x: fullX,
+          y: fullY,
+          type: 'scatter',
+          mode: 'lines',
+          name: 'Original Video Scanline (Non-Periodic)',
+          line: { color: 'rgba(100, 116, 139, 0.72)', width: 1.5 },
+        },
+        {
+          x: segX,
+          y: segY,
+          type: 'scatter',
+          mode: 'lines',
+          name: `Selected Scanline Segment (${videoSegmentSlice.lengthPx} px)`,
+          line: { color: SIGNAL_COLORS.originalMessage, width: 2.4 },
+        },
+      ];
+
+      const shapes: Partial<Shape>[] = [
+        {
+          type: 'rect',
+          xref: 'x',
+          yref: 'paper',
+          x0: segStart,
+          x1: segEnd,
+          y0: 0,
+          y1: 1,
+          fillcolor: 'rgba(37, 99, 235, 0.12)',
+          line: { width: 0 },
+          layer: 'below',
+        },
+        {
+          type: 'line',
+          xref: 'x',
+          yref: 'paper',
+          x0: segStart,
+          x1: segStart,
+          y0: 0,
+          y1: 1,
+          line: { color: '#2563eb', width: 1.8, dash: 'dash' },
+        },
+        {
+          type: 'line',
+          xref: 'x',
+          yref: 'paper',
+          x0: segEnd,
+          x1: segEnd,
+          y0: 0,
+          y1: 1,
+          line: { color: '#2563eb', width: 1.8, dash: 'dash' },
+        },
+      ];
+
+      return { traces, shapes };
+    }
+
+    return null;
+  }, [effectiveSource, audioFullPreview, audioPeriodicSeg, videoScanline, videoSegmentSlice]);
+
+  // Non-Periodic Visualization 2: Actual Periodic Extension of the Selected Segment
+  const periodicExtensionPlot = useMemo(() => {
+    if (!periodicExtension) return null;
+    const traces: Data[] = [
+      {
+        x: periodicExtension.extendedT,
+        y: periodicExtension.extendedY,
+        type: 'scatter',
+        mode: 'lines',
+        name: `Periodic Extension (${periodicExtension.repetitions} repetitions of selected segment)`,
+        line: { color: '#0d9488', width: 1.9 },
+      },
+      {
+        x: periodicExtension.segmentT,
+        y: periodicExtension.segmentY,
+        type: 'scatter',
+        mode: 'lines',
+        name: 'Primary Selected Segment [t₀, t₀ + T_seg]',
+        line: { color: SIGNAL_COLORS.originalMessage, width: 2.6 },
+      },
+    ];
+
+    const shapes: Partial<Shape>[] = periodicExtension.boundaryTimes.map((bt, idx) => ({
+      type: 'line',
+      xref: 'x',
+      yref: 'paper',
+      x0: bt,
+      x1: bt,
+      y0: 0,
+      y1: 1,
+      line: {
+        color: idx === 0 || idx === 1 ? '#2563eb' : '#ea580c',
+        width: idx === 0 || idx === 1 ? 1.8 : 1.4,
+        dash: 'dash',
+      },
+    }));
+
+    return { traces, shapes };
+  }, [periodicExtension]);
+
+  // Individual harmonic components (First 6 harmonics)
+  const harmonicTraces: Data[] = fsResult.individualHarmonics.map((h, idx) => ({
+    x: fsResult.t,
+    y: h.y,
+    type: 'scatter',
+    mode: 'lines',
+    name:
+      effectiveSource === 'video'
+        ? `n=${h.n} (${h.freqHz.toFixed(1)} cyc/scan)`
+        : `n=${h.n} (${h.freqHz.toFixed(1)} Hz)`,
+    line: { color: HARMONIC_PALETTE[idx % HARMONIC_PALETTE.length], width: 1.5 },
+  }));
+
   const barWidth = Math.max(0.12, fsResult.fundamentalFreqHz * 0.26);
 
-  // Plot 4: Harmonic Magnitude Spectrum (Complex |Cn| two-sided or Trig |An|)
+  // Harmonic Magnitude Spectrum
   const magSpectrumTraces: Data[] =
     seriesView === 'complex'
       ? [
@@ -287,7 +567,7 @@ export function FourierSeriesPanel({
           },
         ];
 
-  // Plot 5: Harmonic Phase Spectrum
+  // Harmonic Phase Spectrum
   const phaseSpectrumTraces: Data[] =
     seriesView === 'complex'
       ? [
@@ -311,7 +591,7 @@ export function FourierSeriesPanel({
           },
         ];
 
-  // Plot 6: Effect of increasing/decreasing number of harmonics N (Convergence & Gibbs)
+  // Convergence curve (math mode only)
   const convergenceTraces: Data[] = [
     {
       x: fsResult.convergenceCurve.map((p) => p.nHarmonics),
@@ -413,24 +693,44 @@ export function FourierSeriesPanel({
     },
   ];
 
+  const maxHarmonicsCap =
+    effectiveSource === 'math'
+      ? 60
+      : Math.max(5, Math.min(60, Math.floor(fsResult.original.length / 2)));
+
   return (
     <div className="space-y-5">
       {/* Mode & Equations Banner */}
       <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-4 space-y-3 shadow-[var(--card-shadow)]">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-              Fourier Series Synthesis &amp; Harmonic Decomposition
-              {effectiveSource === 'audio'
-                ? ' — Audio Periodic Segment'
-                : effectiveSource === 'video'
-                  ? ' — Video Frame Luminance / RGB'
-                  : ' — Periodic Signals'}
-            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                Fourier Series Harmonic Decomposition
+                {effectiveSource === 'audio'
+                  ? ' — Non-Periodic Audio (Finite Segment)'
+                  : effectiveSource === 'video'
+                    ? ' — Non-Periodic Video Scanline (Finite Segment)'
+                    : ' — Periodic Mathematical Signal'}
+              </h2>
+              <span
+                className={`rounded px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${
+                  effectiveSource === 'math'
+                    ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-400/30'
+                    : 'bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-400/30'
+                }`}
+              >
+                {effectiveSource === 'math'
+                  ? 'Periodic Mathematical Input'
+                  : effectiveSource === 'audio'
+                    ? 'Non-Periodic Audio Input'
+                    : 'Non-Periodic Video Input'}
+              </span>
+            </div>
             <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
               Computes real trigonometric (<span className="font-mono">a₀, aₙ, bₙ</span>) and complex
-              exponential (<span className="font-mono">Cₙ</span>) coefficients over fundamental period{' '}
-              <span className="font-mono">T₀ = 1/f₀</span>.
+              exponential (<span className="font-mono">Cₙ</span>) coefficients with strict{' '}
+              <span className="font-mono">f₀ = 1/T₀</span>.
             </p>
           </div>
 
@@ -479,20 +779,31 @@ export function FourierSeriesPanel({
           </div>
         </div>
 
-        {/* Periodic Extension Context Banner for Audio / Video */}
-        {effectiveSource === 'audio' && audioPeriodicSeg && (
-          <div className="rounded-md border border-cyan-200 dark:border-cyan-400/30 bg-cyan-50/70 dark:bg-cyan-500/15 px-3 py-2 text-xs text-cyan-950 dark:text-cyan-100 leading-relaxed">
-            <strong>Periodic Extension Note:</strong> {audioPeriodicSeg.periodicExtensionNote}
-          </div>
-        )}
-        {effectiveSource === 'video' && activeVideoFrame && (
-          <div className="rounded-md border border-cyan-200 dark:border-cyan-400/30 bg-cyan-50/70 dark:bg-cyan-500/15 px-3 py-2 text-xs text-cyan-950 dark:text-cyan-100 leading-relaxed">
-            <strong>Video Frame Fourier Series:</strong> Fourier Series applies to periodic functions or
-            periodic extensions of bounded intervals. Each row/scanline across Frame #
-            {activeVideoFrame.index + 1} ({activeVideoFrame.width}×{activeVideoFrame.height} px,{' '}
-            {videoComponent.toUpperCase()}) is decomposed into discrete spatial harmonics{' '}
-            <span className="font-mono">n = 1..{params.numHarmonics}</span> and synthesized back into a
-            reconstructed frame.
+        {/* Non-Periodic Finite-Segment Periodic Extension Banner */}
+        {(effectiveSource === 'audio' || effectiveSource === 'video') && (
+          <div className="rounded-md border border-cyan-200 dark:border-cyan-400/30 bg-cyan-50/70 dark:bg-cyan-500/15 px-3 py-2 text-xs text-cyan-950 dark:text-cyan-100 leading-relaxed space-y-1">
+            <div>
+              <strong>Non-Periodic Finite-Segment Periodic Extension:</strong>{' '}
+              {NON_PERIODIC_EXPLANATION}
+            </div>
+            {effectiveSource === 'audio' && audioPeriodicSeg && (
+              <div className="font-mono text-[11px] text-cyan-900 dark:text-cyan-200">
+                Segment [{audioPeriodicSeg.startSec.toFixed(3)} s,{' '}
+                {(audioPeriodicSeg.startSec + audioPeriodicSeg.segmentDurationSec).toFixed(3)} s] ·{' '}
+                Duration T_seg = {(audioPeriodicSeg.segmentDurationSec * 1000).toFixed(2)} ms ·{' '}
+                Samples M = {audioPeriodicSeg.sampleCount.toLocaleString()} · fs ={' '}
+                {audioPeriodicSeg.sampleRate.toLocaleString()} Hz · Extension f₀ = 1/T_seg ={' '}
+                {audioPeriodicSeg.segmentFundamentalHz.toFixed(2)} Hz
+              </div>
+            )}
+            {effectiveSource === 'video' && activeVideoFrame && videoSegmentSlice && (
+              <div className="font-mono text-[11px] text-cyan-900 dark:text-cyan-200">
+                Frame #{activeVideoFrame.index + 1} ({videoComponent.toUpperCase()},{' '}
+                {videoScanOrientation} scan) · Segment px [{videoSegmentSlice.startPx}..
+                {videoSegmentSlice.endPx - 1}] ({videoSegmentSlice.lengthPx} samples /{' '}
+                {videoScanTotalPx} px) · Normalized T_seg = {videoSegmentSlice.durationNorm.toFixed(3)}
+              </div>
+            )}
           </div>
         )}
 
@@ -500,7 +811,7 @@ export function FourierSeriesPanel({
         <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-100 dark:border-slate-700/50 pt-2.5">
           <span className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mr-1">
             <FlaskConical className="h-3.5 w-3.5 text-blue-600 dark:text-sky-400" />
-            Experiments:
+            Periodic Math Presets:
           </span>
           {presets.map((p) => (
             <button
@@ -569,13 +880,19 @@ export function FourierSeriesPanel({
             </>
           )}
 
-          {effectiveSource === 'audio' && audioData && (
+          {effectiveSource === 'audio' && audioData && audioPeriodicSeg && (
             <div className="space-y-3">
-              <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-2.5 text-[11px] text-slate-700 dark:text-slate-300">
-                <div className="font-semibold text-slate-900 dark:text-slate-100 truncate">{audioData.fileName}</div>
-                <div className="font-mono mt-0.5">
-                  fs = {audioData.sampleRate.toLocaleString()} Hz · Duration{' '}
+              <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-2.5 text-[11px] text-slate-700 dark:text-slate-300 space-y-1">
+                <div className="font-semibold text-slate-900 dark:text-slate-100 truncate">
+                  {audioData.fileName}
+                </div>
+                <div className="font-mono">
+                  fs = {audioData.sampleRate.toLocaleString()} Hz · Total{' '}
                   {audioData.durationSec.toFixed(2)} s
+                </div>
+                <div className="font-mono text-blue-700 dark:text-sky-300">
+                  Selected: {(audioPeriodicSeg.segmentDurationSec * 1000).toFixed(2)} ms ·{' '}
+                  {audioPeriodicSeg.sampleCount} samples
                 </div>
               </div>
 
@@ -599,29 +916,128 @@ export function FourierSeriesPanel({
                 </div>
               )}
 
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  Finite Segment Selection
+                </span>
+                <button
+                  type="button"
+                  onClick={handleAutoSelectAudioSegment}
+                  className="inline-flex items-center gap-1 rounded border border-blue-300 dark:border-sky-400/40 bg-blue-50 dark:bg-sky-500/15 px-2 py-1 text-[11px] font-medium text-blue-700 dark:text-sky-300 hover:bg-blue-100 dark:hover:bg-sky-500/25"
+                >
+                  <Sparkles className="h-3 w-3" />
+                  Auto-Select Segment
+                </button>
+              </div>
+
               {onAudioStartSecChange && (
                 <ControlSlider
                   label="Segment Start Time"
-                  value={audioStartSec}
+                  value={clampedAudioStartSec}
                   min={0}
-                  max={Math.max(0.05, Number((audioData.durationSec - 0.05).toFixed(2)))}
-                  step={0.01}
+                  max={maxAudioStartSec}
+                  step={0.005}
                   unit="s"
-                  decimals={2}
+                  decimals={3}
+                  helperText={`Clamped within [0, ${audioData.durationSec.toFixed(2)} s]`}
                   onChange={onAudioStartSecChange}
                 />
               )}
 
+              {/* Cycle-count selection ONLY when a reliable f0 is detected */}
+              {audioPeriodicSeg.hasReliableF0 ? (
+                <div className="space-y-2.5 rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/70 p-2.5">
+                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <span className="font-medium text-emerald-700 dark:text-emerald-300">
+                      Local f_pitch ≈ {audioPeriodicSeg.detectedPitchHz?.toFixed(1)} Hz (r ={' '}
+                      {audioPeriodicSeg.correlationPeak.toFixed(2)})
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1 rounded bg-slate-200/70 dark:bg-slate-800/80 p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setAudioSelectionMode('cycles')}
+                      className={`rounded px-2 py-1 text-[11px] font-medium ${
+                        audioSelectionMode === 'cycles'
+                          ? 'bg-white dark:bg-[#131C2E] text-blue-700 dark:text-sky-300 shadow-xs'
+                          : 'text-slate-600 dark:text-slate-400'
+                      }`}
+                    >
+                      By Cycles
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAudioSelectionMode('duration')}
+                      className={`rounded px-2 py-1 text-[11px] font-medium ${
+                        audioSelectionMode === 'duration'
+                          ? 'bg-white dark:bg-[#131C2E] text-blue-700 dark:text-sky-300 shadow-xs'
+                          : 'text-slate-600 dark:text-slate-400'
+                      }`}
+                    >
+                      Direct Duration
+                    </button>
+                  </div>
+
+                  {audioSelectionMode === 'cycles' ? (
+                    <ControlSlider
+                      label="Number of Pitch Cycles"
+                      value={audioCycles}
+                      min={1}
+                      max={6}
+                      step={1}
+                      unit="cycles"
+                      decimals={0}
+                      helperText={
+                        audioCycles === 1
+                          ? `T₀ = T_pitch = ${(audioPeriodicSeg.segmentDurationSec * 1000).toFixed(2)} ms → f₀ = 1/T₀ = ${audioPeriodicSeg.segmentFundamentalHz.toFixed(1)} Hz`
+                          : `T_seg = ${audioCycles}·T_pitch → f_seg = 1/T_seg = ${audioPeriodicSeg.segmentFundamentalHz.toFixed(1)} Hz (f_pitch = ${audioCycles}·f_seg)`
+                      }
+                      onChange={(v) => setAudioCycles(Math.round(v))}
+                    />
+                  ) : (
+                    <ControlSlider
+                      label="Segment Duration"
+                      value={effectiveDurationMs}
+                      min={4}
+                      max={Math.max(5, maxAvailableDurationMs)}
+                      step={1}
+                      unit="ms"
+                      decimals={0}
+                      helperText={`f₀ = 1/T_seg = ${audioPeriodicSeg.segmentFundamentalHz.toFixed(2)} Hz`}
+                      onChange={(v) => setAudioDurationMs(Math.round(v))}
+                    />
+                  )}
+                </div>
+              ) : (
+                <div className="space-y-2.5 rounded-md border border-amber-200 dark:border-amber-400/30 bg-amber-50/70 dark:bg-amber-500/10 p-2.5">
+                  <p className="text-[11px] text-amber-900 dark:text-amber-200 leading-relaxed">
+                    No reliable fundamental frequency f₀ was identified in this interval
+                    (autocorrelation peak = {audioPeriodicSeg.correlationPeak.toFixed(2)}).
+                    Select the segment duration directly.
+                  </p>
+                  <ControlSlider
+                    label="Segment Duration"
+                    value={effectiveDurationMs}
+                    min={4}
+                    max={Math.max(5, maxAvailableDurationMs)}
+                    step={1}
+                    unit="ms"
+                    decimals={0}
+                    helperText={`T_seg = ${(audioPeriodicSeg.segmentDurationSec * 1000).toFixed(2)} ms · f_seg = 1/T_seg = ${audioPeriodicSeg.segmentFundamentalHz.toFixed(2)} Hz`}
+                    onChange={(v) => setAudioDurationMs(Math.round(v))}
+                  />
+                </div>
+              )}
+
               <ControlSlider
-                label="Pitch Cycles Extracted"
-                value={audioCycles}
-                min={1}
-                max={4}
+                label="Periodic Extension Repetitions"
+                value={extensionRepetitions}
+                min={2}
+                max={6}
                 step={1}
-                unit="cycles"
+                unit="copies"
                 decimals={0}
-                helperText="Autocorrelation aligns segment length to fundamental T₀"
-                onChange={(v) => setAudioCycles(Math.round(v))}
+                onChange={(v) => setExtensionRepetitions(Math.round(v))}
               />
             </div>
           )}
@@ -647,7 +1063,7 @@ export function FourierSeriesPanel({
               {onVideoComponentChange && (
                 <div>
                   <div className="mb-1 text-[11px] font-medium text-slate-600 dark:text-slate-400">
-                    Frame Component for Reconstruction
+                    Video Channel Component
                   </div>
                   <div className="grid grid-cols-5 gap-1 rounded-md bg-slate-100 dark:bg-[#1E293B] p-1">
                     {(
@@ -696,20 +1112,88 @@ export function FourierSeriesPanel({
                   onChange={(v) => onScanPositionChange(Math.round(v))}
                 />
               )}
+
+              <div className="flex items-center justify-between gap-2 pt-1">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  Scanline Segment
+                </span>
+                <button
+                  type="button"
+                  onClick={handleAutoSelectVideoSegment}
+                  className="inline-flex items-center gap-1 rounded border border-blue-300 dark:border-sky-400/40 bg-blue-50 dark:bg-sky-500/15 px-2 py-1 text-[11px] font-medium text-blue-700 dark:text-sky-300 hover:bg-blue-100 dark:hover:bg-sky-500/25"
+                >
+                  <Sparkles className="h-3 w-3" />
+                  Auto-Select Segment
+                </button>
+              </div>
+
+              <ControlSlider
+                label="Segment Start Position"
+                value={clampedVideoStartPx}
+                min={0}
+                max={Math.max(1, videoScanTotalPx - 16)}
+                step={2}
+                unit="px"
+                decimals={0}
+                onChange={(v) => setVideoSegStartPx(Math.round(v))}
+              />
+              <ControlSlider
+                label="Segment Length"
+                value={clampedVideoLenPx}
+                min={16}
+                max={maxVideoSegLenPx}
+                step={2}
+                unit="px"
+                decimals={0}
+                helperText={`${clampedVideoLenPx} of ${videoScanTotalPx} px (${((clampedVideoLenPx / Math.max(1, videoScanTotalPx)) * 100).toFixed(0)}%)`}
+                onChange={(v) => setVideoSegLengthPx(Math.round(v))}
+              />
+              <ControlSlider
+                label="Periodic Extension Repetitions"
+                value={extensionRepetitions}
+                min={2}
+                max={6}
+                step={1}
+                unit="copies"
+                decimals={0}
+                onChange={(v) => setExtensionRepetitions(Math.round(v))}
+              />
             </div>
           )}
 
-          <ControlSlider
-            label="Number of Harmonics (N)"
-            value={params.numHarmonics}
-            min={1}
-            max={effectiveSource === 'video' ? 75 : 60}
-            step={1}
-            unit="harmonics"
-            decimals={0}
-            helperText="Increase N to observe harmonic convergence & Gibbs overshoot"
-            onChange={(v) => updateParam('numHarmonics', Math.round(v))}
-          />
+          {/* Harmonic Count Control + Quick Presets (1, 3, 5, 10, 20, 50) */}
+          <div className="space-y-2 border-t border-slate-100 dark:border-slate-700/50 pt-3">
+            <ControlSlider
+              label="Number of Harmonics (N)"
+              value={Math.min(maxHarmonicsCap, params.numHarmonics)}
+              min={1}
+              max={maxHarmonicsCap}
+              step={1}
+              unit="harmonics"
+              decimals={0}
+              helperText="Updates trigonometric/complex coefficients and spectra immediately"
+              onChange={(v) => updateParam('numHarmonics', Math.round(v))}
+            />
+            <div className="flex flex-wrap items-center gap-1">
+              <span className="text-[10px] text-slate-500 dark:text-slate-400 mr-1">
+                Harmonics:
+              </span>
+              {HARMONIC_PRESETS.filter((n) => n <= maxHarmonicsCap).map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  onClick={() => updateParam('numHarmonics', n)}
+                  className={`rounded border px-2 py-0.5 font-mono text-[11px] font-semibold ${
+                    params.numHarmonics === n
+                      ? 'border-blue-600 dark:border-sky-400 bg-blue-600 text-white'
+                      : 'border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] text-slate-700 dark:text-slate-300 hover:border-sky-400'
+                  }`}
+                >
+                  {n}
+                </button>
+              ))}
+            </div>
+          </div>
 
           {effectiveSource === 'math' && (
             <>
@@ -784,18 +1268,18 @@ export function FourierSeriesPanel({
                 decimals={0}
                 onChange={(v) => updateParam('cyclesToPlot', v)}
               />
+
+              <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer pt-1">
+                <input
+                  type="checkbox"
+                  checked={showErrorPlot}
+                  onChange={(e) => setShowErrorPlot(e.target.checked)}
+                  className="rounded border-slate-300 dark:border-slate-600/70 text-blue-600 dark:text-sky-400"
+                />
+                <span>Show Reconstruction Error Plot e_N(t)</span>
+              </label>
             </>
           )}
-
-          <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer pt-1">
-            <input
-              type="checkbox"
-              checked={showErrorPlot}
-              onChange={(e) => setShowErrorPlot(e.target.checked)}
-              className="rounded border-slate-300 dark:border-slate-600/70 text-blue-600 dark:text-sky-400"
-            />
-            <span>Show Reconstruction Error Plot e_N(t)</span>
-          </label>
         </div>
 
         {/* Right Charts & Metrics */}
@@ -810,60 +1294,86 @@ export function FourierSeriesPanel({
             </div>
             <div className="rounded bg-slate-50 dark:bg-[#162033] p-2.5">
               <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                {effectiveSource === 'video' ? 'Frame Spatial Harmonics' : 'Fundamental (f₀ / T₀)'}
+                {effectiveSource === 'math' ? 'Fundamental (f₀ / T₀)' : 'Extension f₀ = 1/T_seg'}
               </div>
               <div className="mt-0.5 font-mono text-sm font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
                 {effectiveSource === 'video'
-                  ? `N = ${params.numHarmonics} cyc/row`
-                  : `${fsResult.fundamentalFreqHz.toFixed(1)} Hz / ${(
-                      fsResult.fundamentalPeriodSec * 1000
-                    ).toFixed(1)} ms`}
+                  ? `${fsResult.fundamentalFreqHz.toFixed(2)} cyc/u`
+                  : `${fsResult.fundamentalFreqHz.toFixed(2)} Hz`}
               </div>
-            </div>
-            <div className="rounded bg-slate-50 dark:bg-[#162033] p-2.5">
-              <div className="text-[11px] text-slate-500 dark:text-slate-400">Reconstruction RMSE</div>
-              <div className="mt-0.5 font-mono text-sm font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
-                {fsResult.rmse.toFixed(4)} {ampUnitLabel}
-              </div>
-            </div>
-            <div className="rounded bg-slate-50 dark:bg-[#162033] p-2.5">
-              <div className="text-[11px] text-slate-500 dark:text-slate-400">Max |Error|</div>
-              <div className="mt-0.5 font-mono text-sm font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
-                {fsResult.maxAbsError.toFixed(4)} {ampUnitLabel}
+              <div className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
+                {effectiveSource === 'video'
+                  ? `T_seg = ${fsResult.fundamentalPeriodSec.toFixed(3)}`
+                  : `T₀ = ${(fsResult.fundamentalPeriodSec * 1000).toFixed(2)} ms`}
               </div>
             </div>
             <div className="rounded bg-slate-50 dark:bg-[#162033] p-2.5">
               <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                {effectiveSource === 'video' && videoFrameFS ? 'Frame PSNR' : 'Gibbs Overshoot'}
+                {effectiveSource === 'audio'
+                  ? 'Segment Samples / fs'
+                  : effectiveSource === 'video'
+                    ? 'Scanline Samples'
+                    : 'Harmonics (N)'}
+              </div>
+              <div className="mt-0.5 font-mono text-sm font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
+                {effectiveSource === 'audio' && audioPeriodicSeg
+                  ? `${audioPeriodicSeg.sampleCount} @ ${(audioPeriodicSeg.sampleRate / 1000).toFixed(1)}k`
+                  : effectiveSource === 'video' && videoSegmentSlice
+                    ? `${videoSegmentSlice.lengthPx} px`
+                    : `N = ${params.numHarmonics}`}
+              </div>
+            </div>
+            <div className="rounded bg-slate-50 dark:bg-[#162033] p-2.5">
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                {periodicExtension ? 'Boundary Jump' : 'Reconstruction RMSE'}
+              </div>
+              <div className="mt-0.5 font-mono text-sm font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
+                {periodicExtension
+                  ? `${periodicExtension.boundaryJumpAmp.toFixed(4)} ${ampUnitLabel}`
+                  : `${fsResult.rmse.toFixed(4)} ${ampUnitLabel}`}
+              </div>
+              {periodicExtension && (
+                <div className="font-mono text-[10px] text-amber-700 dark:text-amber-300">
+                  {periodicExtension.boundaryJumpPct.toFixed(1)}% of span
+                </div>
+              )}
+            </div>
+            <div className="rounded bg-slate-50 dark:bg-[#162033] p-2.5">
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                {effectiveSource === 'math'
+                  ? 'Gibbs / Overshoot'
+                  : effectiveSource === 'audio'
+                    ? 'Pitch Status'
+                    : 'Scanline Span'}
               </div>
               <div className="mt-0.5 font-mono text-sm font-semibold text-amber-700 dark:text-amber-300 tabular-nums">
-                {effectiveSource === 'video' && videoFrameFS
-                  ? `${videoFrameFS.psnrDb.toFixed(2)} dB`
-                  : fsResult.isDiscontinuous
-                    ? `${fsResult.gibbsOvershootPct.toFixed(2)}%`
-                    : `${fsResult.gibbsOvershootPct.toFixed(2)}%`}
+                {effectiveSource === 'math'
+                  ? `${fsResult.gibbsOvershootPct.toFixed(2)}%`
+                  : effectiveSource === 'audio' && audioPeriodicSeg
+                    ? audioPeriodicSeg.hasReliableF0 && audioPeriodicSeg.detectedPitchHz
+                      ? `${audioPeriodicSeg.detectedPitchHz.toFixed(1)} Hz`
+                      : 'Aperiodic'
+                    : videoSegmentSlice
+                      ? `${((videoSegmentSlice.lengthPx / Math.max(1, videoScanTotalPx)) * 100).toFixed(0)}%`
+                      : '—'}
               </div>
             </div>
           </div>
 
-          {/* Video Frame Side-by-Side Fourier Series Reconstruction */}
-          {effectiveSource === 'video' && activeVideoFrame && videoFrameFS && (
-            <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-4 space-y-3 shadow-[var(--card-shadow)]">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span className="font-semibold text-slate-900 dark:text-slate-100">
-                  2D Frame Fourier Series Harmonic Reconstruction — Frame #{activeVideoFrame.index + 1} (N ={' '}
-                  {videoFrameFS.numHarmonics} Harmonics, {videoComponent.toUpperCase()})
-                </span>
-                <span className="font-mono text-slate-600 dark:text-slate-400 tabular-nums">
-                  Frame MSE = {videoFrameFS.mse.toFixed(2)} · RMSE = {videoFrameFS.rmse.toFixed(2)} · PSNR ={' '}
-                  {videoFrameFS.psnrDb.toFixed(2)} dB
-                </span>
-              </div>
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-2.5 space-y-1.5">
-                  <div className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
-                    Original Frame #{activeVideoFrame.index + 1} (t ={' '}
-                    {activeVideoFrame.timestampSec.toFixed(2)} s)
+          {/* Non-Periodic Audio / Video: Original Frame + Periodic Extension Visualization */}
+          {(effectiveSource === 'audio' || effectiveSource === 'video') && (
+            <div className="space-y-4">
+              {effectiveSource === 'video' && activeVideoFrame && (
+                <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-4 space-y-2 shadow-[var(--card-shadow)]">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold text-slate-900 dark:text-slate-100">
+                      Source Video Frame #{activeVideoFrame.index + 1} (t ={' '}
+                      {activeVideoFrame.timestampSec.toFixed(2)} s · {videoScanOrientation} scanline{' '}
+                      {clampedScanPos} px)
+                    </span>
+                    <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                      {activeVideoFrame.width}×{activeVideoFrame.height} px · {videoComponent.toUpperCase()}
+                    </span>
                   </div>
                   <canvas
                     ref={origCanvasRef}
@@ -871,72 +1381,98 @@ export function FourierSeriesPanel({
                     style={{ imageRendering: 'pixelated' }}
                   />
                 </div>
-                <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-2.5 space-y-1.5">
-                  <div className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
-                    Fourier Series Reconstructed Frame (N = {videoFrameFS.numHarmonics} harmonics)
-                  </div>
-                  <canvas
-                    ref={recCanvasRef}
-                    className="w-full max-h-56 rounded border border-slate-200 dark:border-slate-700/60 bg-slate-900 object-contain"
-                    style={{ imageRendering: 'pixelated' }}
-                  />
-                </div>
-              </div>
+              )}
+
+              {originalWithSegmentPlot && (
+                <PlotlyChart
+                  data={originalWithSegmentPlot.traces}
+                  layout={{
+                    title: {
+                      text: '1. Original Non-Periodic Input & Selected Finite Segment Boundaries',
+                    },
+                    xaxis: { title: { text: xDomainLabel } },
+                    yaxis: { title: { text: `Amplitude (${ampUnitLabel})` } },
+                    shapes: originalWithSegmentPlot.shapes,
+                  }}
+                  height={250}
+                />
+              )}
+
+              {periodicExtensionPlot && periodicExtension && (
+                <PlotlyChart
+                  data={periodicExtensionPlot.traces}
+                  layout={{
+                    title: {
+                      text: `2. Periodic Extension of Selected Segment (${periodicExtension.repetitions} copies · Boundary Step Δ = ${periodicExtension.boundaryJumpAmp.toFixed(3)} ${ampUnitLabel})`,
+                    },
+                    xaxis: { title: { text: xDomainLabel } },
+                    yaxis: { title: { text: `Amplitude (${ampUnitLabel})` } },
+                    shapes: periodicExtensionPlot.shapes,
+                  }}
+                  height={265}
+                />
+              )}
             </div>
           )}
 
-          <PlotlyChart
-            data={reconTraces}
-            layout={{
-              title: {
-                text: `Original Signal vs. Fourier Series Reconstruction (N = ${params.numHarmonics})`,
-              },
-              xaxis: { title: { text: xDomainLabel } },
-              yaxis: { title: { text: `Amplitude (${ampUnitLabel})` } },
-            }}
-            height={300}
-          />
-
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-            <PlotlyChart
-              data={harmonicTraces}
-              layout={{
-                title: { text: 'Individual Harmonic Components (First 6 Harmonics)' },
-                xaxis: { title: { text: xDomainLabel } },
-                yaxis: { title: { text: `Amplitude (${ampUnitLabel})` } },
-              }}
-              height={260}
-            />
-            {showErrorPlot ? (
+          {/* Periodic Mathematical Signal Plots (preserved for math mode) */}
+          {effectiveSource === 'math' && (
+            <>
               <PlotlyChart
-                data={errorTraces}
+                data={mathReconTraces}
                 layout={{
                   title: {
-                    text: `Reconstruction Error e_N(t) = x(t) − x_N(t) [RMSE = ${fsResult.rmse.toFixed(4)} ${ampUnitLabel}]`,
+                    text: `Original Periodic Signal vs. Fourier Series Partial Sum (N = ${params.numHarmonics})`,
                   },
                   xaxis: { title: { text: xDomainLabel } },
-                  yaxis: { title: { text: `Error (${ampUnitLabel})` } },
+                  yaxis: { title: { text: `Amplitude (${ampUnitLabel})` } },
                 }}
-                height={260}
+                height={300}
               />
-            ) : (
-              <PlotlyChart
-                data={convergenceTraces}
-                layout={{
-                  title: { text: 'Effect of Harmonic Count N on RMSE & Overshoot' },
-                  xaxis: { title: { text: 'Number of Harmonics N' } },
-                  yaxis: { title: { text: `RMSE (${ampUnitLabel})` } },
-                  yaxis2: {
-                    title: { text: 'Overshoot (%)' },
-                    overlaying: 'y',
-                    side: 'right',
-                  },
-                }}
-                height={260}
-              />
-            )}
-          </div>
 
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                <PlotlyChart
+                  data={harmonicTraces}
+                  layout={{
+                    title: { text: 'Individual Harmonic Components (First 6 Harmonics)' },
+                    xaxis: { title: { text: xDomainLabel } },
+                    yaxis: { title: { text: `Amplitude (${ampUnitLabel})` } },
+                  }}
+                  height={260}
+                />
+                {showErrorPlot ? (
+                  <PlotlyChart
+                    data={errorTraces}
+                    layout={{
+                      title: {
+                        text: `Error e_N(t) = x(t) − x_N(t) [RMSE = ${fsResult.rmse.toFixed(4)} ${ampUnitLabel}]`,
+                      },
+                      xaxis: { title: { text: xDomainLabel } },
+                      yaxis: { title: { text: `Error (${ampUnitLabel})` } },
+                    }}
+                    height={260}
+                  />
+                ) : (
+                  <PlotlyChart
+                    data={convergenceTraces}
+                    layout={{
+                      title: { text: 'Effect of Harmonic Count N on RMSE & Overshoot' },
+                      xaxis: { title: { text: 'Number of Harmonics N' } },
+                      yaxis: { title: { text: `RMSE (${ampUnitLabel})` } },
+                      yaxis2: {
+                        title: { text: 'Overshoot (%)' },
+                        overlaying: 'y',
+                        side: 'right',
+                      },
+                    }}
+                    height={260}
+                  />
+                )}
+              </div>
+            </>
+          )}
+
+          {/* Harmonic Spectra (Trig & Complex Exponential) */}
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             <PlotlyChart
               data={magSpectrumTraces}
@@ -944,13 +1480,13 @@ export function FourierSeriesPanel({
                 title: {
                   text:
                     seriesView === 'complex'
-                      ? 'Complex Harmonic Magnitude Spectrum |C_n| (n = −N..+N)'
-                      : 'Trigonometric Harmonic Magnitude Spectrum √(a_n² + b_n²)',
+                      ? `Complex Harmonic Magnitude Spectrum |C_n| (n = −${params.numHarmonics}..+${params.numHarmonics})`
+                      : `Trigonometric Harmonic Magnitude Spectrum √(a_n² + b_n²) (n = 0..${params.numHarmonics})`,
                 },
                 xaxis: { title: { text: freqDomainLabel } },
                 yaxis: { title: { text: `Magnitude (${ampUnitLabel})` }, rangemode: 'tozero' },
               }}
-              height={260}
+              height={265}
             />
             <PlotlyChart
               data={phaseSpectrumTraces}
@@ -964,11 +1500,23 @@ export function FourierSeriesPanel({
                 xaxis: { title: { text: freqDomainLabel } },
                 yaxis: { title: { text: 'Phase (deg)' }, range: [-190, 190] },
               }}
-              height={260}
+              height={265}
             />
           </div>
 
-          {showErrorPlot && (
+          {effectiveSource !== 'math' && (
+            <PlotlyChart
+              data={harmonicTraces}
+              layout={{
+                title: { text: 'Individual Harmonic Components of Selected Segment (First 6 Harmonics)' },
+                xaxis: { title: { text: xDomainLabel } },
+                yaxis: { title: { text: `Amplitude (${ampUnitLabel})` } },
+              }}
+              height={240}
+            />
+          )}
+
+          {effectiveSource === 'math' && showErrorPlot && (
             <PlotlyChart
               data={convergenceTraces}
               layout={{
@@ -987,15 +1535,17 @@ export function FourierSeriesPanel({
         </div>
       </div>
 
-      {/* Fourier Series Coefficient Table */}
+      {/* Fourier Series Coefficient Table (all n = 0..N rows) */}
       <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] overflow-hidden shadow-[var(--card-shadow)]">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] px-4 py-2.5">
           <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300">
-            Computed Fourier Series Coefficients (Trigonometric &amp; Complex Exponential)
+            Computed Fourier Series Coefficients (n = 0..{fsResult.coefficients.length - 1})
           </h3>
-          <span className="font-mono text-[11px] text-slate-600 dark:text-slate-400">{fsResult.equationSummary}</span>
+          <span className="font-mono text-[11px] text-slate-600 dark:text-slate-400">
+            {fsResult.equationSummary}
+          </span>
         </div>
-        <div className="max-h-72 overflow-auto">
+        <div className="max-h-80 overflow-auto">
           <table className="min-w-full divide-y divide-slate-200 dark:divide-slate-700/60 text-left text-xs">
             <thead className="sticky top-0 bg-slate-50 dark:bg-[#162033] text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               <tr>
@@ -1010,7 +1560,7 @@ export function FourierSeriesPanel({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-700/50 bg-white dark:bg-[#131C2E] font-mono tabular-nums">
-              {fsResult.coefficients.slice(0, 25).map((c) => (
+              {fsResult.coefficients.map((c) => (
                 <tr key={c.n} className="hover:bg-slate-50/70 dark:hover:bg-[#1B263B]/80">
                   <td className="px-4 py-1.5 font-semibold text-slate-900 dark:text-slate-100">{c.n}</td>
                   <td className="px-4 py-1.5 text-slate-700 dark:text-slate-300">{c.freqHz.toFixed(2)}</td>
@@ -1031,20 +1581,19 @@ export function FourierSeriesPanel({
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-5 text-xs leading-relaxed text-slate-700 dark:text-slate-300 shadow-[var(--card-shadow)]">
         <div className="space-y-2">
           <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-            Fourier Series vs. Fourier Transform
+            Periodic Signals vs. Finite-Segment Periodic Extension
           </h3>
           <p>
-            <strong>Fourier Series</strong> applies specifically to <strong>periodic continuous-time signals</strong>{' '}
-            (<span className="font-mono">x(t + T₀) = x(t)</span>) or periodic extensions of bounded audio/video
-            segments, decomposing them into a <strong>discrete line spectrum</strong> at integer multiples{' '}
-            <span className="font-mono">n f₀</span> via trigonometric coefficients{' '}
-            <span className="font-mono">(a₀, aₙ, bₙ)</span> or complex exponential weights{' '}
-            <span className="font-mono">Cₙ = (aₙ − jbₙ)/2</span>.
+            <strong>Fourier Series</strong> applies strictly to{' '}
+            <strong>periodic continuous-time signals</strong> (<span className="font-mono">x(t + T₀) = x(t)</span>)
+            or to the <strong>periodic extension</strong> of a finite selected segment of length{' '}
+            <span className="font-mono">T_seg</span>, producing a discrete line spectrum at integer multiples{' '}
+            <span className="font-mono">n · f₀ = n / T₀</span>.
           </p>
           <p>
-            <strong>Fourier Transform</strong> (<span className="font-mono">X(f) = ∫ x(t)e^(−j2πft)dt</span>)
-            extends spectral analysis to <strong>aperiodic, transient, and general finite-energy signals</strong>,
-            producing a <strong>continuous spectral density</strong> across positive and negative frequencies.
+            When analyzing non-periodic audio or video scanline inputs, the original recording is{' '}
+            <em>not</em> periodic; only the selected finite interval is tiled periodically, which can
+            introduce boundary discontinuities whenever start and end sample values differ.
           </p>
         </div>
 
@@ -1053,15 +1602,13 @@ export function FourierSeriesPanel({
             Gibbs Phenomenon &amp; Convergence Behavior
           </h3>
           <p>
-            For discontinuous periodic waveforms (Square, Rectangular Pulse, Sawtooth) and sharp image edges,
-            truncating the Fourier Series at finite <span className="font-mono">N</span> produces oscillatory
-            overshoot peaks adjacent to every jump discontinuity. Even as <span className="font-mono">N → ∞</span>,
-            the peak overshoot approaches <strong>~8.95% of the step jump height</strong> (Wilbraham–Gibbs
-            constant), while the oscillation width narrows and overall RMSE converges to zero.
+            For discontinuous periodic waveforms (Square, Rectangular Pulse, Sawtooth) and periodic extensions
+            with boundary jumps, truncating the series at finite <span className="font-mono">N</span> produces
+            ringing near discontinuities (~8.95% Wilbraham–Gibbs overshoot as <span className="font-mono">N → ∞</span>).
           </p>
           <p>
-            By contrast, continuous waveforms like the <strong>Triangular Wave</strong> have Fourier
-            coefficients decaying as <span className="font-mono">1/n²</span> and exhibit zero Gibbs overshoot.
+            Continuous periodic waveforms such as the <strong>Triangular Wave</strong> decay rapidly as{' '}
+            <span className="font-mono">1/n²</span> with zero Gibbs overshoot.
           </p>
         </div>
       </div>

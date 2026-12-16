@@ -12,6 +12,7 @@ export interface LinkBudgetConfig {
   // Transmitter parameters
   txPowerDbm: number; // canonical internal value in dBm
   txPowerUnit: PowerUnit;
+  syncTxPower?: boolean;
   txAntennaGainDbi: number;
   syncTxCarrierFreq: boolean;
   carrierFreqHz: number; // canonical internal value in Hz
@@ -28,6 +29,7 @@ export interface LinkBudgetConfig {
   // Receiver parameters
   rxAntennaGainDbi: number;
   rxSensitivityDbm: number;
+  syncRxSensitivity?: boolean;
 }
 
 export interface LinkBudgetStagePoint {
@@ -72,6 +74,7 @@ export interface LinkBudgetResult {
 export interface NoiseFigureConfig {
   // Receiver parameters
   noiseFigureDb: number;
+  syncSuperhetNf?: boolean;
   syncRxBandwidth: boolean;
   bandwidthHz: number; // canonical internal value in Hz
   bandwidthUnit: FrequencyUnit;

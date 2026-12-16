@@ -8,13 +8,16 @@ import {
   SynchronizedVideoComparisonPlayer,
 } from './MultimediaSuperhetPanel';
 import { PlotlyChart } from './PlotlyChart';
-import type {
-  AmChannelStageResult,
-  AmEndToEndConfig,
-  AmEnvelopeReceiverStageResult,
-  AmSamplingStageResult,
-  AmTransmitterStageResult,
+import {
+  compareAmSamplingReconstructions,
+  runAmEnvelopeVsSuperhetComparison,
+  type AmChannelStageResult,
+  type AmEndToEndConfig,
+  type AmEnvelopeReceiverStageResult,
+  type AmSamplingStageResult,
+  type AmTransmitterStageResult,
 } from '../dsp/amEndToEnd';
+import { computeFFT } from '../dsp/fft';
 import type {
   AudioChannelChoice,
   ExtractedVideoFrameData,
@@ -27,6 +30,13 @@ import type {
   FullAudioSuperhetResult,
   FullVideoSuperhetResult,
 } from '../dsp/superhetMedia';
+
+function fmtW(w: number): string {
+  if (!Number.isFinite(w) || w <= 0) return '0.000 W';
+  if (w >= 1) return `${w.toFixed(4)} W`;
+  if (w >= 1e-3) return `${(w * 1e3).toFixed(3)} mW`;
+  return `${(w * 1e6).toFixed(2)} µW`;
+}
 
 function decimateTwoArrays(
   t: Float64Array,
@@ -98,6 +108,111 @@ export function AmTransmitterStagePanel({
   const [showEnvelope, setShowEnvelope] = useState(true);
   const [zoomRf, setZoomRf] = useState(true);
   const [specScale, setSpecScale] = useState<'linear' | 'db'>('linear');
+  const [overmodPreset, setOvermodPreset] = useState<'live' | '0.5' | '1.0' | '1.5'>('live');
+
+  // Measured vs. Single-Tone Theoretical AM Power Decomposition (Parseval FFT band integration)
+  const txPowerSummary = useMemo(() => {
+    const sig = stage1.transmitted;
+    const N = sig.length;
+    const fs = stage1.fsInternal;
+    const fc = config.tx.carrierFrequencyHz;
+    const bwHalf = Math.max(20, Math.min(fc * 0.45, Math.max(stage1.messageBandwidthHz * 1.4, (stage1.rfBpfHighHz - stage1.rfBpfLowHz) * 0.6)));
+    const { re, im, fftSize } = computeFFT(sig, 'rectangular', Math.max(4096, N));
+    const binHz = fs / fftSize;
+    const normFactor = 1 / (N * fftSize);
+    const carrierGuardHz = Math.max(binHz * 2.5, Math.min(12, stage1.messageBandwidthHz * 0.25));
+
+    let carrierW = 0;
+    let lsbW = 0;
+    let usbW = 0;
+    for (let k = 1; k < fftSize / 2; k++) {
+      const f = k * binHz;
+      if (f < fc - bwHalf || f > fc + bwHalf) continue;
+      const pBin = 2 * (re[k] * re[k] + im[k] * im[k]) * normFactor;
+      if (Math.abs(f - fc) <= carrierGuardHz) {
+        carrierW += pBin;
+      } else if (f < fc) {
+        lsbW += pBin;
+      } else {
+        usbW += pBin;
+      }
+    }
+    const sidebandW = lsbW + usbW;
+    const totalAmW = stage1.stats.transmitted.meanPowerW;
+    const effPct = totalAmW > 1e-15 ? (sidebandW / totalAmW) * 100 : 0;
+
+    const ac = stage1.effectiveCarrierAmpV;
+    const mu = stage1.effectiveModIndex;
+    const theoPc = 0.5 * ac * ac;
+    const theoLsb = 0.125 * mu * mu * ac * ac;
+    const theoUsb = theoLsb;
+    const theoPsb = theoLsb + theoUsb;
+    const theoPam = theoPc + theoPsb;
+    const theoEffPct = theoPam > 1e-15 ? (theoPsb / theoPam) * 100 : 0;
+    const errorPct = theoPam > 1e-12 ? ((totalAmW - theoPam) / theoPam) * 100 : 0;
+    const isSingleTone = inputSource === 'math' && config.tx.messageWaveform === 'sinusoid';
+
+    return {
+      carrierW,
+      lsbW,
+      usbW,
+      sidebandW,
+      totalAmW,
+      effPct,
+      ac,
+      mu,
+      theoPc,
+      theoLsb,
+      theoUsb,
+      theoPsb,
+      theoPam,
+      theoEffPct,
+      errorPct,
+      isSingleTone,
+    };
+  }, [stage1, config.tx.carrierFrequencyHz, config.tx.messageWaveform, inputSource]);
+
+  const overmodDiag = useMemo(() => {
+    const muDiag = overmodPreset === 'live' ? stage1.effectiveModIndex : Number(overmodPreset);
+    const ac = stage1.effectiveCarrierAmpV;
+    const N = Math.min(stage1.tInternal.length, stage1.messageNorm.length);
+    let revCount = 0;
+    for (let i = 0; i < N; i++) {
+      if (muDiag * stage1.messageNorm[i] < -1) revCount++;
+    }
+    const revPct = N > 0 ? (revCount / N) * 100 : 0;
+
+    const maxVisPts =
+      inputSource !== 'math' && zoomRf && config.tx.carrierFrequencyHz > 1500
+        ? Math.min(N, Math.round(stage1.fsInternal * 0.004))
+        : N;
+    const stride = maxVisPts > 900 ? Math.ceil(maxVisPts / 900) : 1;
+    const tMs: number[] = [];
+    const signedEnv: number[] = [];
+    const rectEnv: number[] = [];
+    const diagAm: number[] = [];
+    const revMaskY: (number | null)[] = [];
+
+    for (let i = 0; i < maxVisPts; i += stride) {
+      const env = ac * (1 + muDiag * stage1.messageNorm[i]);
+      const tVal = stage1.tInternal[i];
+      tMs.push(tVal * 1000);
+      signedEnv.push(env);
+      rectEnv.push(Math.abs(env));
+      diagAm.push(env * Math.cos(2 * Math.PI * config.tx.carrierFrequencyHz * tVal));
+      revMaskY.push(env < 0 ? Math.abs(env) : null);
+    }
+    return {
+      muDiag,
+      revPct,
+      isOvermodulated: revCount > 0 || muDiag > 1.001,
+      tMs,
+      signedEnv,
+      rectEnv,
+      diagAm,
+      revMaskY,
+    };
+  }, [overmodPreset, stage1, inputSource, zoomRf, config.tx.carrierFrequencyHz]);
 
   const maxPts =
     inputSource !== 'math' && zoomRf && config.tx.carrierFrequencyHz > 1500
@@ -516,6 +631,198 @@ export function AmTransmitterStagePanel({
         <PlotlyChart height={310} data={txSpectrumData} layout={txSpectrumLayout} />
       </div>
 
+      {/* Measured vs. Single-Tone Theoretical AM Power Decomposition */}
+      <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-4 space-y-3 shadow-[var(--card-shadow)]">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-800 dark:text-slate-200">
+              AM Power Decomposition: Measured FFT vs. Single-Tone Theoretical Benchmark
+            </h3>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              {txPowerSummary.isSingleTone
+                ? 'Sinusoidal message active — single-tone formulas Pc = Ac²/2, PSB = μ²Pc/2, η = μ²/(2+μ²) apply directly (1 Ω load).'
+                : `Non-sinusoidal input (${inputSource === 'math' ? config.tx.messageWaveform : inputSource}) — single-tone column is a sinusoidal reference only; measured FFT integrates the true message waveform.`}
+            </p>
+          </div>
+          <span
+            className={`rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-semibold tabular-nums ${
+              txPowerSummary.isSingleTone
+                ? Math.abs(txPowerSummary.errorPct) < 5
+                  ? 'border-emerald-200 dark:border-emerald-400/30 bg-emerald-50 dark:bg-emerald-500/12 text-emerald-800 dark:text-emerald-300'
+                  : 'border-amber-200 dark:border-amber-400/30 bg-amber-50 dark:bg-amber-500/12 text-amber-800 dark:text-amber-300'
+                : 'border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] text-slate-700 dark:text-slate-300'
+            }`}
+          >
+            {txPowerSummary.isSingleTone
+              ? `Total Error: ${txPowerSummary.errorPct >= 0 ? '+' : ''}${txPowerSummary.errorPct.toFixed(2)}%`
+              : `Measured η = ${txPowerSummary.effPct.toFixed(2)}%`}
+          </span>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs font-mono tabular-nums">
+            <thead className="bg-slate-50 dark:bg-[#162033] text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              <tr>
+                <th className="px-3 py-2">Quantity</th>
+                <th className="px-3 py-2 text-right">Measured (Stage 1 TX)</th>
+                <th className="px-3 py-2 text-right">Single-Tone Theory</th>
+                <th className="px-3 py-2 text-right">Diff / Notes</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200/70 dark:divide-slate-700/50">
+              <tr>
+                <td className="px-3 py-1.5 font-sans font-medium text-slate-800 dark:text-slate-200">Carrier Power (Pc)</td>
+                <td className="px-3 py-1.5 text-right">{fmtW(txPowerSummary.carrierW)}</td>
+                <td className="px-3 py-1.5 text-right">{fmtW(txPowerSummary.theoPc)}</td>
+                <td className="px-3 py-1.5 text-right text-slate-500 dark:text-slate-400">
+                  Ac_eff = {txPowerSummary.ac.toFixed(2)} V
+                </td>
+              </tr>
+              <tr>
+                <td className="px-3 py-1.5 font-sans font-medium text-slate-800 dark:text-slate-200">Lower Sideband (P_LSB)</td>
+                <td className="px-3 py-1.5 text-right">{fmtW(txPowerSummary.lsbW)}</td>
+                <td className="px-3 py-1.5 text-right">{fmtW(txPowerSummary.theoLsb)}</td>
+                <td className="px-3 py-1.5 text-right text-slate-500 dark:text-slate-400">f &lt; fc</td>
+              </tr>
+              <tr>
+                <td className="px-3 py-1.5 font-sans font-medium text-slate-800 dark:text-slate-200">Upper Sideband (P_USB)</td>
+                <td className="px-3 py-1.5 text-right">{fmtW(txPowerSummary.usbW)}</td>
+                <td className="px-3 py-1.5 text-right">{fmtW(txPowerSummary.theoUsb)}</td>
+                <td className="px-3 py-1.5 text-right text-slate-500 dark:text-slate-400">f &gt; fc</td>
+              </tr>
+              <tr>
+                <td className="px-3 py-1.5 font-sans font-medium text-slate-800 dark:text-slate-200">Total Sidebands (P_SB)</td>
+                <td className="px-3 py-1.5 text-right text-emerald-700 dark:text-emerald-300 font-semibold">{fmtW(txPowerSummary.sidebandW)}</td>
+                <td className="px-3 py-1.5 text-right">{fmtW(txPowerSummary.theoPsb)}</td>
+                <td className="px-3 py-1.5 text-right text-slate-500 dark:text-slate-400">
+                  μ_eff = {txPowerSummary.mu.toFixed(3)}
+                </td>
+              </tr>
+              <tr>
+                <td className="px-3 py-1.5 font-sans font-medium text-slate-800 dark:text-slate-200">Total AM Power (P_AM)</td>
+                <td className="px-3 py-1.5 text-right text-sky-700 dark:text-sky-300 font-semibold">{fmtW(txPowerSummary.totalAmW)}</td>
+                <td className="px-3 py-1.5 text-right">{fmtW(txPowerSummary.theoPam)}</td>
+                <td className="px-3 py-1.5 text-right text-slate-500 dark:text-slate-400">
+                  {txPowerSummary.errorPct >= 0 ? '+' : ''}
+                  {txPowerSummary.errorPct.toFixed(2)}%
+                </td>
+              </tr>
+              <tr>
+                <td className="px-3 py-1.5 font-sans font-medium text-slate-800 dark:text-slate-200">Modulation Efficiency (η)</td>
+                <td className="px-3 py-1.5 text-right font-semibold">{txPowerSummary.effPct.toFixed(2)}%</td>
+                <td className="px-3 py-1.5 text-right">{txPowerSummary.theoEffPct.toFixed(2)}%</td>
+                <td className="px-3 py-1.5 text-right text-slate-500 dark:text-slate-400">
+                  Max 33.3% @ μ=1
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Interactive Overmodulation & Phase-Reversal Diagnostic */}
+      <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-4 space-y-3 shadow-[var(--card-shadow)]">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-800 dark:text-slate-200">
+              Overmodulation &amp; Phase-Reversal Diagnostic (μ &lt; 1 vs. μ = 1 vs. μ &gt; 1)
+            </h3>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              Inspect where 1 + μ·m_norm(t) crosses below 0 (180° carrier phase reversal), causing an Envelope Detector to rectify |1 + μ·m_norm(t)| while a Coherent Superhet recovers negative lobes cleanly.
+            </p>
+          </div>
+          <div className="flex items-center gap-1 rounded-md bg-slate-100 dark:bg-[#1E293B] p-0.5">
+            {(
+              [
+                { id: 'live', label: `Live (${stage1.effectiveModIndex.toFixed(2)})` },
+                { id: '0.5', label: 'μ = 0.5' },
+                { id: '1.0', label: 'μ = 1.0' },
+                { id: '1.5', label: 'μ = 1.5' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setOvermodPreset(opt.id)}
+                className={`rounded px-2 py-0.5 text-[11px] font-mono font-medium ${
+                  overmodPreset === opt.id
+                    ? 'bg-white dark:bg-[#131C2E] text-blue-700 dark:text-sky-300 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div
+          className={`flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 text-xs ${
+            overmodDiag.isOvermodulated
+              ? 'border-rose-200 dark:border-rose-400/30 bg-rose-50 dark:bg-rose-500/12 text-rose-900 dark:text-rose-200'
+              : Math.abs(overmodDiag.muDiag - 1.0) <= 0.03
+                ? 'border-amber-200 dark:border-amber-400/30 bg-amber-50 dark:bg-amber-500/12 text-amber-900 dark:text-amber-200'
+                : 'border-emerald-200 dark:border-emerald-400/30 bg-emerald-50 dark:bg-emerald-500/12 text-emerald-900 dark:text-emerald-200'
+          }`}
+        >
+          <span className="font-medium">
+            {overmodDiag.isOvermodulated
+              ? `Phase Reversal Detected (${overmodDiag.revPct.toFixed(1)}% of samples have 1 + μ·m_norm < 0): Envelope detector clips & inverts negative valleys!`
+              : Math.abs(overmodDiag.muDiag - 1.0) <= 0.03
+                ? 'Critical 100% Modulation (μ = 1.0): Envelope touches zero without reversing carrier phase.'
+                : `Linear Modulation (μ = ${overmodDiag.muDiag.toFixed(2)} < 1.0): Zero phase reversals — Envelope Detector tracks true message linearly.`}
+          </span>
+          <span className="font-mono text-[11px] font-semibold">
+            {overmodDiag.revPct.toFixed(1)}% Phase-Reversed
+          </span>
+        </div>
+
+        <PlotlyChart
+          height={250}
+          data={[
+            {
+              x: overmodDiag.tMs,
+              y: overmodDiag.diagAm,
+              type: 'scatter',
+              mode: 'lines',
+              name: `AM Carrier (μ=${overmodDiag.muDiag.toFixed(2)})`,
+              line: { color: 'rgba(2, 132, 199, 0.45)', width: 1.1 },
+            },
+            {
+              x: overmodDiag.tMs,
+              y: overmodDiag.signedEnv,
+              type: 'scatter',
+              mode: 'lines',
+              name: 'Signed Envelope Ac·(1 + μ·m_norm)',
+              line: { color: '#059669', width: 2 },
+            },
+            {
+              x: overmodDiag.tMs,
+              y: overmodDiag.rectEnv,
+              type: 'scatter',
+              mode: 'lines',
+              name: 'Rectified |Envelope| (Envelope Detector Sees)',
+              line: { color: '#dc2626', width: 1.8, dash: 'dash' },
+            },
+            {
+              x: overmodDiag.tMs,
+              y: overmodDiag.revMaskY,
+              type: 'scatter',
+              mode: 'lines',
+              name: 'Phase-Reversal Distortion Zone',
+              fill: 'tozeroy',
+              fillcolor: 'rgba(220, 38, 38, 0.18)',
+              line: { color: '#dc2626', width: 0 },
+            },
+          ]}
+          layout={{
+            title: { text: `Signed Envelope vs. Rectified Envelope (μ = ${overmodDiag.muDiag.toFixed(2)})` },
+            xaxis: { title: { text: 'Time (ms)' } },
+            yaxis: { title: { text: 'Envelope Voltage (V)' } },
+          }}
+        />
+      </div>
+
       {/* Expandable Block-Level Inspection for Stage 1 */}
       <div className="space-y-2.5">
         <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">
@@ -693,6 +1000,25 @@ export function AmSamplingStagePanel({
     Math.max(stage2.fMaxSignalHz * 2.2, stage2.fsUserHz * 1.35, 1000)
   );
 
+  const reconComparison = useMemo(
+    () =>
+      stage2.enabled
+        ? compareAmSamplingReconstructions(stage1, config.tx, config.sampling)
+        : [],
+    [stage1, config.tx, config.sampling, stage2.enabled]
+  );
+
+  const reconOverlayView = useMemo(() => {
+    if (reconComparison.length < 3) return null;
+    return decimateTwoArrays(
+      stage1.tInternal,
+      reconComparison[0].reconstructed,
+      reconComparison[1].reconstructed,
+      reconComparison[2].reconstructed,
+      1100
+    );
+  }, [stage1.tInternal, reconComparison]);
+
   const specData = useMemo<Data[]>(() => {
     const sIn = sliceSpectrumRange(
       stage2.spectra.inputTx.freqsSingle,
@@ -710,7 +1036,16 @@ export function AmSamplingStagePanel({
       specMaxHz
     );
 
-    return [
+    const maxOrigAmp = Math.max(
+      0.05,
+      ...sIn.y,
+      ...sSamp.y
+    );
+
+    const fcHz = config.tx.carrierFrequencyHz;
+    const msgBw = stage1.messageBandwidthHz;
+
+    const traces: Data[] = [
       {
         x: sIn.f,
         y: sIn.y,
@@ -735,8 +1070,31 @@ export function AmSamplingStagePanel({
         name: 'Reconstructed Branch Spectrum (Analysis Only)',
         line: { color: '#059669', width: 1.5, dash: 'dash' },
       },
+      {
+        x: [fcHz, Math.max(0, fcHz - msgBw), fcHz + msgBw].filter((f) => f <= specMaxHz),
+        y: [fcHz, Math.max(0, fcHz - msgBw), fcHz + msgBw]
+          .filter((f) => f <= specMaxHz)
+          .map((_, idx) => (idx === 0 ? maxOrigAmp * 0.92 : maxOrigAmp * 0.55)),
+        type: 'scatter',
+        mode: 'markers',
+        name: 'Original Carrier & Sidebands (fc, fc±W)',
+        marker: { color: '#0284c7', size: 8, symbol: 'diamond' },
+      },
     ];
-  }, [stage2, specMaxHz]);
+
+    if (stage2.status === 'aliasing') {
+      traces.push({
+        x: [stage2.aliasCarrierHz, stage2.aliasLsbHz, stage2.aliasUsbHz],
+        y: [maxOrigAmp * 0.88, maxOrigAmp * 0.5, maxOrigAmp * 0.5],
+        type: 'scatter',
+        mode: 'markers',
+        name: 'Folded Alias Frequencies',
+        marker: { color: '#dc2626', size: 9, symbol: 'x' },
+      });
+    }
+
+    return traces;
+  }, [stage2, specMaxHz, stage1.messageBandwidthHz, config.tx.carrierFrequencyHz]);
 
   const statusTone =
     stage2.status === 'stopped'
@@ -963,6 +1321,150 @@ export function AmSamplingStagePanel({
         </div>
       )}
 
+      {/* Frequency Folding Readout + Sinc vs Linear vs ZOH Comparison */}
+      {stage2.enabled && reconComparison.length === 3 && reconOverlayView && (
+        <div className="space-y-4">
+          <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-4 space-y-2 shadow-[var(--card-shadow)]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold uppercase tracking-wider text-slate-800 dark:text-slate-200">
+                Original vs. Folded Alias Frequency Mapping (f_Nyquist = 2·(fc + W) = {stage2.nyquistRateHz.toFixed(0)} Hz)
+              </span>
+              <span className="font-mono text-[11px] text-slate-600 dark:text-slate-400 tabular-nums">
+                fs/2 = {stage2.nyquistFreqHz.toFixed(1)} Hz
+              </span>
+            </div>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 font-mono text-[11px] tabular-nums">
+              <div className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-2.5">
+                <div className="text-[10px] text-slate-500 dark:text-slate-400">Carrier Tone (fc)</div>
+                <div className="font-semibold text-slate-900 dark:text-slate-100">
+                  {config.tx.carrierFrequencyHz.toFixed(0)} Hz →{' '}
+                  <span className={stage2.status === 'aliasing' ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-700 dark:text-emerald-300'}>
+                    {stage2.aliasCarrierHz.toFixed(1)} Hz
+                  </span>
+                </div>
+              </div>
+              <div className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-2.5">
+                <div className="text-[10px] text-slate-500 dark:text-slate-400">Lower Sideband (fc − W)</div>
+                <div className="font-semibold text-slate-900 dark:text-slate-100">
+                  {Math.max(0, config.tx.carrierFrequencyHz - stage1.messageBandwidthHz).toFixed(0)} Hz →{' '}
+                  <span className={stage2.status === 'aliasing' ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-700 dark:text-emerald-300'}>
+                    {stage2.aliasLsbHz.toFixed(1)} Hz
+                  </span>
+                </div>
+              </div>
+              <div className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-2.5">
+                <div className="text-[10px] text-slate-500 dark:text-slate-400">Upper Sideband (fc + W)</div>
+                <div className="font-semibold text-slate-900 dark:text-slate-100">
+                  {(config.tx.carrierFrequencyHz + stage1.messageBandwidthHz).toFixed(0)} Hz →{' '}
+                  <span className={stage2.status === 'aliasing' ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-700 dark:text-emerald-300'}>
+                    {stage2.aliasUsbHz.toFixed(1)} Hz
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-4 space-y-3 shadow-[var(--card-shadow)]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-800 dark:text-slate-200">
+                  Side-by-Side DAC Reconstruction Comparison (Same Discrete s[n] Samples)
+                </h3>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Evaluates Idealized Sinc LPF, Linear Interpolation, and Zero-Order Hold (ZOH) on the identical sampled sequence s[n].
+                </p>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs font-mono tabular-nums">
+                <thead className="bg-slate-50 dark:bg-[#162033] text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  <tr>
+                    <th className="px-3 py-2">Reconstruction Filter</th>
+                    <th className="px-3 py-2 text-right">RMSE vs. s_tx(t)</th>
+                    <th className="px-3 py-2 text-right">Correlation ρ</th>
+                    <th className="px-3 py-2 text-right">Relative Fidelity</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200/70 dark:divide-slate-700/50">
+                  {reconComparison.map((row) => (
+                    <tr
+                      key={row.method}
+                      className={
+                        row.method === stage2.reconstructionMethod
+                          ? 'bg-blue-50/60 dark:bg-sky-500/10'
+                          : ''
+                      }
+                    >
+                      <td className="px-3 py-1.5 font-sans font-semibold text-slate-900 dark:text-slate-100">
+                        {row.label}
+                        {row.method === stage2.reconstructionMethod && (
+                          <span className="ml-2 rounded bg-blue-100 dark:bg-sky-500/20 px-1.5 py-0.5 font-mono text-[10px] text-blue-700 dark:text-sky-300">
+                            Active
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-3 py-1.5 text-right">{row.rmseV.toFixed(4)} V</td>
+                      <td className="px-3 py-1.5 text-right font-semibold">{row.correlation.toFixed(4)}</td>
+                      <td className="px-3 py-1.5 text-right">
+                        {row.correlation >= 0.99
+                          ? 'High Fidelity'
+                          : row.correlation >= 0.9
+                            ? 'Moderate Hold Distortion'
+                            : 'Severe Distortion / Aliasing'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <PlotlyChart
+              height={265}
+              data={[
+                {
+                  x: contView.tMs,
+                  y: contView.a1,
+                  type: 'scatter',
+                  mode: 'lines',
+                  name: 'TX Reference s_tx(t)',
+                  line: { color: '#64748b', width: 1.5, dash: 'dot' },
+                },
+                {
+                  x: reconOverlayView.tMs,
+                  y: reconOverlayView.a1,
+                  type: 'scatter',
+                  mode: 'lines',
+                  name: 'Sinc LPF',
+                  line: { color: '#059669', width: 1.9 },
+                },
+                {
+                  x: reconOverlayView.tMs,
+                  y: reconOverlayView.a2,
+                  type: 'scatter',
+                  mode: 'lines',
+                  name: 'Linear Interpolation',
+                  line: { color: '#0284c7', width: 1.5, dash: 'dash' },
+                },
+                {
+                  x: reconOverlayView.tMs,
+                  y: reconOverlayView.a3,
+                  type: 'scatter',
+                  mode: 'lines',
+                  name: 'Zero-Order Hold (ZOH)',
+                  line: { color: '#ea580c', width: 1.3 },
+                },
+              ]}
+              layout={{
+                title: { text: 'Sinc vs. Linear vs. ZOH Overlay on Same Sampled Sequence s[n]' },
+                xaxis: { title: { text: 'Time (ms)' } },
+                yaxis: { title: { text: 'Voltage (V)' } },
+              }}
+            />
+          </div>
+        </div>
+      )}
+
       {/* Expandable Blocks */}
       {stage2.enabled && (
         <div className="space-y-2.5">
@@ -1037,6 +1539,35 @@ export function AmChannelStagePanel({
     Math.max(fc * 2.2, config.channel.narrowbandFreqHz + 400, 1200)
   );
 
+  const chBeforeAfter = useMemo(() => {
+    const N = Math.min(stage3.tInternal.length, stage3.inputSignal.length, ch.received.length);
+    const diff = new Float64Array(N);
+    for (let i = 0; i < N; i++) diff[i] = ch.received[i] - stage3.inputSignal[i];
+    const wave = decimateTwoArrays(stage3.tInternal, stage3.inputSignal, ch.received, diff, 1100);
+    const specLo = Math.max(0, fc - (inputSource === 'audio' ? 5000 : 400));
+    const specHi = Math.min(stage3.fsInternal * 0.49, fc + (inputSource === 'audio' ? 5000 : 400));
+    const sTxRaw = sliceSpectrumRange(stage3.spectra.input.freqsSingle, stage3.spectra.input.ampSingle, specHi);
+    const sTx = { f: [] as number[], y: [] as number[] };
+    for (let i = 0; i < sTxRaw.f.length; i++) {
+      if (sTxRaw.f[i] >= specLo) {
+        sTx.f.push(sTxRaw.f[i]);
+        sTx.y.push(sTxRaw.y[i]);
+      }
+    }
+    const sRxRaw = sliceSpectrumRange(stage3.spectra.finalOutput.freqsSingle, stage3.spectra.finalOutput.ampSingle, specHi);
+    const sRx = { f: [] as number[], y: [] as number[] };
+    for (let i = 0; i < sRxRaw.f.length; i++) {
+      if (sRxRaw.f[i] >= specLo) {
+        sRx.f.push(sRxRaw.f[i]);
+        sRx.y.push(sRxRaw.y[i]);
+      }
+    }
+    return { wave, sTx, sRx, specLo, specHi };
+  }, [stage3, ch.received, fc, inputSource]);
+
+  const cleanAttenSignalPowerW = ch.attenuatedSignalPowerW;
+  const rxTotalSigPlusNoiseW = stage3.stats.finalOutput.meanPowerW;
+
   return (
     <div className="space-y-4">
       <ChannelAnalysisPanel
@@ -1060,11 +1591,12 @@ export function AmChannelStagePanel({
           fc + (inputSource === 'audio' ? 5000 : 400)
         )}
         txPowerW={ch.transmittedPowerW}
-        rxPowerW={stage3.stats.finalOutput.meanPowerW}
+        rxPowerW={rxTotalSigPlusNoiseW}
         noisePowerW={ch.noisePowerW}
         measuredSnrDb={ch.measuredSnrDb}
         inputSnrDb={ch.inputSnrDb}
         outputSnrDb={ch.outputSnrDb}
+        thermalNoiseEnabled={Boolean(stage3.mode !== 'ideal' && config.channel.thermalNoiseEnabled)}
         thermalTheoreticalPowerW={ch.thermalTheoreticalPowerW}
         thermalNoisePowerDbm={ch.thermalNoisePowerDbm}
         thermalNoisePowerW={ch.thermalNoisePowerW}
@@ -1078,6 +1610,135 @@ export function AmChannelStagePanel({
           stage3.mode === 'impaired' && Boolean(config.channel.freqSelectiveEnabled)
         }
       />
+
+      {/* Signal vs. Noise vs. Total (S+N) Power Breakdown + 5-Part Before/After View */}
+      <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-4 space-y-3 shadow-[var(--card-shadow)]">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-800 dark:text-slate-200">
+              Synchronized 5-Part Before/After Channel Comparison (TX vs. RX vs. Difference &amp; Spectra)
+            </h3>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              Clean signal power, added noise power, and total Signal + Noise power are separated explicitly below.
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 font-mono text-[11px] tabular-nums">
+          <div className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-2.5">
+            <div className="text-[10px] text-slate-500 dark:text-slate-400">TX Clean Input P_tx</div>
+            <div className="font-semibold text-sky-700 dark:text-sky-300">{fmtW(ch.transmittedPowerW)}</div>
+          </div>
+          <div className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-2.5">
+            <div className="text-[10px] text-slate-500 dark:text-slate-400">RX Clean Signal P_sig</div>
+            <div className="font-semibold text-emerald-700 dark:text-emerald-300">{fmtW(cleanAttenSignalPowerW)}</div>
+          </div>
+          <div className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-2.5">
+            <div className="text-[10px] text-slate-500 dark:text-slate-400">Added Noise Power P_noise</div>
+            <div className="font-semibold text-amber-700 dark:text-amber-300">{fmtW(ch.noisePowerW)}</div>
+          </div>
+          <div className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] p-2.5">
+            <div className="text-[10px] text-slate-500 dark:text-slate-400">Total RX (Signal + Noise)</div>
+            <div className="font-semibold text-slate-900 dark:text-slate-100">{fmtW(rxTotalSigPlusNoiseW)}</div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
+          <PlotlyChart
+            height={215}
+            data={[
+              {
+                x: chBeforeAfter.wave.tMs,
+                y: chBeforeAfter.wave.a1,
+                type: 'scatter',
+                mode: 'lines',
+                name: 'TX s_tx(t)',
+                line: { color: SIGNAL_COLORS.transmittedSignal, width: 1.5 },
+              },
+            ]}
+            layout={{
+              title: { text: '1. Before Channel: TX Input s_tx(t)' },
+              xaxis: { title: { text: 'Time (ms)' } },
+              yaxis: { title: { text: 'Voltage (V)' } },
+            }}
+          />
+          <PlotlyChart
+            height={215}
+            data={[
+              {
+                x: chBeforeAfter.wave.tMs,
+                y: chBeforeAfter.wave.a2,
+                type: 'scatter',
+                mode: 'lines',
+                name: 'RX r(t)',
+                line: { color: SIGNAL_COLORS.channelOutput, width: 1.5 },
+              },
+            ]}
+            layout={{
+              title: { text: '2. After Channel: RX Output r(t)' },
+              xaxis: { title: { text: 'Time (ms)' } },
+              yaxis: { title: { text: 'Voltage (V)' } },
+            }}
+          />
+          <PlotlyChart
+            height={215}
+            data={[
+              {
+                x: chBeforeAfter.wave.tMs,
+                y: chBeforeAfter.wave.a3,
+                type: 'scatter',
+                mode: 'lines',
+                name: 'Diff r(t) − s_tx(t)',
+                line: { color: SIGNAL_COLORS.noise, width: 1.4 },
+              },
+            ]}
+            layout={{
+              title: { text: '3. Difference Waveform r(t) − s_tx(t)' },
+              xaxis: { title: { text: 'Time (ms)' } },
+              yaxis: { title: { text: 'Delta (V)' } },
+            }}
+          />
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+          <PlotlyChart
+            height={215}
+            data={[
+              {
+                x: chBeforeAfter.sTx.f,
+                y: chBeforeAfter.sTx.y,
+                type: 'scatter',
+                mode: 'lines',
+                name: '|S_tx(f)|',
+                line: { color: SIGNAL_COLORS.transmittedSignal, width: 1.8 },
+              },
+            ]}
+            layout={{
+              title: { text: '4. Before Channel: TX Spectrum |S_tx(f)|' },
+              xaxis: { title: { text: 'Frequency (Hz)' }, range: [chBeforeAfter.specLo, chBeforeAfter.specHi] },
+              yaxis: { title: { text: 'Magnitude (V)' }, rangemode: 'tozero' },
+            }}
+          />
+          <PlotlyChart
+            height={215}
+            data={[
+              {
+                x: chBeforeAfter.sRx.f,
+                y: chBeforeAfter.sRx.y,
+                type: 'scatter',
+                mode: 'lines',
+                name: '|R(f)|',
+                line: { color: SIGNAL_COLORS.channelOutput, width: 1.8 },
+              },
+            ]}
+            layout={{
+              title: { text: '5. After Channel: RX Spectrum |R(f)|' },
+              xaxis: { title: { text: 'Frequency (Hz)' }, range: [chBeforeAfter.specLo, chBeforeAfter.specHi] },
+              yaxis: { title: { text: 'Magnitude (V)' }, rangemode: 'tozero' },
+            }}
+          />
+        </div>
+      </div>
 
       {/* Cumulative Sequential Impairment Breakdown */}
       <div className="space-y-2.5">
@@ -1319,6 +1980,41 @@ export function AmEnvelopeReceiverPanel({
     [envResult]
   );
 
+  const envIntervals = useMemo(() => {
+    const N = Math.min(
+      envResult.tInternal.length,
+      envResult.diodeConductingMask.length,
+      envResult.capacitorChargingMask.length
+    );
+    const maxPts = 1300;
+    const step = N <= maxPts ? 1 : (N - 1) / (maxPts - 1);
+    const count = N <= maxPts ? N : maxPts;
+    const tCharge: number[] = [];
+    const yCharge: number[] = [];
+    const tDecay: number[] = [];
+    const yDecay: number[] = [];
+    const tCond: number[] = [];
+    const yCond: number[] = [];
+
+    for (let k = 0; k < count; k++) {
+      const i = N <= maxPts ? k : Math.round(k * step);
+      const tMs = envResult.tInternal[i] * 1000;
+      const capV = envResult.envelopeCapOut[i];
+      if (envResult.capacitorChargingMask[i]) {
+        tCharge.push(tMs);
+        yCharge.push(capV);
+      } else {
+        tDecay.push(tMs);
+        yDecay.push(capV);
+      }
+      if (envResult.diodeConductingMask[i]) {
+        tCond.push(tMs);
+        yCond.push(envResult.conditionedInput[i]);
+      }
+    }
+    return { tCharge, yCharge, tDecay, yDecay, tCond, yCond };
+  }, [envResult]);
+
   const waveB = useMemo(
     () =>
       decimateTwoArrays(
@@ -1435,7 +2131,11 @@ export function AmEnvelopeReceiverPanel({
       </div>
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)] space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-600 dark:text-slate-300 px-1">
+            <span>Diode Conduction Duty: <strong>{envResult.diodeConductionPct.toFixed(1)}%</strong> (Cutoff {(100 - envResult.diodeConductionPct).toFixed(1)}%)</span>
+            <span>LPF Cutoff: <strong>{envResult.lpfCutoffHz} Hz</strong> ({envResult.lpfOrder}-pole)</span>
+          </div>
           <PlotlyChart
             height={275}
             data={[
@@ -1445,15 +2145,15 @@ export function AmEnvelopeReceiverPanel({
                 type: 'scatter',
                 mode: 'lines',
                 name: 'Received AM Input (AGC Conditioned)',
-                line: { color: SIGNAL_COLORS.channelOutput, width: 1.2 },
+                line: { color: SIGNAL_COLORS.channelOutput, width: 1.1 },
               },
               {
-                x: waveA.tMs,
-                y: waveA.a2,
+                x: envIntervals.tCond,
+                y: envIntervals.yCond,
                 type: 'scatter',
-                mode: 'lines',
-                name: `Rectified max(0, v - ${envResult.diodeThresholdV.toFixed(2)}V)`,
-                line: { color: '#7c3aed', width: 1.4 },
+                mode: 'markers',
+                name: `Diode Conducting (v > ${envResult.diodeThresholdV.toFixed(2)}V)`,
+                marker: { color: '#7c3aed', size: 3.5 },
               },
               {
                 x: waveA.tMs,
@@ -1463,9 +2163,25 @@ export function AmEnvelopeReceiverPanel({
                 name: `RC Envelope (τ=${envResult.tauMs.toFixed(2)} ms)`,
                 line: { color: '#dc2626', width: 2 },
               },
+              {
+                x: envIntervals.tCharge,
+                y: envIntervals.yCharge,
+                type: 'scatter',
+                mode: 'markers',
+                name: 'Capacitor Charging',
+                marker: { color: '#059669', size: 4 },
+              },
+              {
+                x: envIntervals.tDecay,
+                y: envIntervals.yDecay,
+                type: 'scatter',
+                mode: 'markers',
+                name: 'Exponential RC Decay',
+                marker: { color: '#ea580c', size: 3 },
+              },
             ]}
             layout={{
-              title: { text: 'Rectification & Capacitor Discharge Tracking' },
+              title: { text: 'Diode Conduction vs. Cutoff & Capacitor Charge vs. Decay' },
               xaxis: { title: { text: 'Time (ms)' } },
               yaxis: { title: { text: 'Voltage (V)' } },
               shapes: [
@@ -1578,6 +2294,175 @@ export function AmEnvelopeReceiverPanel({
           spectrumMaxHz={specMaxBb}
           inputStats={envResult.stats.envelopeCap}
           outputStats={envResult.stats.recovered}
+        />
+      </div>
+    </div>
+  );
+}
+
+// =========================================================================
+// SIDE-BY-SIDE RECEIVER COMPARISON: ENVELOPE DETECTOR VS. 9-STAGE SUPERHET
+// =========================================================================
+
+export function AmReceiverComparisonPanel({
+  stage1,
+  stage3,
+  config,
+}: {
+  stage1: AmTransmitterStageResult;
+  stage3: AmChannelStageResult;
+  config: AmEndToEndConfig;
+}) {
+  const comparison = useMemo(
+    () => runAmEnvelopeVsSuperhetComparison(stage1, stage3, config),
+    [stage1, stage3, config]
+  );
+
+  const waveView = useMemo(
+    () =>
+      decimateTwoArrays(
+        comparison.tInternal,
+        comparison.originalMessage,
+        comparison.envelope.recoveredMessage,
+        comparison.superhet.recoveredMessage,
+        1100
+      ),
+    [comparison]
+  );
+
+  const diffView = useMemo(
+    () =>
+      decimateTwoArrays(
+        comparison.tInternal,
+        comparison.differenceWaveform,
+        undefined,
+        undefined,
+        1100
+      ),
+    [comparison]
+  );
+
+  return (
+    <div className="rounded-xl border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-4 space-y-4 shadow-[var(--card-shadow)]">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-700/50 pb-3">
+        <div>
+          <div className="flex items-center gap-2">
+            <Activity className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              Side-by-Side Receiver Comparison: Envelope Detector vs. 9-Stage Superheterodyne
+            </h3>
+          </div>
+          <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
+            Both receivers process the exact same Stage 1 TX + Stage 3 Channel output r(t) simultaneously.
+          </p>
+        </div>
+        <span className="rounded-full border border-emerald-200 dark:border-emerald-400/30 bg-emerald-50 dark:bg-emerald-500/12 px-3 py-1 font-mono text-[11px] font-semibold text-emerald-800 dark:text-emerald-300 tabular-nums">
+          ΔSNR = {comparison.snrAdvantageSuperhetDb >= 0 ? '+' : ''}
+          {comparison.snrAdvantageSuperhetDb.toFixed(2)} dB (Superhet − Env)
+        </span>
+      </div>
+
+      <div className="rounded-md border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] px-3.5 py-2.5 text-xs text-slate-700 dark:text-slate-300">
+        {comparison.summaryNote}
+      </div>
+
+      <div className="overflow-x-auto">
+        <table className="w-full text-left text-xs font-mono tabular-nums">
+          <thead className="bg-slate-50 dark:bg-[#162033] text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            <tr>
+              <th className="px-3 py-2">Receiver Architecture</th>
+              <th className="px-3 py-2 text-right">Output SNR</th>
+              <th className="px-3 py-2 text-right">Correlation ρ</th>
+              <th className="px-3 py-2 text-right">RMSE</th>
+              <th className="px-3 py-2 text-right">Peak Error</th>
+              <th className="px-3 py-2 text-right">Key Characteristics</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-200/70 dark:divide-slate-700/50">
+            <tr>
+              <td className="px-3 py-2 font-sans font-semibold text-slate-900 dark:text-slate-100">
+                {comparison.envelope.label}
+              </td>
+              <td className="px-3 py-2 text-right font-semibold">{comparison.envelope.outputSnrDb.toFixed(2)} dB</td>
+              <td className="px-3 py-2 text-right font-semibold">{comparison.envelope.correlation.toFixed(4)}</td>
+              <td className="px-3 py-2 text-right">{comparison.envelope.rmseV.toFixed(4)} V</td>
+              <td className="px-3 py-2 text-right">{comparison.envelope.peakAbsErrorV.toFixed(4)} V</td>
+              <td className="px-3 py-2 text-right text-slate-500 dark:text-slate-400">
+                RC: {comparison.envelope.rcCondition} · Diode {comparison.envelope.diodeConductionPct.toFixed(0)}%
+              </td>
+            </tr>
+            <tr>
+              <td className="px-3 py-2 font-sans font-semibold text-slate-900 dark:text-slate-100">
+                {comparison.superhet.label}
+              </td>
+              <td className="px-3 py-2 text-right font-semibold text-emerald-700 dark:text-emerald-300">
+                {comparison.superhet.outputSnrDb.toFixed(2)} dB
+              </td>
+              <td className="px-3 py-2 text-right font-semibold text-emerald-700 dark:text-emerald-300">
+                {comparison.superhet.correlation.toFixed(4)}
+              </td>
+              <td className="px-3 py-2 text-right">{comparison.superhet.rmseV.toFixed(4)} V</td>
+              <td className="px-3 py-2 text-right">{comparison.superhet.peakAbsErrorV.toFixed(4)} V</td>
+              <td className="px-3 py-2 text-right text-slate-500 dark:text-slate-400">
+                Friis NF {comparison.superhet.cascadedNoiseFigureDb.toFixed(2)} dB · Sens {comparison.superhet.thermalSensitivityDbm.toFixed(1)} dBm
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+        <PlotlyChart
+          height={265}
+          data={[
+            {
+              x: waveView.tMs,
+              y: waveView.a1,
+              type: 'scatter',
+              mode: 'lines',
+              name: 'Original m(t)',
+              line: { color: SIGNAL_COLORS.originalMessage, width: 1.9 },
+            },
+            {
+              x: waveView.tMs,
+              y: waveView.a2,
+              type: 'scatter',
+              mode: 'lines',
+              name: 'Envelope Detector m̂(t)',
+              line: { color: '#ea580c', width: 1.5, dash: 'dash' },
+            },
+            {
+              x: waveView.tMs,
+              y: waveView.a3,
+              type: 'scatter',
+              mode: 'lines',
+              name: '9-Stage Superhet m̂(t)',
+              line: { color: '#059669', width: 1.8 },
+            },
+          ]}
+          layout={{
+            title: { text: 'Overlaid Recovered Message: Envelope vs. 9-Stage Superheterodyne' },
+            xaxis: { title: { text: 'Time (ms)' } },
+            yaxis: { title: { text: 'Amplitude (V)' } },
+          }}
+        />
+        <PlotlyChart
+          height={265}
+          data={[
+            {
+              x: diffView.tMs,
+              y: diffView.a1,
+              type: 'scatter',
+              mode: 'lines',
+              name: 'Superhet m̂(t) − Envelope m̂(t)',
+              line: { color: '#7c3aed', width: 1.6 },
+            },
+          ]}
+          layout={{
+            title: { text: 'Receiver Discrepancy Waveform (Superheterodyne − Envelope)' },
+            xaxis: { title: { text: 'Time (ms)' } },
+            yaxis: { title: { text: 'Voltage Difference (V)' } },
+          }}
         />
       </div>
     </div>

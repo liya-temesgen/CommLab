@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { BookOpen, ChevronDown, ChevronUp, FlaskConical, HelpCircle } from 'lucide-react';
 
 export interface EquationItem {
@@ -21,6 +21,8 @@ interface LabEducationalPanelProps {
   parameterNotes: { name: string; unit: string; role: string }[];
   experiments: ExperimentPreset[];
   helpSteps: string[];
+  requestedTab?: 'theory' | 'experiments' | 'help';
+  requestNonce?: number;
 }
 
 export function LabEducationalPanel({
@@ -30,9 +32,18 @@ export function LabEducationalPanel({
   parameterNotes,
   experiments,
   helpSteps,
+  requestedTab,
+  requestNonce,
 }: LabEducationalPanelProps) {
   const [activeTab, setActiveTab] = useState<'theory' | 'experiments' | 'help'>('experiments');
   const [collapsed, setCollapsed] = useState(false);
+
+  useEffect(() => {
+    if (requestedTab && requestNonce) {
+      setActiveTab(requestedTab);
+      setCollapsed(false);
+    }
+  }, [requestedTab, requestNonce]);
 
   return (
     <section className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] shadow-[var(--card-shadow)]">

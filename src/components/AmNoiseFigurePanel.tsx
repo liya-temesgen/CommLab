@@ -72,15 +72,26 @@ export function AmNoiseFigureControls({
           {formatHzSI(amRxBandwidthHz)}
         </div>
         {superhetCascadedNfDb !== null && (
-          <div className="pt-0.5">
-            <button
-              type="button"
-              onClick={() => patch({ noiseFigureDb: Number(superhetCascadedNfDb.toFixed(2)) })}
-              className="rounded border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] px-2 py-0.5 text-[11px] font-medium text-slate-700 dark:text-slate-300 hover:border-sky-400"
-              title="Apply Friis cascaded Noise Figure from the 9-Stage Superheterodyne Receiver"
-            >
-              Pull Superhet NF ({superhetCascadedNfDb.toFixed(2)} dB)
-            </button>
+          <div className="space-y-1.5 pt-0.5">
+            <label className="flex items-center gap-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={Boolean(config.syncSuperhetNf)}
+                onChange={(e) => {
+                  const nextSync = e.target.checked;
+                  patch({
+                    syncSuperhetNf: nextSync,
+                    noiseFigureDb: nextSync
+                      ? Number(superhetCascadedNfDb.toFixed(2))
+                      : config.noiseFigureDb,
+                  });
+                }}
+                className="rounded border-slate-300 dark:border-slate-600/70"
+              />
+              <span>
+                Auto-sync NF from Superhet ({superhetCascadedNfDb.toFixed(2)} dB)
+              </span>
+            </label>
           </div>
         )}
       </div>
@@ -100,7 +111,7 @@ export function AmNoiseFigureControls({
           unit="dB"
           decimals={1}
           helperText={`Noise factor F = ${Math.pow(10, Math.max(0, config.noiseFigureDb) / 10).toFixed(2)}`}
-          onChange={(v) => patch({ noiseFigureDb: Math.max(0, v) })}
+          onChange={(v) => patch({ syncSuperhetNf: false, noiseFigureDb: Math.max(0, v) })}
         />
 
         {/* Receiver Noise Bandwidth B */}
@@ -382,12 +393,18 @@ export function AmNoiseFigureResultsPanel({
   config,
   channelAwgnEnabled,
   channelThermalEnabled,
+  superhetStageNfCurve = [],
   onJumpToLinkBudget,
 }: {
   result: NoiseFigureResult;
   config: NoiseFigureConfig;
   channelAwgnEnabled: boolean;
   channelThermalEnabled: boolean;
+  superhetStageNfCurve?: Array<{
+    stageName: string;
+    noiseFigureDb: number | null;
+    cumNoiseFigureDb: number | null;
+  }>;
   onJumpToLinkBudget?: () => void;
 }) {
   const [equationsExpanded, setEquationsExpanded] = useState(true);
@@ -693,6 +710,41 @@ export function AmNoiseFigureResultsPanel({
           <PlotlyChart height={310} data={snrVsNfData} layout={snrVsNfLayout} />
         </div>
       </div>
+
+      {superhetStageNfCurve.length > 0 && (
+        <div className="stage-panel-display rounded-xl border p-3">
+          <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-slate-200">
+            <Activity className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+            <span>Graph 3: Cumulative Friis Noise Figure Progression (Active 9-Stage Superheterodyne)</span>
+          </div>
+          <PlotlyChart
+            height={250}
+            data={[
+              {
+                x: superhetStageNfCurve.map((s) => s.stageName),
+                y: superhetStageNfCurve.map((s) => s.cumNoiseFigureDb ?? 0),
+                type: 'scatter',
+                mode: 'lines+markers',
+                name: 'Cumulative Cascaded NF (dB)',
+                line: { color: '#4f46e5', width: 2.3 },
+                marker: { size: 8 },
+              },
+              {
+                x: superhetStageNfCurve.map((s) => s.stageName),
+                y: superhetStageNfCurve.map((s) => s.noiseFigureDb ?? 0),
+                type: 'bar',
+                name: 'Individual Stage NF (dB)',
+                marker: { color: 'rgba(2, 132, 199, 0.35)' },
+              },
+            ]}
+            layout={{
+              title: { text: 'Cascaded Friis Noise Figure Across Receiver Front-End Stages' },
+              xaxis: { title: { text: 'Superheterodyne Stage' } },
+              yaxis: { title: { text: 'Noise Figure (dB)' }, rangemode: 'tozero' },
+            }}
+          />
+        </div>
+      )}
 
       {/* Expandable Equations & Noise Accounting */}
       <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] overflow-hidden shadow-[var(--card-shadow)]">

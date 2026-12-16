@@ -812,3 +812,84 @@ export function reconstructVideoFrameFourierSeries(
   };
 }
 
+export interface PeriodicExtensionData {
+  segmentT: number[];
+  segmentY: number[];
+  extendedT: number[];
+  extendedY: number[];
+  boundaryTimes: number[];
+  boundaryJumpAmp: number;
+  peakToPeakAmp: number;
+  boundaryJumpPct: number;
+  periodDurationSec: number;
+  repetitions: number;
+}
+
+/**
+ * Constructs the true periodic extension of a finite sampled segment `samples`
+ * over `repetitions` periods by repeating the exact segment samples without
+ * smoothing away boundary discontinuities.
+ */
+export function buildPeriodicExtensionData(
+  samples: ArrayLike<number>,
+  durationSec: number,
+  startTimeSec = 0,
+  repetitions = 4,
+  maxPointsPerRep = 350
+): PeriodicExtensionData {
+  const M = Math.max(2, samples.length);
+  const T = Math.max(1e-6, durationSec);
+  const reps = Math.max(2, Math.min(6, Math.round(repetitions)));
+
+  let yMin = Infinity;
+  let yMax = -Infinity;
+  for (let i = 0; i < M; i++) {
+    const v = samples[i];
+    if (v < yMin) yMin = v;
+    if (v > yMax) yMax = v;
+  }
+  const peakToPeakAmp = Math.max(1e-9, yMax - yMin);
+  const boundaryJumpAmp = Math.abs(samples[M - 1] - samples[0]);
+  const boundaryJumpPct = (boundaryJumpAmp / peakToPeakAmp) * 100;
+
+  const stride = M <= maxPointsPerRep ? 1 : Math.ceil(M / maxPointsPerRep);
+  const segmentT: number[] = [];
+  const segmentY: number[] = [];
+  for (let i = 0; i < M; i += stride) {
+    segmentT.push(startTimeSec + (i / M) * T);
+    segmentY.push(samples[i]);
+  }
+  if ((M - 1) % stride !== 0) {
+    segmentT.push(startTimeSec + ((M - 1) / M) * T);
+    segmentY.push(samples[M - 1]);
+  }
+
+  const extendedT: number[] = [];
+  const extendedY: number[] = [];
+  const boundaryTimes: number[] = [];
+
+  for (let rep = 0; rep <= reps; rep++) {
+    boundaryTimes.push(startTimeSec + rep * T);
+  }
+
+  for (let rep = 0; rep < reps; rep++) {
+    const repOffset = startTimeSec + rep * T;
+    for (let j = 0; j < segmentT.length; j++) {
+      extendedT.push(repOffset + (segmentT[j] - startTimeSec));
+      extendedY.push(segmentY[j]);
+    }
+  }
+
+  return {
+    segmentT,
+    segmentY,
+    extendedT,
+    extendedY,
+    boundaryTimes,
+    boundaryJumpAmp,
+    peakToPeakAmp,
+    boundaryJumpPct,
+    periodDurationSec: T,
+    repetitions: reps,
+  };
+}

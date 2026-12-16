@@ -16,92 +16,279 @@ export interface PeriodicAudioSegmentResult {
   segment: Float64Array;
   t: number[];
   sampleRate: number;
+  sampleCount: number;
   startSec: number;
   periodSec: number;
   segmentDurationSec: number;
   estimatedFundamentalHz: number;
+  segmentFundamentalHz: number;
+  hasReliableF0: boolean;
+  correlationPeak: number;
+  detectedPitchHz: number | null;
+  detectedPitchPeriodSec: number | null;
+  selectionMode: 'cycles' | 'duration';
   numCyclesExtracted: number;
   periodicExtensionNote: string;
 }
 
+export interface ExtractAudioSegmentOptions {
+  durationSecOverride?: number;
+  selectionMode?: 'cycles' | 'duration';
+}
+
+function estimateLocalAutocorrPitch(
+  src: Float32Array,
+  startIdx: number,
+  fs: number
+): {
+  hasReliableF0: boolean;
+  bestLag: number;
+  bestCorr: number;
+  rms: number;
+} {
+  const totalSamples = src.length;
+  const minLag = Math.max(8, Math.floor(fs / 1200));
+  const maxLag = Math.min(
+    Math.floor(fs / 60),
+    Math.floor((totalSamples - startIdx) * 0.45)
+  );
+  const winLen = Math.min(totalSamples - startIdx - maxLag, Math.round(fs * 0.03));
+  const fallbackLag = Math.max(minLag, Math.min(Math.max(minLag, maxLag), Math.round(fs / 220)));
+
+  if (winLen <= 32 || maxLag <= minLag) {
+    return { hasReliableF0: false, bestLag: fallbackLag, bestCorr: 0, rms: 0 };
+  }
+
+  let sqSum = 0;
+  for (let i = 0; i < winLen; i++) {
+    const v = src[startIdx + i];
+    sqSum += v * v;
+  }
+  const rms = Math.sqrt(sqSum / winLen);
+  if (rms < 0.0025) {
+    return { hasReliableF0: false, bestLag: fallbackLag, bestCorr: 0, rms };
+  }
+
+  const corrs = new Float64Array(maxLag + 1);
+  let globalMaxCorr = -Infinity;
+  let globalMaxLag = fallbackLag;
+
+  for (let lag = minLag; lag <= maxLag; lag++) {
+    let num = 0;
+    let e0 = 0;
+    let e1 = 0;
+    for (let i = 0; i < winLen; i++) {
+      const a = src[startIdx + i];
+      const b = src[startIdx + i + lag];
+      num += a * b;
+      e0 += a * a;
+      e1 += b * b;
+    }
+    const den = Math.sqrt(e0 * e1);
+    const corr = den > 1e-12 ? num / den : 0;
+    corrs[lag] = corr;
+    if (corr > globalMaxCorr) {
+      globalMaxCorr = corr;
+      globalMaxLag = lag;
+    }
+  }
+
+  const RELIABLE_CORR_THRESHOLD = 0.65;
+  if (globalMaxCorr < RELIABLE_CORR_THRESHOLD) {
+    return {
+      hasReliableF0: false,
+      bestLag: fallbackLag,
+      bestCorr: Math.max(0, globalMaxCorr),
+      rms,
+    };
+  }
+
+  // Pick the earliest strong local peak (>= 94% of global max and >= 0.65)
+  // so subharmonics (2*T0, 4*T0) do not masquerade as the fundamental period.
+  const peakAccept = Math.max(RELIABLE_CORR_THRESHOLD, 0.94 * globalMaxCorr);
+  let chosenLag = globalMaxLag;
+  for (let lag = minLag + 1; lag < globalMaxLag; lag++) {
+    if (
+      corrs[lag] >= peakAccept &&
+      corrs[lag] >= corrs[lag - 1] &&
+      corrs[lag] >= corrs[lag + 1]
+    ) {
+      chosenLag = lag;
+      break;
+    }
+  }
+
+  return {
+    hasReliableF0: true,
+    bestLag: chosenLag,
+    bestCorr: corrs[chosenLag],
+    rms,
+  };
+}
+
 /**
- * Extracts a pitch-aligned periodic audio segment near `startSec` via normalized
- * autocorrelation so Fourier Series analysis reflects periodic harmonic structure
- * and periodic extension clearly.
+ * Extracts a finite audio segment starting near `startSec` (clamped strictly inside the
+ * available audio duration) for Fourier Series periodic-extension analysis.
+ * Only reports a reliable fundamental f0 when autocorrelation confirms strong local periodicity;
+ * otherwise allows direct duration selection without fabricating a cycle count or f0.
  */
 export function extractPeriodicAudioSegment(
   audio: MultiChannelAudioData,
   channel: AudioChannelChoice,
   startSec = 0,
-  targetCycles = 2
+  targetCycles = 1,
+  options?: ExtractAudioSegmentOptions
 ): PeriodicAudioSegmentResult {
   const src = getAudioChannelArray(audio, channel);
   const fs = Math.max(1000, audio.sampleRate);
   const totalSamples = src.length;
-  const clampedStartSec = Math.max(
-    0,
-    Math.min(Math.max(0, audio.durationSec - 0.04), startSec)
-  );
+  const minSegSamples = Math.min(totalSamples, Math.max(16, Math.round(0.004 * fs)));
+
+  const maxStartSec = Math.max(0, (totalSamples - minSegSamples) / fs);
+  const clampedStartSec = Math.max(0, Math.min(maxStartSec, startSec));
   const startIdx = Math.min(
-    Math.max(0, totalSamples - 128),
+    Math.max(0, totalSamples - minSegSamples),
     Math.floor(clampedStartSec * fs)
   );
 
-  // Search pitch lag between 60 Hz and 1200 Hz
-  const minLag = Math.max(8, Math.floor(fs / 1200));
-  const maxLag = Math.min(Math.floor(fs / 60), Math.floor((totalSamples - startIdx) * 0.45));
-  const winLen = Math.min(totalSamples - startIdx - maxLag, Math.round(fs * 0.03));
+  const pitch = estimateLocalAutocorrPitch(src, startIdx, fs);
+  const availSamples = Math.max(1, totalSamples - startIdx);
+  const cycles = Math.max(1, Math.min(6, Math.round(targetCycles)));
 
-  let bestLag = Math.max(minLag, Math.min(maxLag, Math.round(fs / 220)));
-  let bestCorr = -Infinity;
+  const useCycles =
+    pitch.hasReliableF0 &&
+    options?.selectionMode !== 'duration' &&
+    options?.durationSecOverride === undefined;
 
-  if (winLen > 32 && maxLag > minLag) {
-    for (let lag = minLag; lag <= maxLag; lag++) {
-      let num = 0;
-      let e0 = 0;
-      let e1 = 0;
-      for (let i = 0; i < winLen; i++) {
-        const a = src[startIdx + i];
-        const b = src[startIdx + i + lag];
-        num += a * b;
-        e0 += a * a;
-        e1 += b * b;
-      }
-      const den = Math.sqrt(e0 * e1);
-      const corr = den > 1e-12 ? num / den : 0;
-      if (corr > bestCorr) {
-        bestCorr = corr;
-        bestLag = lag;
-      }
-    }
+  let segLen: number;
+  let selectionMode: 'cycles' | 'duration';
+  if (useCycles) {
+    segLen = Math.min(availSamples, Math.max(minSegSamples, pitch.bestLag * cycles));
+    selectionMode = 'cycles';
+  } else {
+    const reqDurationSec = Math.max(0.004, options?.durationSecOverride ?? 0.025);
+    const reqSamples = Math.round(reqDurationSec * fs);
+    segLen = Math.min(availSamples, Math.max(minSegSamples, reqSamples));
+    selectionMode = 'duration';
   }
 
-  const cycles = Math.max(1, Math.min(6, Math.round(targetCycles)));
-  const segLen = Math.min(totalSamples - startIdx, Math.max(32, bestLag * cycles));
   const segment = new Float64Array(segLen);
   const t: number[] = new Array(segLen);
+  const actualStartSec = startIdx / fs;
   for (let i = 0; i < segLen; i++) {
     segment[i] = src[startIdx + i];
-    t[i] = startIdx / fs + i / fs;
+    t[i] = actualStartSec + i / fs;
   }
 
   const segmentDurationSec = segLen / fs;
-  const periodSec = bestLag / fs;
-  const estimatedFundamentalHz = 1 / Math.max(1e-6, periodSec);
+  const segmentFundamentalHz = 1 / Math.max(1e-6, segmentDurationSec);
+  const detectedPitchPeriodSec = pitch.hasReliableF0 ? pitch.bestLag / fs : null;
+  const detectedPitchHz =
+    detectedPitchPeriodSec !== null ? 1 / Math.max(1e-6, detectedPitchPeriodSec) : null;
+
+  // Backward-compatible fundamental fields:
+  // If reliable pitch is detected, periodSec = T_pitch and estimatedFundamentalHz = 1/T_pitch;
+  // otherwise periodSec = segmentDurationSec and estimatedFundamentalHz = 0 (unreliable).
+  const periodSec = detectedPitchPeriodSec ?? segmentDurationSec;
+  const estimatedFundamentalHz = detectedPitchHz ?? 0;
 
   return {
     segment,
     t,
     sampleRate: fs,
-    startSec: startIdx / fs,
+    sampleCount: segLen,
+    startSec: actualStartSec,
     periodSec,
     segmentDurationSec,
     estimatedFundamentalHz,
-    numCyclesExtracted: segLen / Math.max(1, bestLag),
+    segmentFundamentalHz,
+    hasReliableF0: pitch.hasReliableF0,
+    correlationPeak: pitch.bestCorr,
+    detectedPitchHz,
+    detectedPitchPeriodSec,
+    selectionMode,
+    numCyclesExtracted:
+      detectedPitchPeriodSec !== null ? segmentDurationSec / detectedPitchPeriodSec : 1,
     periodicExtensionNote:
-      `Fourier Series strictly applies to periodic signals or periodic extensions of a finite interval. ` +
-      `Autocorrelation detected fundamental T₀ ≈ ${(periodSec * 1000).toFixed(2)} ms (f₀ ≈ ${estimatedFundamentalHz.toFixed(1)} Hz) at t = ${(startIdx / fs).toFixed(3)} s, extracting ${cycles} cycle(s) (${segLen} samples) for periodic extension.`,
+      'Fourier Series analysis of this non-periodic input is performed on a selected finite segment using periodic extension. The original input is not assumed to be periodic.',
   };
+}
+
+/**
+ * Automatically locates a clean, active finite audio segment (maximizing signal energy and
+ * local stationarity/periodicity while avoiding fade-in/fade-out edges).
+ */
+export function findBestAudioSegmentStart(
+  audio: MultiChannelAudioData,
+  channel: AudioChannelChoice,
+  preferredDurationSec = 0.025
+): {
+  startSec: number;
+  durationSec: number;
+  hasReliableF0: boolean;
+  detectedPitchHz: number | null;
+} {
+  const src = getAudioChannelArray(audio, channel);
+  const fs = Math.max(1000, audio.sampleRate);
+  const dur = Math.max(0.01, audio.durationSec);
+  const segDur = Math.max(0.005, Math.min(dur * 0.5, preferredDurationSec));
+  const minStart = Math.min(dur * 0.05, Math.max(0, dur - segDur));
+  const maxStart = Math.max(minStart, dur - segDur - Math.min(0.03, dur * 0.05));
+
+  const steps = 28;
+  let bestScore = -1;
+  let bestStart = minStart;
+  let bestHasF0 = false;
+  let bestPitchHz: number | null = null;
+
+  for (let k = 0; k <= steps; k++) {
+    const candStart = minStart + ((maxStart - minStart) * k) / Math.max(1, steps);
+    const startIdx = Math.min(Math.max(0, src.length - 64), Math.floor(candStart * fs));
+    const p = estimateLocalAutocorrPitch(src, startIdx, fs);
+    const score = p.rms * (p.hasReliableF0 ? 1.0 + p.bestCorr : 0.4 + 0.3 * p.bestCorr);
+    if (score > bestScore) {
+      bestScore = score;
+      bestStart = candStart;
+      bestHasF0 = p.hasReliableF0;
+      bestPitchHz = p.hasReliableF0 ? fs / Math.max(1, p.bestLag) : null;
+    }
+  }
+
+  return {
+    startSec: Number(bestStart.toFixed(3)),
+    durationSec: segDur,
+    hasReliableF0: bestHasF0,
+    detectedPitchHz: bestPitchHz,
+  };
+}
+
+export function extractDownsampledAudioPreview(
+  audio: MultiChannelAudioData,
+  channel: AudioChannelChoice,
+  maxPoints = 1400
+): { t: number[]; y: number[] } {
+  const src = getAudioChannelArray(audio, channel);
+  const fs = Math.max(1000, audio.sampleRate);
+  const N = src.length;
+  if (N === 0) return { t: [], y: [] };
+  if (N <= maxPoints) {
+    const t = new Array<number>(N);
+    const y = new Array<number>(N);
+    for (let i = 0; i < N; i++) {
+      t[i] = i / fs;
+      y[i] = src[i];
+    }
+    return { t, y };
+  }
+  const t = new Array<number>(maxPoints);
+  const y = new Array<number>(maxPoints);
+  const step = (N - 1) / (maxPoints - 1);
+  for (let i = 0; i < maxPoints; i++) {
+    const idx = Math.round(i * step);
+    t[i] = idx / fs;
+    y[i] = src[idx];
+  }
+  return { t, y };
 }
 
 export type AudioSpectralFilterMode = 'none' | 'lowpass' | 'highpass' | 'bandpass' | 'notch';

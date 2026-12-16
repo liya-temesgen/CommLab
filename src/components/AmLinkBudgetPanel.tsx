@@ -34,6 +34,8 @@ interface AmLinkBudgetControlsProps {
   onChange: (next: LinkBudgetConfig) => void;
   txCarrierFreqHz: number;
   txMeasuredPowerW: number;
+  rxSensitivityRefDbm?: number;
+  rxSensitivityRefLabel?: string;
 }
 
 export function AmLinkBudgetControls({
@@ -41,6 +43,8 @@ export function AmLinkBudgetControls({
   onChange,
   txCarrierFreqHz,
   txMeasuredPowerW,
+  rxSensitivityRefDbm,
+  rxSensitivityRefLabel = 'Active Receiver Sensitivity',
 }: AmLinkBudgetControlsProps) {
   const [powerInputError, setPowerInputError] = useState<string | null>(null);
   const [freqInputError, setFreqInputError] = useState<string | null>(null);
@@ -146,6 +150,26 @@ export function AmLinkBudgetControls({
           </div>
         </div>
 
+        <label className="flex items-center gap-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={Boolean(config.syncTxPower)}
+            onChange={(e) => {
+              const nextSync = e.target.checked;
+              setPowerInputError(null);
+              patch({
+                syncTxPower: nextSync,
+                txPowerDbm:
+                  nextSync && txMeasuredPowerW > 0
+                    ? Number(wattsToDbm(txMeasuredPowerW).toFixed(2))
+                    : config.txPowerDbm,
+              });
+            }}
+            className="rounded border-slate-300 dark:border-slate-600/70"
+          />
+          <span>Auto-sync Pt from AM TX ({stage1TxDbm.toFixed(1)} dBm)</span>
+        </label>
+
         {config.txPowerUnit === 'dBm' ? (
           <ControlSlider
             label="Transmitted Power (Pt)"
@@ -158,7 +182,7 @@ export function AmLinkBudgetControls({
             helperText={`= ${formatWattsSI(txPowerWatts)}`}
             onChange={(v) => {
               setPowerInputError(null);
-              patch({ txPowerDbm: v });
+              patch({ syncTxPower: false, txPowerDbm: v });
             }}
           />
         ) : (
@@ -182,7 +206,7 @@ export function AmLinkBudgetControls({
                       return;
                     }
                     setPowerInputError(null);
-                    patch({ txPowerDbm: wattsToDbm(parsed) });
+                    patch({ syncTxPower: false, txPowerDbm: wattsToDbm(parsed) });
                   }}
                   className="w-24 rounded border border-slate-200/90 bg-white px-1.5 py-0.5 text-right font-mono text-xs font-medium text-slate-900 tabular-nums dark:border-slate-600/60 dark:bg-[#0B101B]/80 dark:text-slate-100"
                 />
@@ -199,7 +223,7 @@ export function AmLinkBudgetControls({
               value={Math.min(100, Math.max(0.001, txPowerWatts))}
               onChange={(e) => {
                 setPowerInputError(null);
-                patch({ txPowerDbm: wattsToDbm(parseFloat(e.target.value)) });
+                patch({ syncTxPower: false, txPowerDbm: wattsToDbm(parseFloat(e.target.value)) });
               }}
               className="lab-slider w-full cursor-pointer"
             />
@@ -499,6 +523,27 @@ export function AmLinkBudgetControls({
           decimals={1}
           onChange={(v) => patch({ rxAntennaGainDbi: v })}
         />
+        {rxSensitivityRefDbm !== undefined && (
+          <label className="flex items-center gap-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={Boolean(config.syncRxSensitivity)}
+              onChange={(e) => {
+                const nextSync = e.target.checked;
+                patch({
+                  syncRxSensitivity: nextSync,
+                  rxSensitivityDbm: nextSync
+                    ? Number(rxSensitivityRefDbm.toFixed(1))
+                    : config.rxSensitivityDbm,
+                });
+              }}
+              className="rounded border-slate-300 dark:border-slate-600/70"
+            />
+            <span>
+              Auto-sync S_rx ({rxSensitivityRefLabel}: {rxSensitivityRefDbm.toFixed(1)} dBm)
+            </span>
+          </label>
+        )}
         <ControlSlider
           label="Receiver Sensitivity (S_rx)"
           value={config.rxSensitivityDbm}
@@ -508,7 +553,7 @@ export function AmLinkBudgetControls({
           unit="dBm"
           decimals={1}
           helperText={`= ${formatWattsSI(dbmToWatts(config.rxSensitivityDbm))}`}
-          onChange={(v) => patch({ rxSensitivityDbm: v })}
+          onChange={(v) => patch({ syncRxSensitivity: false, rxSensitivityDbm: v })}
         />
       </div>
     </div>
@@ -884,7 +929,7 @@ export function AmLinkBudgetResultsPanel({
             <div className="flex items-start gap-2 rounded border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 text-[11px] text-slate-600 dark:text-slate-400">
               <Info className="h-4 w-4 text-blue-600 dark:text-sky-400 shrink-0 mt-0.5" />
               <span>
-                This Link Budget Analyzer operates as an independent engineering analysis layer alongside the AM Transmitter → Communication Channel → Receiver DSP pipeline. Adjusting distance, antenna gains, or losses here does not alter or bypass the time-domain AM waveform simulation.
+                <strong>Physical RF Propagation vs. 1 Ω DSP Sim:</strong> This Link Budget Analyzer models free-space electromagnetic propagation (FSPL + antennas + cables + receiver sensitivity margin Pr − S_rx), while syncing Pt, fc, and S_rx from your active AM lab when enabled. For the time-domain 1 Ω DSP waveform channel margin, view the <em>Link Budget &amp; Noise Figure</em> tab.
               </span>
             </div>
           </div>

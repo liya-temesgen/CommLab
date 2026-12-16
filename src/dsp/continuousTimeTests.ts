@@ -15,6 +15,7 @@ import {
   generateSyntheticVideoFrames,
 } from './mediaInputs';
 import {
+  buildPeriodicExtensionData,
   computeFourierSeries,
   computeSampledFourierSeries,
   reconstructVideoFrameFourierSeries,
@@ -1880,6 +1881,75 @@ export function runContinuousTimeTestSuite(): CTTestReportRow[] {
       measured: `Math RMSE=${pMath.dft.rmse.toExponential(1)}, Audio RMSE=${pAudio.dft.rmse.toExponential(1)}, Video Top-12 ρ=${pVid.dft.correlation.toFixed(4)}`,
       errorDesc: `Hilbert Re{xa} RMSE=${pMath.hilbert.hilbertRecoveryRmse}`,
       acceptanceCriteria: 'Unified pipeline supports Math/Audio/Video with exact IFFT & Hilbert recovery',
+      status: passed ? 'PASS' : 'FAIL',
+      passed,
+    });
+  }
+
+  // CT-33: Non-Periodic Segment Selection, Periodic Extension & f0=1/T0 Consistency
+  {
+    const audio = generateSyntheticStereoTestAudio(44100, 1.0);
+    const pitchedSeg = extractPeriodicAudioSegment(audio, 'left', 0.1, 1);
+    const pitchedFs = computeSampledFourierSeries(
+      pitchedSeg.segment,
+      pitchedSeg.segmentDurationSec,
+      10,
+      pitchedSeg.startSec
+    );
+    const extData = buildPeriodicExtensionData(
+      pitchedSeg.segment,
+      pitchedSeg.segmentDurationSec,
+      pitchedSeg.startSec,
+      3
+    );
+
+    // Build deterministic unpitched broadband noise-like audio buffer
+    const fsNoise = 16000;
+    const lenNoise = Math.round(fsNoise * 0.25);
+    const noiseSamples = new Float32Array(lenNoise);
+    let seed = 1337;
+    for (let i = 0; i < lenNoise; i++) {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      noiseSamples[i] = (seed / 0xffffffff) * 2 - 1;
+    }
+    const unpitchedSeg = extractPeriodicAudioSegment(
+      {
+        fileName: 'synthetic-noise.wav',
+        sampleRate: fsNoise,
+        durationSec: 0.25,
+        channels: 1,
+        left: noiseSamples,
+        right: noiseSamples,
+        mono: noiseSamples,
+      },
+      'mono',
+      0.02,
+      2,
+      { durationSecOverride: 0.03 }
+    );
+
+    const expectedJump = Math.abs(
+      pitchedSeg.segment[pitchedSeg.segment.length - 1] - pitchedSeg.segment[0]
+    );
+    const f0MatchErr = Math.abs(pitchedFs.fundamentalFreqHz - pitchedSeg.segmentFundamentalHz);
+    const passed =
+      pitchedSeg.hasReliableF0 === true &&
+      pitchedSeg.detectedPitchHz !== null &&
+      Math.abs(pitchedSeg.detectedPitchHz - 440) < 20 &&
+      unpitchedSeg.hasReliableF0 === false &&
+      unpitchedSeg.selectionMode === 'duration' &&
+      Math.abs(extData.boundaryJumpAmp - expectedJump) < 1e-12 &&
+      f0MatchErr < 1e-6;
+
+    results.push({
+      id: 'CT-33',
+      name: 'Periodic Extension Segment Selection, Pitch Reliability & f0=1/T0 Consistency',
+      category: 'Fourier Series',
+      inputParams: '441 Hz synthetic tone + unpitched noise audio segment extraction & 3× periodic extension',
+      theoretical: 'Tone hasReliableF0=true (~441 Hz, not 110 Hz subharmonic); Noise hasReliableF0=false; f0=1/T0 exact',
+      measured: `Tone f0=${pitchedSeg.detectedPitchHz?.toFixed(1) ?? 'none'} Hz, Noise reliable=${unpitchedSeg.hasReliableF0}, Jump=${extData.boundaryJumpAmp.toFixed(4)} V`,
+      errorDesc: `Δf0=${f0MatchErr.toExponential(1)} Hz`,
+      acceptanceCriteria: 'Reliable pitch near 440 Hz, unpitched falls back to duration, exact periodic boundary jump & f0=1/T0',
       status: passed ? 'PASS' : 'FAIL',
       passed,
     });
