@@ -24,6 +24,10 @@ import {
   SsbTransmitterStagePanel,
   SsbUsbLsbComparisonPanel,
 } from '../components/SsbScStagePanels';
+import {
+  SsbRfAnalysisPanel,
+  type SsbQuickJumpTarget,
+} from '../components/SsbRfAnalysisPanel';
 import { TestReportPanel } from '../components/TestReportPanel';
 import {
   DEFAULT_CT_MESSAGE_CONFIG,
@@ -63,6 +67,7 @@ import {
   type SsbSideband,
 } from '../dsp/ssbSc';
 import { createNotTestedSsbReport, runSsbScTestSuite } from '../dsp/ssbScTests';
+import { computeSsbRfAnalysis } from '../dsp/ssbRfAnalysis';
 import {
   createDefaultSuperhetParams,
   type SuperhetParams,
@@ -164,7 +169,7 @@ export const DEFAULT_SSB_PARAMS: SsbScParams = {
   windowType: 'hann',
 };
 
-type SsbPipelineTab = 'tx' | 'channel' | 'receiver' | 'tests';
+type SsbPipelineTab = 'tx' | 'channel' | 'receiver' | 'rf-analysis' | 'tests';
 
 function buildSsbSyncedSuperhetParams(
   params: SsbScParams,
@@ -268,6 +273,8 @@ export function SsbScLab() {
   const [activeTab, setActiveTab] = useState<SsbPipelineTab>('tx');
   const [receiverMode, setReceiverMode] = useState<SsbReceiverMode>('coherent');
   const [bottomTab, setBottomTab] = useState<'experiments' | 'tests' | 'theory'>('experiments');
+  const stageWorkspaceRef = useRef<HTMLDivElement | null>(null);
+  const bottomSectionRef = useRef<HTMLElement | null>(null);
   const [testReport, setTestReport] = useState<LabTestReportRow[]>(() =>
     createNotTestedSsbReport()
   );
@@ -543,6 +550,36 @@ export function SsbScLab() {
 
   const sim = useMemo(() => simulateSsbSc(effectiveParams), [effectiveParams]);
   const { metrics } = sim;
+  const rfAnalysis = useMemo(() => computeSsbRfAnalysis(effectiveParams, sim), [effectiveParams, sim]);
+
+  const handleJumpFromRf = (target: SsbQuickJumpTarget) => {
+    const scrollTo = (el: HTMLElement | null) => {
+      if (!el) return;
+      window.requestAnimationFrame(() => {
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    };
+    if (target === 'tx-spectrum') {
+      setActiveTab('tx');
+      scrollTo(stageWorkspaceRef.current);
+    } else if (target === 'channel-rx') {
+      setActiveTab('channel');
+      scrollTo(stageWorkspaceRef.current);
+    } else if (target === 'all-plots') {
+      setActiveTab('receiver');
+      setReceiverMode('coherent');
+      scrollTo(stageWorkspaceRef.current);
+    } else if (target === 'bottom-experiments') {
+      setBottomTab('experiments');
+      scrollTo(bottomSectionRef.current);
+    } else if (target === 'bottom-theory') {
+      setBottomTab('theory');
+      scrollTo(bottomSectionRef.current);
+    } else if (target === 'bottom-tests') {
+      setBottomTab('tests');
+      scrollTo(bottomSectionRef.current);
+    }
+  };
 
   const syncedMediaParams = useMemo(() => {
     const isAud = inputSource === 'audio';
@@ -889,11 +926,16 @@ export function SsbScLab() {
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] px-5 py-3 shadow-[var(--card-shadow)]">
+      <div
+        ref={stageWorkspaceRef}
+        className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] px-5 py-3 shadow-[var(--card-shadow)]"
+      >
         <div className="text-xs font-medium text-slate-600 dark:text-slate-400">
           {activeTab === 'tx' && 'Stage 1: Input Message & SSB-SC Transmitter (Filter or Phase-Shift Method)'}
           {activeTab === 'channel' && 'Stage 2: Communication Channel (Fed by Stage 1 SSB-SC TX Output)'}
           {activeTab === 'receiver' && 'Stage 3: SSB-SC Receiver (Coherent Detector, Carrier Recovery & USB/LSB Comparison)'}
+          {activeTab === 'rf-analysis' &&
+            'Link Budget & Noise Figure Analysis (Derived Directly from Active SSB-SC Simulation)'}
           {activeTab === 'tests' && 'Automated SSB-SC DSP Verification Suite'}
         </div>
 
@@ -903,6 +945,7 @@ export function SsbScLab() {
               { id: 'tx', label: '1. SSB-SC Transmitter' },
               { id: 'channel', label: '2. Communication Channel' },
               { id: 'receiver', label: '3. SSB-SC Receiver' },
+              { id: 'rf-analysis', label: 'Link Budget & Noise Figure' },
               { id: 'tests', label: `Test Suite (${testReport.length})` },
             ] as { id: SsbPipelineTab; label: string }[]
           ).map((tab) => (
@@ -922,6 +965,9 @@ export function SsbScLab() {
         </div>
       </div>
 
+      {activeTab === 'rf-analysis' ? (
+        <SsbRfAnalysisPanel result={rfAnalysis} onJumpToSection={handleJumpFromRf} />
+      ) : (
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         <aside className="space-y-5 rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-5 lg:col-span-4 shadow-[var(--card-shadow)]">
           {activeTab === 'tx' && (
@@ -2103,8 +2149,12 @@ export function SsbScLab() {
           )}
         </div>
       </div>
+      )}
 
-      <section className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] shadow-[var(--card-shadow)]">
+      <section
+        ref={bottomSectionRef}
+        className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] shadow-[var(--card-shadow)]"
+      >
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-700/60 px-5 py-3">
           <div className="flex items-center gap-1 rounded-md bg-slate-100 dark:bg-[#1E293B] p-1">
             {(
