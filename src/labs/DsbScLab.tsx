@@ -12,6 +12,10 @@ import { ChannelControlsCard } from '../components/ChannelControlsCard';
 import { ControlSlider } from '../components/ControlSlider';
 import { CtSignalControls } from '../components/CtSignalControls';
 import {
+  DsbRfAnalysisPanel,
+  type DsbQuickJumpTarget,
+} from '../components/DsbRfAnalysisPanel';
+import {
   DsbChannelStagePanel,
   DsbCoherentReceiverPanel,
   DsbCostasLoopPanel,
@@ -30,6 +34,7 @@ import {
   generateCtMessageSamples,
   type CtMessageConfig,
 } from '../dsp/ctMessageAdapter';
+import { computeDsbRfAnalysis } from '../dsp/dsbRfAnalysis';
 import {
   simulateDsbSc,
   type CostasParamMode,
@@ -143,7 +148,7 @@ export const DEFAULT_DSB_PARAMS: DsbScParams = {
   windowType: 'hann',
 };
 
-type DsbPipelineTab = 'tx' | 'channel' | 'receiver' | 'tests';
+type DsbPipelineTab = 'tx' | 'channel' | 'receiver' | 'rf-analysis' | 'tests';
 type DsbReceiverMode = 'coherent' | 'costas' | 'comparison';
 
 function buildDsbSyncedSuperhetParams(
@@ -245,6 +250,8 @@ export function DsbScLab() {
   const [activeTab, setActiveTab] = useState<DsbPipelineTab>('tx');
   const [receiverMode, setReceiverMode] = useState<DsbReceiverMode>('coherent');
   const [bottomTab, setBottomTab] = useState<'experiments' | 'tests' | 'theory'>('experiments');
+  const stageWorkspaceRef = useRef<HTMLDivElement | null>(null);
+  const bottomSectionRef = useRef<HTMLElement | null>(null);
   const [testReport, setTestReport] = useState<LabTestReportRow[]>(() =>
     createNotTestedDsbReport()
   );
@@ -522,6 +529,40 @@ export function DsbScLab() {
 
   const sim = useMemo(() => simulateDsbSc(effectiveParams), [effectiveParams]);
   const { metrics } = sim;
+  const rfAnalysis = useMemo(() => computeDsbRfAnalysis(effectiveParams, sim), [effectiveParams, sim]);
+
+  const handleJumpFromRf = (target: DsbQuickJumpTarget) => {
+    const scrollTo = (el: HTMLElement | null) => {
+      if (!el) return;
+      window.requestAnimationFrame(() => {
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    };
+    if (target === 'tx-spectrum') {
+      setActiveTab('tx');
+      scrollTo(stageWorkspaceRef.current);
+    } else if (target === 'channel-rx') {
+      setActiveTab('channel');
+      scrollTo(stageWorkspaceRef.current);
+    } else if (target === 'carrier-recovery') {
+      setActiveTab('receiver');
+      setReceiverMode('costas');
+      scrollTo(stageWorkspaceRef.current);
+    } else if (target === 'all-plots') {
+      setActiveTab('receiver');
+      setReceiverMode('coherent');
+      scrollTo(stageWorkspaceRef.current);
+    } else if (target === 'bottom-experiments') {
+      setBottomTab('experiments');
+      scrollTo(bottomSectionRef.current);
+    } else if (target === 'bottom-theory') {
+      setBottomTab('theory');
+      scrollTo(bottomSectionRef.current);
+    } else if (target === 'bottom-tests') {
+      setBottomTab('tests');
+      scrollTo(bottomSectionRef.current);
+    }
+  };
 
   // Full-duration Audio & Full-Sequence Video Superhet-backed DSB-SC Link
   const syncedMediaParams = useMemo(() => {
@@ -827,12 +868,25 @@ export function DsbScLab() {
       </div>
 
       {/* Stage Navigation */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] px-5 py-3 shadow-[var(--card-shadow)]">
-        <div className="text-xs font-medium text-slate-600 dark:text-slate-400">
+      <div
+        ref={stageWorkspaceRef}
+        className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-5 py-3 ${
+          activeTab === 'tx'
+            ? 'stage-panel-tx'
+            : activeTab === 'channel'
+              ? 'stage-panel-channel'
+              : activeTab === 'tests'
+                ? 'stage-panel-display'
+                : 'stage-panel-receiver'
+        }`}
+      >
+        <div className="text-xs font-medium text-slate-700 dark:text-slate-300">
           {activeTab === 'tx' && 'Stage 1: Input Message & DSB-SC Balanced Product Transmitter'}
           {activeTab === 'channel' && 'Stage 2: Communication Channel (Fed by DSB-SC TX Output)'}
           {activeTab === 'receiver' &&
             'Stage 3: DSB-SC Receiver (Parallel Coherent Detector & Costas Loop)'}
+          {activeTab === 'rf-analysis' &&
+            'Link Budget & Noise Figure Analysis (Derived Directly from Active DSB-SC Simulation)'}
           {activeTab === 'tests' && 'Automated DSB-SC Verification Suite'}
         </div>
 
@@ -842,6 +896,7 @@ export function DsbScLab() {
               { id: 'tx', label: '1. DSB-SC Transmitter' },
               { id: 'channel', label: '2. Communication Channel' },
               { id: 'receiver', label: '3. DSB-SC Receiver' },
+              { id: 'rf-analysis', label: 'Link Budget & Noise Figure' },
               { id: 'tests', label: `Test Suite (${testReport.length})` },
             ] as { id: DsbPipelineTab; label: string }[]
           ).map((tab) => (
@@ -862,17 +917,30 @@ export function DsbScLab() {
       </div>
 
       {/* Main Split Workspace */}
+      {activeTab === 'rf-analysis' ? (
+        <DsbRfAnalysisPanel result={rfAnalysis} onJumpToSection={handleJumpFromRf} />
+      ) : (
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* Left Controls Sidebar — Strictly Stage-Scoped */}
-        <aside className="space-y-5 rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-5 lg:col-span-4 shadow-[var(--card-shadow)]">
+        <aside
+          className={`space-y-5 rounded-xl border p-5 lg:col-span-4 ${
+            activeTab === 'tx'
+              ? 'stage-panel-tx'
+              : activeTab === 'channel'
+                ? 'stage-panel-channel'
+                : activeTab === 'tests'
+                  ? 'stage-panel-display'
+                  : 'stage-panel-receiver'
+          }`}
+        >
           {/* STAGE 1 ONLY: Input Message Selector */}
           {activeTab === 'tx' && (
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
                   Input Message
                 </span>
-                <span className="rounded bg-slate-100 dark:bg-[#1E293B] px-2 py-0.5 font-mono text-[10px] font-medium text-slate-600 dark:text-slate-400">
+                <span className="stage-badge-tx rounded-full px-2.5 py-0.5 font-mono text-[10px] font-semibold">
                   TX Source
                 </span>
               </div>
@@ -1830,9 +1898,13 @@ export function DsbScLab() {
           )}
         </div>
       </div>
+      )}
 
       {/* Bottom Guided Experiments, Test Suite & Theory */}
-      <section className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] shadow-[var(--card-shadow)]">
+      <section
+        ref={bottomSectionRef}
+        className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] shadow-[var(--card-shadow)]"
+      >
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-700/60 px-5 py-3">
           <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
             DSB-SC Guided Experiments, Verification Suite &amp; Theory

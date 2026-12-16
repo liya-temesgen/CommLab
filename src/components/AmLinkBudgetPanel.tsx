@@ -592,11 +592,11 @@ export function AmLinkBudgetResultsPanel({
   return (
     <div className="space-y-4">
       {/* Header Summary Card */}
-      <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-4 space-y-3 shadow-[var(--card-shadow)]">
+      <div className="stage-panel-receiver rounded-xl border p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
-              <Link2 className="h-4 w-4 text-blue-600 dark:text-sky-400" />
+              <Link2 className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
               <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                 Link Budget Analyzer — Free-Space RF Power &amp; Margin Assessment
               </h2>
@@ -766,10 +766,10 @@ export function AmLinkBudgetResultsPanel({
       </div>
 
       {/* Visual Link Budget Diagram (Stage Strip + Waterfall Chart) */}
-      <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-4 space-y-4 shadow-[var(--card-shadow)]">
+      <div className="stage-panel-display rounded-xl border p-4 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Radio className="h-4 w-4 text-blue-600 dark:text-sky-400" />
+            <Radio className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
             <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-200">
               Visual Link Budget Cascade Diagram (TX → Channel → RX)
             </h3>

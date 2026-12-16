@@ -166,12 +166,24 @@ export function ExpandableDspBlock({
       ? 10 * Math.log10(outputStats.meanPowerW / inputStats.meanPowerW)
       : 0;
 
+  const labelUpper = stepLabel.toUpperCase();
+  const stageKind = labelUpper.startsWith('TX')
+    ? 'tx'
+    : labelUpper.startsWith('CH')
+      ? 'channel'
+      : labelUpper.startsWith('DISP') || labelUpper.startsWith('SPEC')
+        ? 'display'
+        : 'receiver';
+
+  const panelStageClass = `stage-panel-${stageKind}`;
+  const badgeStageClass = `stage-badge-${stageKind}`;
+
   return (
-    <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] overflow-hidden shadow-[var(--card-shadow)]">
+    <div className={`${panelStageClass} rounded-lg border overflow-hidden`}>
       <button
         type="button"
         onClick={() => setExpanded((e) => !e)}
-        className="w-full flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-left hover:bg-slate-50 dark:hover:bg-[#1B263B] transition-colors"
+        className="w-full flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-left hover:bg-slate-50/70 dark:hover:bg-[#1B263B]/70 transition-colors"
       >
         <div className="flex items-start gap-2.5 min-w-0">
           <span className="mt-0.5 text-slate-500 dark:text-slate-400">
@@ -183,7 +195,7 @@ export function ExpandableDspBlock({
           </span>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded border border-blue-200 dark:border-sky-400/30 bg-blue-50 dark:bg-sky-500/12 px-1.5 py-0.5 font-mono text-[10px] font-bold text-blue-800 dark:text-sky-300">
+              <span className={`${badgeStageClass} rounded px-1.5 py-0.5 font-mono text-[10px] font-bold`}>
                 {stepLabel}
               </span>
               <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">{title}</span>

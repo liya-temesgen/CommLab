@@ -1234,10 +1234,15 @@ export function SignalGeneratorLab() {
 
   // Reusable Signal Input Source Controls (strictly signal generation only, no TX/Channel/RX)
   const renderSignalSourcePanel = () => (
-    <aside className="space-y-5 rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-5 lg:col-span-4 shadow-[var(--card-shadow)]">
+    <aside className="stage-panel-tx space-y-5 rounded-xl border p-5 lg:col-span-4">
       <div className="space-y-2">
-        <div className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-          Signal Input Source
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+            Signal Input Source
+          </span>
+          <span className="stage-badge-tx rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold">
+            Generator
+          </span>
         </div>
         <InputSourceSelector value={inputSource} onChange={switchInputSource} compact />
       </div>

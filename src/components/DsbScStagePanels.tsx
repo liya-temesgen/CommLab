@@ -315,11 +315,11 @@ export function DsbTransmitterStagePanel({
   return (
     <div className="space-y-5">
       {/* Overview Summary Card */}
-      <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-4 space-y-3 shadow-[var(--card-shadow)]">
-        <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 dark:border-slate-700/50 pb-3">
+      <div className="stage-panel-tx rounded-xl border p-4 space-y-3">
+        <div className="flex flex-wrap items-start justify-between gap-2 border-b border-sky-200/60 dark:border-sky-400/20 pb-3">
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
-              <Radio className="h-4 w-4 text-blue-600 dark:text-sky-400 shrink-0" />
+              <Radio className="h-4 w-4 text-sky-600 dark:text-sky-400 shrink-0" />
               <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                 Stage 1: DSB-SC Balanced (Product) Modulator Transmitter
               </h2>
@@ -375,7 +375,7 @@ export function DsbTransmitterStagePanel({
 
       {/* Main TX Waveform & Suppressed-Carrier Spectrum */}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 space-y-2 shadow-[var(--card-shadow)]">
+        <div className="stage-panel-display rounded-xl border p-3 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2 px-1">
             <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
               Transmitted DSB-SC Waveform &amp; Envelope Phase Reversals
@@ -422,7 +422,7 @@ export function DsbTransmitterStagePanel({
           />
         </div>
 
-        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 space-y-2 shadow-[var(--card-shadow)]">
+        <div className="stage-panel-display rounded-xl border p-3 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2 px-1">
             <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
               Suppressed-Carrier Spectrum S_tx(f) vs. Baseband M(f)
@@ -1089,8 +1089,8 @@ export function DsbCoherentReceiverPanel({
       )}
 
       {/* Coherent Receiver Summary */}
-      <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-4 space-y-3 shadow-[var(--card-shadow)]">
-        <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 dark:border-slate-700/50 pb-3">
+      <div className="stage-panel-receiver rounded-xl border p-4 space-y-3">
+        <div className="flex flex-wrap items-start justify-between gap-2 border-b border-indigo-200/60 dark:border-indigo-400/20 pb-3">
           <div>
             <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
               Receiver 1: Coherent (Synchronous Product) Detector
@@ -1495,8 +1495,8 @@ export function DsbCostasLoopPanel({
   return (
     <div className="space-y-5">
       {/* Costas Loop Lock Diagnostics Header */}
-      <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-4 space-y-3 shadow-[var(--card-shadow)]">
-        <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 dark:border-slate-700/50 pb-3">
+      <div className="stage-panel-receiver rounded-xl border p-4 space-y-3">
+        <div className="flex flex-wrap items-start justify-between gap-2 border-b border-indigo-200/60 dark:border-indigo-400/20 pb-3">
           <div>
             <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
               Receiver 2: Costas Loop (Closed-Loop I/Q Carrier Recovery)
@@ -1995,8 +1995,8 @@ export function DsbReceiverComparisonPanel({ sim }: { sim: DsbScResult }) {
 
   return (
     <div className="space-y-5">
-      <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-4 space-y-4 shadow-[var(--card-shadow)]">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-700/50 pb-3">
+      <div className="stage-panel-receiver rounded-xl border p-4 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-indigo-200/60 dark:border-indigo-400/20 pb-3">
           <div className="flex items-center gap-2">
             <GitCompare className="h-4 w-4 text-blue-600 dark:text-sky-400" />
             <div>

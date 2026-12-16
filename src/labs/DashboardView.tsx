@@ -91,9 +91,9 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
     <div className="space-y-8">
       {/* Hero / Workspace Summary */}
       <section className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-stretch">
-        <div className="flex flex-col justify-between rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-6 lg:col-span-8 shadow-[var(--card-shadow)]">
+        <div className="stage-panel-tx flex flex-col justify-between rounded-xl border p-6 lg:col-span-8">
           <div className="space-y-3">
-            <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+            <div className="inline-flex w-fit items-center rounded-full stage-badge-tx px-3 py-0.5 text-xs font-semibold">
               Interactive Analog Signal &amp; Communication Systems Laboratory
             </div>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 sm:text-3xl text-balance">
@@ -169,9 +169,9 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
         </div>
 
         {/* Quantitative Status Summary */}
-        <div className="flex flex-col justify-between rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-6 lg:col-span-4 shadow-[var(--card-shadow)]">
+        <div className="stage-panel-receiver flex flex-col justify-between rounded-xl border p-6 lg:col-span-4">
           <div className="space-y-1">
-            <div className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            <div className="inline-flex rounded-full stage-badge-receiver px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider">
               Active Laboratories
             </div>
             <div className="font-mono text-2xl font-bold text-slate-900 dark:text-slate-100 tabular-nums">
@@ -207,18 +207,25 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
         </div>
 
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {ROADMAP_STAGES.map((item) => (
+          {ROADMAP_STAGES.map((item, idx) => {
+            const cardStage =
+              idx === 0
+                ? 'tx'
+                : idx <= 3
+                  ? 'receiver'
+                  : idx <= 5
+                    ? 'display'
+                    : 'channel';
+            return (
             <div
               key={item.stage}
-              className={`flex flex-col justify-between rounded-lg border p-5 ${
-                item.implemented
-                  ? 'border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E]'
-                  : 'border-slate-200/80 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80'
-              }`}
+              className={`stage-panel-${cardStage} flex flex-col justify-between rounded-xl border p-5`}
             >
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="font-mono font-semibold text-slate-500 dark:text-slate-400">{item.stage}</span>
+                  <span className={`stage-badge-${cardStage} rounded-full px-2.5 py-0.5 font-mono text-[11px] font-semibold`}>
+                    {item.stage}
+                  </span>
                   <span
                     className={`font-medium ${
                       item.implemented ? 'text-emerald-700 dark:text-emerald-300' : 'text-slate-500 dark:text-slate-400'
@@ -249,7 +256,8 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
                 )}
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       </section>
     </div>

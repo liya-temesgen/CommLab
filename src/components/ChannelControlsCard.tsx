@@ -128,9 +128,9 @@ export function ChannelControlsCard({
   const thermalDbm = 10 * Math.log10(Math.max(1e-30, thermalPowerW)) + 30;
 
   return (
-    <div className="space-y-3 rounded-lg border border-slate-200 dark:border-slate-700/60 bg-slate-50/70 dark:bg-[#162033]/80 p-3">
+    <div className="stage-panel-channel space-y-3 rounded-lg border p-3">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">
+        <span className="stage-badge-channel rounded-full px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider">
           Channel Model
         </span>
         <div className="inline-flex rounded-md border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-0.5">

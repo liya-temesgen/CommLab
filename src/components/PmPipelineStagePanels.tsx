@@ -165,11 +165,11 @@ export function PmAnalysisStagePanel({
   return (
     <div className="space-y-4">
       {/* Stage 1 Header & Calculated Parameters */}
-      <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-4 space-y-3 shadow-[var(--card-shadow)]">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-700/50 pb-3">
+      <div className="stage-panel-tx rounded-xl border p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-sky-200/60 dark:border-sky-400/20 pb-3">
           <div>
             <div className="flex items-center gap-2">
-              <Activity className="h-4 w-4 text-blue-600 dark:text-sky-400" />
+              <Activity className="h-4 w-4 text-sky-600 dark:text-sky-400" />
               <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                 Stage 1: Message Input &amp; Instantaneous Angle Analysis
               </h2>

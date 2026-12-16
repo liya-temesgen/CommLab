@@ -191,7 +191,7 @@ export function PlotlyChart({
       paper_bgcolor: palette.paperBg,
       plot_bgcolor: palette.plotBg,
       font: {
-        family: 'DM Sans, ui-sans-serif, system-ui, sans-serif',
+        family: 'Plus Jakarta Sans, ui-sans-serif, system-ui, sans-serif',
         size: 12,
         color: palette.bodyText,
       },
@@ -212,11 +212,15 @@ export function PlotlyChart({
       title: {
         ...titleObj,
         font: {
-          family: 'Outfit, ui-sans-serif, system-ui, sans-serif',
+          family: 'Space Grotesk, ui-sans-serif, system-ui, sans-serif',
           size: 14,
           color: palette.titleText,
           ...(typeof titleObj.font === 'object' && titleObj.font !== null
-            ? { ...titleObj.font, family: 'Outfit, ui-sans-serif, system-ui, sans-serif', color: palette.titleText }
+            ? {
+                ...titleObj.font,
+                family: 'Space Grotesk, ui-sans-serif, system-ui, sans-serif',
+                color: palette.titleText,
+              }
             : {}),
         },
         x: 0.01,
@@ -249,7 +253,7 @@ export function PlotlyChart({
         bgcolor: palette.legendBg,
         bordercolor: palette.legendBorder,
         borderwidth: 1,
-        font: { family: 'DM Sans, sans-serif', size: 11, color: palette.legendText },
+        font: { family: 'Plus Jakarta Sans, sans-serif', size: 11, color: palette.legendText },
         ...layout.legend,
       },
     };
@@ -287,7 +291,7 @@ export function PlotlyChart({
   return (
     <div
       ref={containerRef}
-      className={`w-full overflow-hidden rounded-xl border border-slate-900/8 bg-white shadow-[var(--card-shadow)] dark:border-slate-400/16 dark:bg-[#131C2E] transition-colors duration-200 ${className}`}
+      className={`w-full overflow-hidden rounded-xl border border-slate-900/10 bg-white shadow-[0_0_16px_rgba(14,165,233,0.08),var(--card-shadow)] dark:border-sky-400/20 dark:bg-[#131C2E] dark:shadow-[0_0_20px_rgba(56,189,248,0.12),var(--card-shadow)] transition-colors duration-200 ${className}`}
       style={{ minHeight: height }}
     />
   );

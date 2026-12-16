@@ -270,8 +270,8 @@ export function ChannelAnalysisPanel({
 
   return (
     <div className="space-y-4">
-      <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-4 shadow-[var(--card-shadow)]">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-700/50 pb-3">
+      <div className="stage-panel-channel rounded-lg border p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200/60 dark:border-amber-400/20 pb-3">
           <div>
             <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">{title}</h3>
             <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -279,7 +279,7 @@ export function ChannelAnalysisPanel({
               frequency-selective fading, and multi-source additive noise (Thermal kTB, AWGN, Impulse, Narrowband).
             </p>
           </div>
-          <span className="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-[#162033] px-2.5 py-1 font-mono text-xs font-medium text-slate-700 dark:text-slate-300">
+          <span className="stage-badge-channel rounded-full px-2.5 py-1 font-mono text-xs font-semibold">
             {channelMode === 'ideal' ? 'IDEAL CHANNEL' : 'IMPAIRED CHANNEL'}
           </span>
         </div>
@@ -379,7 +379,7 @@ export function ChannelAnalysisPanel({
       </div>
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
+        <div className="stage-panel-display rounded-lg border p-3">
           <PlotlyChart
             height={300}
             data={txRxData}
@@ -390,7 +390,7 @@ export function ChannelAnalysisPanel({
             }}
           />
         </div>
-        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
+        <div className="stage-panel-display rounded-lg border p-3">
           <PlotlyChart
             height={300}
             data={noiseData}
@@ -403,7 +403,7 @@ export function ChannelAnalysisPanel({
             }}
           />
         </div>
-        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
+        <div className="stage-panel-display rounded-lg border p-3">
           <PlotlyChart
             height={300}
             data={respData}
@@ -416,7 +416,7 @@ export function ChannelAnalysisPanel({
             }}
           />
         </div>
-        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
+        <div className="stage-panel-display rounded-lg border p-3">
           <PlotlyChart
             height={300}
             data={specOverlayData}

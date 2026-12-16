@@ -497,11 +497,11 @@ export function AmNoiseFigureResultsPanel({
   return (
     <div className="space-y-4">
       {/* Header Summary Card */}
-      <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-4 space-y-3 shadow-[var(--card-shadow)]">
+      <div className="stage-panel-receiver rounded-xl border p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
-              <Waves className="h-4 w-4 text-blue-600 dark:text-sky-400" />
+              <Waves className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
               <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                 Noise Figure Analyzer — Thermal Floor, Equivalent Noise &amp; SNR Degradation
               </h2>
@@ -677,15 +677,15 @@ export function AmNoiseFigureResultsPanel({
 
       {/* Interactive Graphs */}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
+        <div className="stage-panel-display rounded-xl border p-3">
           <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-slate-200">
-            <Activity className="h-3.5 w-3.5 text-blue-600 dark:text-sky-400" />
+            <Activity className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
             <span>Graph 1: Noise Power vs. Receiver Bandwidth</span>
           </div>
           <PlotlyChart height={310} data={noiseVsBwData} layout={noiseVsBwLayout} />
         </div>
 
-        <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-3 shadow-[var(--card-shadow)]">
+        <div className="stage-panel-display rounded-xl border p-3">
           <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-slate-200">
             <Activity className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
             <span>Graph 2: Output SNR vs. Receiver Noise Figure</span>

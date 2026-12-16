@@ -296,11 +296,11 @@ export function AmTransmitterStagePanel({
 
   return (
     <div className="space-y-4">
-      <div className="rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-4 space-y-3 shadow-[var(--card-shadow)]">
+      <div className="stage-panel-tx rounded-xl border p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <div className="flex items-center gap-2">
-              <Radio className="h-4 w-4 text-blue-600 dark:text-sky-400" />
+              <Radio className="h-4 w-4 text-sky-600 dark:text-sky-400" />
               <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                 Stage 1 — AM Transmitter ({stage1.method === 'square-law' ? 'Square-Law Modulator' : 'Switching Modulator'})
               </h2>

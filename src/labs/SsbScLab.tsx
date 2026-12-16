@@ -928,9 +928,17 @@ export function SsbScLab() {
 
       <div
         ref={stageWorkspaceRef}
-        className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] px-5 py-3 shadow-[var(--card-shadow)]"
+        className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-5 py-3 ${
+          activeTab === 'tx'
+            ? 'stage-panel-tx'
+            : activeTab === 'channel'
+              ? 'stage-panel-channel'
+              : activeTab === 'tests'
+                ? 'stage-panel-display'
+                : 'stage-panel-receiver'
+        }`}
       >
-        <div className="text-xs font-medium text-slate-600 dark:text-slate-400">
+        <div className="text-xs font-medium text-slate-700 dark:text-slate-300">
           {activeTab === 'tx' && 'Stage 1: Input Message & SSB-SC Transmitter (Filter or Phase-Shift Method)'}
           {activeTab === 'channel' && 'Stage 2: Communication Channel (Fed by Stage 1 SSB-SC TX Output)'}
           {activeTab === 'receiver' && 'Stage 3: SSB-SC Receiver (Coherent Detector, Carrier Recovery & USB/LSB Comparison)'}
@@ -969,15 +977,25 @@ export function SsbScLab() {
         <SsbRfAnalysisPanel result={rfAnalysis} onJumpToSection={handleJumpFromRf} />
       ) : (
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        <aside className="space-y-5 rounded-lg border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-[#131C2E] p-5 lg:col-span-4 shadow-[var(--card-shadow)]">
+        <aside
+          className={`space-y-5 rounded-xl border p-5 lg:col-span-4 ${
+            activeTab === 'tx'
+              ? 'stage-panel-tx'
+              : activeTab === 'channel'
+                ? 'stage-panel-channel'
+                : activeTab === 'tests'
+                  ? 'stage-panel-display'
+                  : 'stage-panel-receiver'
+          }`}
+        >
           {activeTab === 'tx' && (
             <>
               <div className="space-y-3">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
                     Input Message
                   </span>
-                  <span className="rounded bg-slate-100 dark:bg-[#1E293B] px-2 py-0.5 font-mono text-[10px] font-medium text-slate-600 dark:text-slate-400">
+                  <span className="stage-badge-tx rounded-full px-2.5 py-0.5 font-mono text-[10px] font-semibold">
                     TX Source
                   </span>
                 </div>

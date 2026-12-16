@@ -2,8 +2,8 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-display: "Outfit", ui-sans-serif, system-ui, sans-serif;
-  --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "Fira Code", ui-monospace, SFMono-Regular, monospace;
 }
 
@@ -20,7 +20,8 @@
   --accent-primary: #0284C7;
   --accent-bright: #0EA5E9;
   --accent-indigo: #4F46E5;
-  --glow-halo: 0 0 12px rgba(14, 165, 233, 0.35);
+  --glow-halo: 0 0 14px rgba(14, 165, 233, 0.36);
+  --glow-ambient: 0 0 10px rgba(14, 165, 233, 0.14), 0 1px 2px rgba(15, 23, 42, 0.05);
   --glow-indigo: 0 0 12px rgba(79, 70, 229, 0.28);
   --card-shadow: 0 1px 3px rgba(15, 23, 42, 0.04), 0 8px 24px -12px rgba(15, 23, 42, 0.08);
   --slider-track: #E2E8F0;
@@ -40,7 +41,8 @@
   --accent-primary: #38BDF8;
   --accent-bright: #22D3EE;
   --accent-indigo: #A78BFA;
-  --glow-halo: 0 0 14px rgba(56, 189, 248, 0.42);
+  --glow-halo: 0 0 16px rgba(56, 189, 248, 0.44);
+  --glow-ambient: 0 0 12px rgba(56, 189, 248, 0.18), 0 1px 3px rgba(2, 6, 23, 0.4);
   --glow-indigo: 0 0 14px rgba(167, 139, 250, 0.36);
   --card-shadow: 0 2px 6px rgba(2, 6, 23, 0.45), 0 14px 32px -14px rgba(2, 6, 23, 0.65);
   --slider-track: #23304A;
@@ -62,12 +64,25 @@
 
   h1, h2, h3, h4 {
     font-family: var(--font-display);
-    letter-spacing: -0.015em;
+    letter-spacing: -0.018em;
   }
 
   code, pre, kbd, samp {
     font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
+  }
+
+  input:not([type="range"]):not([type="checkbox"]):not([type="radio"]),
+  select,
+  textarea {
+    box-shadow: 0 0 8px rgba(14, 165, 233, 0.09);
+    transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, box-shadow 0.18s ease;
+  }
+
+  .dark input:not([type="range"]):not([type="checkbox"]):not([type="radio"]),
+  .dark select,
+  .dark textarea {
+    box-shadow: 0 0 10px rgba(56, 189, 248, 0.12);
   }
 
   input:not([type="range"]):not([type="checkbox"]):not([type="radio"]):focus-visible,
@@ -81,6 +96,8 @@
   input[type="checkbox"],
   input[type="radio"] {
     accent-color: var(--accent-primary);
+    box-shadow: 0 0 6px rgba(14, 165, 233, 0.18);
+    transition: box-shadow 0.16s ease;
   }
 
   input[type="checkbox"]:hover,
@@ -91,23 +108,52 @@
   }
 
   button,
+  [role="tab"],
   select {
-    transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, box-shadow 0.18s ease;
+    transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, box-shadow 0.18s ease, transform 0.14s ease;
   }
 
-  button:not(:disabled):not(header nav button):hover {
-    box-shadow: 0 0 10px rgba(14, 165, 233, 0.18);
+  /* Faint ambient glow on interactive buttons across light & dark modes */
+  button:not(:disabled),
+  [role="tab"] {
+    box-shadow: var(--glow-ambient);
   }
 
-  .dark button:not(:disabled):not(header nav button):hover {
-    box-shadow: 0 0 12px rgba(56, 189, 248, 0.24);
+  button:not(:disabled):hover,
+  [role="tab"]:hover {
+    box-shadow: 0 0 14px rgba(14, 165, 233, 0.24), 0 2px 6px rgba(15, 23, 42, 0.08);
+  }
+
+  .dark button:not(:disabled):hover,
+  .dark [role="tab"]:hover {
+    box-shadow: 0 0 16px rgba(56, 189, 248, 0.34), 0 2px 10px rgba(2, 6, 23, 0.45);
+  }
+
+  button:not(:disabled):focus-visible,
+  [role="tab"]:focus-visible {
+    outline: 2px solid var(--accent-bright);
+    outline-offset: 2px;
+    box-shadow: var(--glow-halo);
   }
 
   button[class*="border-blue-600"],
+  button[class*="border-sky-500"],
   button[class*="border-cyan-700"],
   button[class*="border-emerald-600"],
   button[class*="border-purple-700"],
   button[class*="bg-blue-600"],
+  button[class*="bg-sky-600"],
+  button[class*="bg-slate-900"] {
+    box-shadow: 0 0 14px rgba(14, 165, 233, 0.26);
+  }
+
+  button[class*="border-blue-600"]:hover,
+  button[class*="border-sky-500"]:hover,
+  button[class*="border-cyan-700"]:hover,
+  button[class*="border-emerald-600"]:hover,
+  button[class*="border-purple-700"]:hover,
+  button[class*="bg-blue-600"]:hover,
+  button[class*="bg-sky-600"]:hover,
   button[class*="bg-slate-900"]:hover {
     box-shadow: var(--glow-halo);
   }
@@ -125,6 +171,118 @@
   box-shadow: var(--card-shadow);
 }
 
+/* ========================================================================= */
+/* COLOR-CODED STAGE PANEL & BADGE GROUPING (LIGHT + DARK HIGH CONTRAST)     */
+/* ========================================================================= */
+
+/* 1. Input & Transmitter Stage: Sky-Blue / Cyan */
+.stage-panel-tx {
+  background: linear-gradient(180deg, rgba(240, 249, 255, 0.72) 0%, #FFFFFF 100%);
+  border-color: rgba(14, 165, 233, 0.24);
+  border-left: 3px solid #0284C7;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04), 0 8px 24px -12px rgba(2, 132, 199, 0.14);
+}
+.dark .stage-panel-tx {
+  background: linear-gradient(180deg, rgba(14, 165, 233, 0.09) 0%, #131C2E 100%);
+  border-color: rgba(56, 189, 248, 0.24);
+  border-left: 3px solid #38BDF8;
+  box-shadow: 0 2px 8px rgba(2, 6, 23, 0.45), 0 0 18px -6px rgba(56, 189, 248, 0.18);
+}
+
+.stage-badge-tx {
+  border: 1px solid rgba(14, 165, 233, 0.28);
+  background-color: rgba(224, 242, 254, 0.85);
+  color: #0369A1;
+  box-shadow: 0 0 8px rgba(14, 165, 233, 0.12);
+}
+.dark .stage-badge-tx {
+  border-color: rgba(56, 189, 248, 0.35);
+  background-color: rgba(56, 189, 248, 0.14);
+  color: #7DD3FC;
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.2);
+}
+
+/* 2. Channel & Impairments Stage: Warm Amber / Coral */
+.stage-panel-channel {
+  background: linear-gradient(180deg, rgba(255, 251, 235, 0.78) 0%, #FFFFFF 100%);
+  border-color: rgba(217, 119, 6, 0.24);
+  border-left: 3px solid #D97706;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04), 0 8px 24px -12px rgba(217, 119, 6, 0.14);
+}
+.dark .stage-panel-channel {
+  background: linear-gradient(180deg, rgba(245, 158, 11, 0.09) 0%, #131C2E 100%);
+  border-color: rgba(251, 191, 36, 0.24);
+  border-left: 3px solid #FBBF24;
+  box-shadow: 0 2px 8px rgba(2, 6, 23, 0.45), 0 0 18px -6px rgba(245, 158, 11, 0.16);
+}
+
+.stage-badge-channel {
+  border: 1px solid rgba(217, 119, 6, 0.28);
+  background-color: rgba(254, 243, 199, 0.85);
+  color: #B45309;
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.12);
+}
+.dark .stage-badge-channel {
+  border-color: rgba(251, 191, 36, 0.35);
+  background-color: rgba(245, 158, 11, 0.14);
+  color: #FCD34D;
+  box-shadow: 0 0 10px rgba(245, 158, 11, 0.18);
+}
+
+/* 3. Receiver / System / RF Analysis Stage: Indigo / Violet */
+.stage-panel-receiver {
+  background: linear-gradient(180deg, rgba(238, 242, 255, 0.74) 0%, #FFFFFF 100%);
+  border-color: rgba(79, 70, 229, 0.24);
+  border-left: 3px solid #4F46E5;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04), 0 8px 24px -12px rgba(79, 70, 229, 0.14);
+}
+.dark .stage-panel-receiver {
+  background: linear-gradient(180deg, rgba(129, 140, 248, 0.10) 0%, #131C2E 100%);
+  border-color: rgba(167, 139, 250, 0.26);
+  border-left: 3px solid #A78BFA;
+  box-shadow: 0 2px 8px rgba(2, 6, 23, 0.45), 0 0 18px -6px rgba(167, 139, 250, 0.18);
+}
+
+.stage-badge-receiver {
+  border: 1px solid rgba(79, 70, 229, 0.28);
+  background-color: rgba(224, 231, 255, 0.85);
+  color: #4338CA;
+  box-shadow: 0 0 8px rgba(79, 70, 229, 0.12);
+}
+.dark .stage-badge-receiver {
+  border-color: rgba(167, 139, 250, 0.36);
+  background-color: rgba(139, 92, 246, 0.16);
+  color: #C4B5FD;
+  box-shadow: 0 0 10px rgba(167, 139, 250, 0.2);
+}
+
+/* 4. Displays / Oscilloscope / Spectrum Stage: Emerald / Teal */
+.stage-panel-display {
+  background: linear-gradient(180deg, rgba(236, 253, 245, 0.65) 0%, #FFFFFF 100%);
+  border-color: rgba(5, 150, 105, 0.22);
+  border-left: 3px solid #059669;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04), 0 8px 24px -12px rgba(5, 150, 105, 0.12);
+}
+.dark .stage-panel-display {
+  background: linear-gradient(180deg, rgba(16, 185, 129, 0.09) 0%, #131C2E 100%);
+  border-color: rgba(52, 211, 153, 0.24);
+  border-left: 3px solid #34D399;
+  box-shadow: 0 2px 8px rgba(2, 6, 23, 0.45), 0 0 18px -6px rgba(52, 211, 153, 0.16);
+}
+
+.stage-badge-display {
+  border: 1px solid rgba(5, 150, 105, 0.28);
+  background-color: rgba(209, 250, 229, 0.85);
+  color: #047857;
+  box-shadow: 0 0 8px rgba(5, 150, 105, 0.12);
+}
+.dark .stage-badge-display {
+  border-color: rgba(52, 211, 153, 0.36);
+  background-color: rgba(16, 185, 129, 0.15);
+  color: #6EE7B7;
+  box-shadow: 0 0 10px rgba(52, 211, 153, 0.18);
+}
+
 /* Precision luminous range slider styling */
 input[type="range"].lab-slider {
   -webkit-appearance: none;
@@ -133,7 +291,12 @@ input[type="range"].lab-slider {
   border-radius: 3px;
   background: var(--slider-track);
   outline: none;
+  box-shadow: 0 0 6px rgba(14, 165, 233, 0.10);
   transition: background-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.dark input[type="range"].lab-slider {
+  box-shadow: 0 0 8px rgba(56, 189, 248, 0.14);
 }
 
 input[type="range"].lab-slider:hover:not(:disabled),
@@ -149,7 +312,7 @@ input[type="range"].lab-slider::-webkit-slider-thumb {
   border-radius: 50%;
   background: linear-gradient(135deg, #0284C7 0%, #0EA5E9 100%);
   border: 2px solid #FFFFFF;
-  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.25), 0 0 0 0 rgba(14, 165, 233, 0);
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.25), 0 0 8px rgba(14, 165, 233, 0.32);
   cursor: pointer;
   transition: transform 0.14s ease, box-shadow 0.16s ease;
 }
@@ -157,7 +320,7 @@ input[type="range"].lab-slider::-webkit-slider-thumb {
 .dark input[type="range"].lab-slider::-webkit-slider-thumb {
   background: linear-gradient(135deg, #38BDF8 0%, #818CF8 100%);
   border: 2px solid #0B101B;
-  box-shadow: 0 1px 6px rgba(2, 6, 23, 0.55), 0 0 10px rgba(56, 189, 248, 0.35);
+  box-shadow: 0 1px 6px rgba(2, 6, 23, 0.55), 0 0 11px rgba(56, 189, 248, 0.42);
 }
 
 input[type="range"].lab-slider::-webkit-slider-thumb:hover {
@@ -179,7 +342,7 @@ input[type="range"].lab-slider::-moz-range-thumb {
   border-radius: 50%;
   background: linear-gradient(135deg, #0284C7 0%, #0EA5E9 100%);
   border: 2px solid #FFFFFF;
-  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.25);
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.25), 0 0 8px rgba(14, 165, 233, 0.32);
   cursor: pointer;
   transition: transform 0.14s ease, box-shadow 0.16s ease;
 }
@@ -187,7 +350,7 @@ input[type="range"].lab-slider::-moz-range-thumb {
 .dark input[type="range"].lab-slider::-moz-range-thumb {
   background: linear-gradient(135deg, #38BDF8 0%, #818CF8 100%);
   border: 2px solid #0B101B;
-  box-shadow: 0 0 10px rgba(56, 189, 248, 0.35);
+  box-shadow: 0 0 11px rgba(56, 189, 248, 0.42);
 }
 
 input[type="range"].lab-slider::-moz-range-thumb:hover,
@@ -282,7 +445,19 @@ input[type="range"].lab-slider:active::-moz-range-thumb {
   fill: #64748B;
 }
 
-/* Subtle dark-mode drop-shadow glow on Plotly trace lines */
+/* Luminous waveform & bar trace glow in both Light and Dark modes */
+.js-plotly-plot .scatterlayer .trace path.js-line {
+  filter: drop-shadow(0 0 2.5px rgba(2, 132, 199, 0.22));
+}
+
+.js-plotly-plot .barlayer .trace path.point {
+  filter: drop-shadow(0 0 3px rgba(14, 165, 233, 0.16));
+}
+
 .dark .js-plotly-plot .scatterlayer .trace path.js-line {
-  filter: drop-shadow(0 0 4px rgba(56, 189, 248, 0.18));
+  filter: drop-shadow(0 0 5px rgba(56, 189, 248, 0.34));
+}
+
+.dark .js-plotly-plot .barlayer .trace path.point {
+  filter: drop-shadow(0 0 6px rgba(56, 189, 248, 0.25));
 }
