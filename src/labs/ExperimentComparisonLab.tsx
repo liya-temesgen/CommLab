@@ -21,10 +21,8 @@ import {
   type CompareInputSource,
 } from '../components/compare/CompareMediaControls';
 import { FmEmphasisPanel } from '../components/compare/FmEmphasisPanel';
-import {
-  AudioComparisonPlaybackPanel,
-  VideoFrameComparisonPanel,
-} from '../components/compare/MediaCompareViews';
+import { FullColorVideoLabPanel } from '../components/compare/FullColorVideoLabPanel';
+import { AudioComparisonPlaybackPanel } from '../components/compare/MediaCompareViews';
 import { PracticalExperimentsPanel } from '../components/compare/PracticalExperimentsPanel';
 import { ReceiverStageInspector } from '../components/compare/ReceiverStageInspector';
 import { ReportExportPanel } from '../components/compare/ReportExportPanel';
@@ -47,10 +45,17 @@ import {
 import { exportComparisonCsv, generateComparisonPdfReport } from '../dsp/comparisonReport';
 import type { FmDetectorType } from '../dsp/fm';
 import {
+  generateFullColorTestVideo,
+  processFullColorVideoAcrossSchemes,
+  type FullColorVideoMetadata,
+  type FullColorVideoTransmissionResult,
+  type VideoFpsOption,
+  type VideoProcessingProgress,
+  type VideoQualityPreset,
+} from '../dsp/compareVideo';
+import {
   generateSyntheticStereoTestAudio,
-  generateSyntheticVideoFrames,
   type ExtractedVideoFrameData,
-  type ExtractedVideoMetadata,
   type MultiChannelAudioData,
 } from '../dsp/mediaInputs';
 import {
@@ -169,14 +174,20 @@ export function ExperimentComparisonLab() {
   const [audioSeekRequest, setAudioSeekRequest] = useState<AudioTransportSeekRequest | null>(null);
   const seekNonceRef = useRef<number>(1);
 
-  const [videoMeta, setVideoMeta] = useState<ExtractedVideoMetadata | null>(null);
+  const [videoMeta, setVideoMeta] = useState<FullColorVideoMetadata | null>(null);
   const [videoFrames, setVideoFrames] = useState<ExtractedVideoFrameData[]>([]);
   const [videoObjectUrl, setVideoObjectUrl] = useState<string | null>(null);
   const [videoStartSec, setVideoStartSec] = useState<number>(0);
   const [videoDurationSec, setVideoDurationSec] = useState<number>(3.0);
+  const [videoQualityPreset, setVideoQualityPreset] = useState<VideoQualityPreset>('balanced');
+  const [videoFpsOption, setVideoFpsOption] = useState<VideoFpsOption>('original');
   const [selectedFrameIdx, setSelectedFrameIdx] = useState<number>(0);
-  const [videoScanRow, setVideoScanRow] = useState<number>(36);
+  const [videoScanRow, setVideoScanRow] = useState<number>(27);
   const [videoScanBandwidthHz, setVideoScanBandwidthHz] = useState<number>(70);
+  const [fullColorVideoResult, setFullColorVideoResult] =
+    useState<FullColorVideoTransmissionResult | null>(null);
+  const [videoTxProgress, setVideoTxProgress] = useState<VideoProcessingProgress | null>(null);
+  const [videoTxError, setVideoTxError] = useState<string | null>(null);
 
   // --- Selectable Receiver Architecture (Direct vs Superheterodyne Front-End) ---
   const [receiverArchitecture, setReceiverArchitecture] =
@@ -218,7 +229,7 @@ export function ExperimentComparisonLab() {
   };
 
   const handleVideoLoaded = (
-    meta: ExtractedVideoMetadata,
+    meta: FullColorVideoMetadata,
     frames: ExtractedVideoFrameData[],
     objectUrl: string | null
   ) => {
@@ -251,7 +262,11 @@ export function ExperimentComparisonLab() {
       const blob = createWavBlobFromStereo(sample.left, sample.right, sample.sampleRate);
       handleAudioLoaded(sample, URL.createObjectURL(blob));
     } else if (next === 'video' && videoFrames.length === 0) {
-      const { metadata, frames } = generateSyntheticVideoFrames(96, 72, 24, 3.0);
+      const { metadata, frames } = generateFullColorTestVideo(
+        videoQualityPreset,
+        videoFpsOption,
+        3.0
+      );
       handleVideoLoaded(metadata, frames, null);
     }
   };
@@ -383,6 +398,73 @@ export function ExperimentComparisonLab() {
       channel
     );
   }, [inputSource, activeVideoFrame, videoScanRow, selectedSchemes, effectiveSchemeParams, channel]);
+
+  // Full-color RGB transmission across ALL frames and ALL 5 modulation schemes (non-blocking chunked pipeline)
+  useEffect(() => {
+    if (inputSource !== 'video' || !videoMeta || videoFramesInSegment.length === 0) {
+      setFullColorVideoResult(null);
+      setVideoTxProgress(null);
+      setVideoTxError(null);
+      return;
+    }
+
+    const abortController = new AbortController();
+    const totalDur = videoMeta.durationSec;
+    const clampedEnd = Math.min(totalDur, videoStartSec + videoDurationSec);
+    const spanSec = Math.max(0.05, clampedEnd - videoStartSec);
+    const fps = videoMeta.extractedFps || videoFramesInSegment.length / spanSec;
+
+    setVideoTxError(null);
+    setVideoTxProgress({
+      phase: 'transmitting',
+      pct: 0,
+      currentFrame: 0,
+      totalFrames: videoFramesInSegment.length,
+      detail: `Queued ${videoFramesInSegment.length} RGB frames across AM, DSB-SC, SSB-SC, FM & PM...`,
+    });
+
+    const timer = window.setTimeout(() => {
+      void processFullColorVideoAcrossSchemes(
+        videoFramesInSegment,
+        fps,
+        spanSec,
+        effectiveSchemeParams,
+        channel,
+        {
+          abortSignal: abortController.signal,
+          onProgress: (prog) => {
+            if (!abortController.signal.aborted) {
+              setVideoTxProgress(prog);
+            }
+          },
+        }
+      )
+        .then((res) => {
+          if (abortController.signal.aborted) return;
+          setFullColorVideoResult(res);
+          setVideoTxProgress(null);
+        })
+        .catch((err) => {
+          if (abortController.signal.aborted) return;
+          if (err instanceof Error && err.message.includes('cancelled')) return;
+          setVideoTxError(err instanceof Error ? err.message : 'Failed to process video frames.');
+          setVideoTxProgress(null);
+        });
+    }, 120);
+
+    return () => {
+      window.clearTimeout(timer);
+      abortController.abort();
+    };
+  }, [
+    inputSource,
+    videoMeta,
+    videoFramesInSegment,
+    videoStartSec,
+    videoDurationSec,
+    effectiveSchemeParams,
+    channel,
+  ]);
 
   const { sharedMessage, results, nyquistWarning } = experiment;
   const effectiveDurationSec = externalMessage ? externalMessage.durationSec : messageConfig.durationSec;
@@ -946,11 +1028,16 @@ export function ExperimentComparisonLab() {
                 frames={videoFramesInSegment}
                 totalExtractedFrames={videoFrames.length}
                 selectedFrameIdx={selectedFrameIdx}
+                videoObjectUrl={videoObjectUrl}
                 videoStartSec={videoStartSec}
                 videoDurationSec={videoDurationSec}
+                qualityPreset={videoQualityPreset}
+                fpsOption={videoFpsOption}
                 scanRow={videoScanRow}
                 scanBandwidthHz={videoScanBandwidthHz}
                 onVideoLoaded={handleVideoLoaded}
+                onQualityPresetChange={setVideoQualityPreset}
+                onFpsOptionChange={setVideoFpsOption}
                 onFrameIndexChange={setSelectedFrameIdx}
                 onVideoStartChange={setVideoStartSec}
                 onVideoDurationChange={setVideoDurationSec}
@@ -2116,20 +2203,25 @@ export function ExperimentComparisonLab() {
                 />
               )}
 
-              {/* Video Frame-to-Signal & Reconstructed Video Panel when Video Input is active */}
-              {inputSource === 'video' && videoMeta && videoFrameBundle && (
-                <VideoFrameComparisonPanel
+              {/* Full-Color RGB Video Transmission & Synchronized 6-Player Playback when Video Input is active */}
+              {inputSource === 'video' && videoMeta && videoFramesInSegment.length > 0 && (
+                <FullColorVideoLabPanel
                   metadata={videoMeta}
-                  frames={videoFramesInSegment}
-                  selectedFrameIdx={selectedFrameIdx}
-                  onFrameIndexChange={setSelectedFrameIdx}
+                  framesInSegment={videoFramesInSegment}
+                  videoObjectUrl={videoObjectUrl}
                   segmentStartSec={videoStartSec}
                   segmentDurationSec={videoDurationSec}
                   totalDurationSec={videoMeta.durationSec}
+                  transmissionResult={fullColorVideoResult}
+                  processingProgress={videoTxProgress}
+                  processingError={videoTxError}
+                  channel={channel}
+                  selectedSchemes={selectedSchemes}
+                  inspectedFrameIdx={selectedFrameIdx}
+                  onInspectedFrameIdxChange={setSelectedFrameIdx}
                   scanRow={videoScanRow}
-                  videoObjectUrl={videoObjectUrl}
-                  bundle={videoFrameBundle}
-                  results={results}
+                  legacyScanlineBundle={videoFrameBundle}
+                  legacyResults={results}
                 />
               )}
 

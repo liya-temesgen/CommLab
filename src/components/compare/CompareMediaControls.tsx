@@ -16,14 +16,18 @@ import { ControlSlider } from '../ControlSlider';
 import {
   buildAudioSegmentWavBlob,
   decodeCompareAudioFile,
-  extractFullCompareVideoFrames,
   type CompareAudioChannelMode,
 } from '../../dsp/compareMedia';
 import {
+  extractCompareFullColorVideoFrames,
+  generateFullColorTestVideo,
+  type FullColorVideoMetadata,
+  type VideoFpsOption,
+  type VideoQualityPreset,
+} from '../../dsp/compareVideo';
+import {
   generateSyntheticStereoTestAudio,
-  generateSyntheticVideoFrames,
   type ExtractedVideoFrameData,
-  type ExtractedVideoMetadata,
   type MultiChannelAudioData,
 } from '../../dsp/mediaInputs';
 import { createWavBlobFromMono, createWavBlobFromStereo } from '../../dsp/webAudio';
@@ -1117,19 +1121,24 @@ export function CompareAudioControls({
 }
 
 interface CompareVideoControlsProps {
-  metadata: ExtractedVideoMetadata | null;
+  metadata: FullColorVideoMetadata | null;
   frames: ExtractedVideoFrameData[];
   totalExtractedFrames: number;
   selectedFrameIdx: number;
+  videoObjectUrl: string | null;
   videoStartSec: number;
   videoDurationSec: number;
+  qualityPreset: VideoQualityPreset;
+  fpsOption: VideoFpsOption;
   scanRow: number;
   scanBandwidthHz: number;
   onVideoLoaded: (
-    meta: ExtractedVideoMetadata,
+    meta: FullColorVideoMetadata,
     frames: ExtractedVideoFrameData[],
     objectUrl: string | null
   ) => void;
+  onQualityPresetChange: (preset: VideoQualityPreset) => void;
+  onFpsOptionChange: (fps: VideoFpsOption) => void;
   onFrameIndexChange: (idx: number) => void;
   onVideoStartChange: (sec: number) => void;
   onVideoDurationChange: (sec: number) => void;
@@ -1137,16 +1146,35 @@ interface CompareVideoControlsProps {
   onScanBandwidthChange: (hz: number) => void;
 }
 
+const QUALITY_OPTIONS: { id: VideoQualityPreset; label: string; hint: string }[] = [
+  { id: 'fast', label: '64p Fast', hint: 'Fastest DSP' },
+  { id: 'balanced', label: '96p Bal.', hint: 'Recommended' },
+  { id: 'high', label: '128p High', hint: 'Sharper' },
+  { id: 'ultra', label: '160p Crisp', hint: 'Max Detail' },
+];
+
+const FPS_OPTIONS: { id: VideoFpsOption; label: string }[] = [
+  { id: 'original', label: 'Original FPS' },
+  { id: '24', label: '24 fps' },
+  { id: '15', label: '15 fps' },
+  { id: '10', label: '10 fps' },
+];
+
 export function CompareVideoControls({
   metadata,
   frames,
   totalExtractedFrames,
   selectedFrameIdx,
+  videoObjectUrl,
   videoStartSec,
   videoDurationSec,
+  qualityPreset,
+  fpsOption,
   scanRow,
   scanBandwidthHz,
   onVideoLoaded,
+  onQualityPresetChange,
+  onFpsOptionChange,
   onFrameIndexChange,
   onVideoStartChange,
   onVideoDurationChange,
@@ -1154,39 +1182,119 @@ export function CompareVideoControls({
   onScanBandwidthChange,
 }: CompareVideoControlsProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const extractAbortRef = useRef<AbortController | null>(null);
   const [extractPct, setExtractPct] = useState<number | null>(null);
   const [extractDetail, setExtractDetail] = useState<string>('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [showScanlineOpts, setShowScanlineOpts] = useState<boolean>(false);
 
-  const handleVideoFile = async (file: File) => {
+  const runExtractionFromUrl = async (
+    url: string,
+    fileName: string,
+    preset: VideoQualityPreset,
+    fpsOpt: VideoFpsOption,
+    revokeOnError: boolean,
+    fileSizeBytes?: number,
+    mimeType?: string
+  ) => {
+    extractAbortRef.current?.abort();
+    const ac = new AbortController();
+    extractAbortRef.current = ac;
+
     setErrorMsg(null);
     setExtractPct(0);
-    setExtractDetail('');
-    const url = URL.createObjectURL(file);
+    setExtractDetail('Probing video...');
+
     try {
-      const { metadata: meta, frames: extracted } = await extractFullCompareVideoFrames(
+      const { metadata: meta, frames: extracted } = await extractCompareFullColorVideoFrames(
         url,
-        file.name,
-        96,
-        (pct, detail) => {
-          setExtractPct(pct);
-          if (detail) setExtractDetail(detail);
+        fileName,
+        {
+          qualityPreset: preset,
+          fpsOption: fpsOpt,
+          fileSizeBytes,
+          mimeType,
+          abortSignal: ac.signal,
+          onProgress: (pct, detail) => {
+            setExtractPct(pct);
+            setExtractDetail(detail);
+          },
         }
       );
       onVideoLoaded(meta, extracted, url);
     } catch (err) {
-      URL.revokeObjectURL(url);
+      if (revokeOnError) URL.revokeObjectURL(url);
+      if (err instanceof Error && err.message.includes('cancelled')) return;
       setErrorMsg(err instanceof Error ? err.message : 'Unable to extract video frames.');
     } finally {
-      setExtractPct(null);
-      setExtractDetail('');
+      if (extractAbortRef.current === ac) {
+        setExtractPct(null);
+        setExtractDetail('');
+      }
     }
   };
 
-  const handleLoadSyntheticVideo = () => {
+  const handleVideoFile = async (file: File) => {
+    const url = URL.createObjectURL(file);
+    await runExtractionFromUrl(
+      url,
+      file.name,
+      qualityPreset,
+      fpsOption,
+      true,
+      file.size,
+      file.type || undefined
+    );
+  };
+
+  const handleLoadSyntheticVideo = (
+    preset = qualityPreset,
+    fpsOpt = fpsOption
+  ) => {
+    extractAbortRef.current?.abort();
     setErrorMsg(null);
-    const { metadata: meta, frames: synthFrames } = generateSyntheticVideoFrames(96, 72, 24, 3.0);
+    const { metadata: meta, frames: synthFrames } = generateFullColorTestVideo(
+      preset,
+      fpsOpt,
+      3.0
+    );
     onVideoLoaded(meta, synthFrames, null);
+  };
+
+  const handleChangeQuality = (nextPreset: VideoQualityPreset) => {
+    onQualityPresetChange(nextPreset);
+    if (!metadata) return;
+    if (videoObjectUrl && !metadata.isSynthetic) {
+      void runExtractionFromUrl(
+        videoObjectUrl,
+        metadata.fileName,
+        nextPreset,
+        fpsOption,
+        false,
+        metadata.fileSizeBytes,
+        metadata.mimeType
+      );
+    } else {
+      handleLoadSyntheticVideo(nextPreset, fpsOption);
+    }
+  };
+
+  const handleChangeFps = (nextFps: VideoFpsOption) => {
+    onFpsOptionChange(nextFps);
+    if (!metadata) return;
+    if (videoObjectUrl && !metadata.isSynthetic) {
+      void runExtractionFromUrl(
+        videoObjectUrl,
+        metadata.fileName,
+        qualityPreset,
+        nextFps,
+        false,
+        metadata.fileSizeBytes,
+        metadata.mimeType
+      );
+    } else {
+      handleLoadSyntheticVideo(qualityPreset, nextFps);
+    }
   };
 
   const activeFrame = frames[selectedFrameIdx] ?? frames[0] ?? null;
@@ -1202,12 +1310,13 @@ export function CompareVideoControls({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
           <Film className="h-3.5 w-3.5 text-blue-600" />
-          Video Input (Frame-to-Signal)
+          Full-Color Video Input
         </span>
         <button
           type="button"
-          onClick={handleLoadSyntheticVideo}
-          className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+          onClick={() => handleLoadSyntheticVideo()}
+          disabled={extractPct !== null}
+          className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
         >
           Load Test Video
         </button>
@@ -1217,18 +1326,18 @@ export function CompareVideoControls({
         type="button"
         onClick={() => fileInputRef.current?.click()}
         disabled={extractPct !== null}
-        className="flex w-full items-center justify-center gap-1.5 rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-100 disabled:opacity-50"
+        className="flex w-full items-center justify-center gap-1.5 rounded border border-blue-600 bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
       >
-        <Upload className="h-3.5 w-3.5 text-blue-600" />
+        <Upload className="h-3.5 w-3.5" />
         {extractPct !== null
-          ? `Extracting Full Video (${extractPct}%${extractDetail ? ` · ${extractDetail}` : ''})...`
-          : 'Upload Video (MP4 / WebM)'}
+          ? `Extracting (${extractPct}%${extractDetail ? ` · ${extractDetail}` : ''})...`
+          : 'Upload My Video (MP4 / WebM / MOV)'}
       </button>
 
       <input
         ref={fileInputRef}
         type="file"
-        accept="video/mp4,video/webm,video/*"
+        accept="video/mp4,video/webm,video/quicktime,video/*"
         className="hidden"
         onChange={(e) => {
           const f = e.target.files?.[0];
@@ -1238,13 +1347,64 @@ export function CompareVideoControls({
       />
 
       {extractPct !== null && (
-        <div className="h-1.5 w-full overflow-hidden rounded bg-slate-200">
-          <div
-            className="h-full bg-blue-600 transition-all"
-            style={{ width: `${extractPct}%` }}
-          />
+        <div className="space-y-1">
+          <div className="h-1.5 w-full overflow-hidden rounded bg-slate-200">
+            <div
+              className="h-full bg-blue-600 transition-all"
+              style={{ width: `${extractPct}%` }}
+            />
+          </div>
+          {extractDetail && <div className="text-[10px] text-slate-600">{extractDetail}</div>}
         </div>
       )}
+
+      {/* Processing Resolution & Frame Rate Controls */}
+      <div className="space-y-2 rounded border border-slate-200 bg-white p-2.5">
+        <div className="space-y-1">
+          <div className="text-[11px] font-medium text-slate-700">
+            Processing Resolution (Preserves Aspect Ratio)
+          </div>
+          <div className="grid grid-cols-4 gap-1">
+            {QUALITY_OPTIONS.map((q) => (
+              <button
+                key={q.id}
+                type="button"
+                disabled={extractPct !== null}
+                onClick={() => handleChangeQuality(q.id)}
+                title={q.hint}
+                className={`rounded border px-1.5 py-1 text-[10px] font-semibold transition-colors ${
+                  qualityPreset === q.id
+                    ? 'border-blue-600 bg-blue-600 text-white'
+                    : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                {q.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="space-y-1">
+          <div className="text-[11px] font-medium text-slate-700">Transmission Frame Rate</div>
+          <div className="grid grid-cols-4 gap-1">
+            {FPS_OPTIONS.map((fOpt) => (
+              <button
+                key={fOpt.id}
+                type="button"
+                disabled={extractPct !== null}
+                onClick={() => handleChangeFps(fOpt.id)}
+                className={`rounded border px-1.5 py-1 text-[10px] font-semibold transition-colors ${
+                  fpsOption === fOpt.id
+                    ? 'border-slate-900 bg-slate-900 text-white'
+                    : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                {fOpt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
 
       {errorMsg && (
         <div className="rounded border border-rose-300 bg-rose-50 px-2.5 py-1.5 text-[11px] text-rose-800">
@@ -1257,34 +1417,39 @@ export function CompareVideoControls({
           <div className="flex items-center justify-between gap-2 text-[11px] text-slate-600">
             <span className="font-medium text-slate-800 truncate">{metadata.fileName}</span>
             <span className="font-mono shrink-0">
-              {metadata.extractWidth}×{metadata.extractHeight} · {frames.length}/{totalExtractedFrames}f
+              {metadata.extractWidth}×{metadata.extractHeight} · {metadata.extractedFps.toFixed(1)}fps
             </span>
           </div>
 
-          {/* Video Segment Summary + Full Video Button */}
           <div className="rounded border border-slate-200 bg-white p-2 space-y-2">
             <div className="grid grid-cols-4 gap-1 text-center font-mono text-[10px]">
               <div className="rounded bg-slate-50 px-1 py-1">
-                <div className="text-slate-500">Total</div>
+                <div className="text-slate-500">Duration</div>
                 <div className="font-semibold text-slate-900">{totalDur.toFixed(2)}s</div>
               </div>
               <div className="rounded bg-slate-50 px-1 py-1">
-                <div className="text-slate-500">Start t₀</div>
-                <div className="font-semibold text-slate-900">{safeVStart.toFixed(2)}s</div>
+                <div className="text-slate-500">Native</div>
+                <div className="font-semibold text-slate-900">
+                  {metadata.nativeWidth}×{metadata.nativeHeight}
+                </div>
               </div>
               <div className="rounded bg-slate-50 px-1 py-1">
-                <div className="text-slate-500">End t₁</div>
-                <div className="font-semibold text-slate-900">{safeVEnd.toFixed(2)}s</div>
+                <div className="text-slate-500">FPS</div>
+                <div className="font-semibold text-slate-900">
+                  {metadata.extractedFps.toFixed(1)}
+                </div>
               </div>
               <div className="rounded bg-blue-50 px-1 py-1">
-                <div className="text-blue-700">Selected ΔT</div>
-                <div className="font-semibold text-blue-900">{safeVDur.toFixed(2)}s</div>
+                <div className="text-blue-700">Frames</div>
+                <div className="font-semibold text-blue-900">
+                  {frames.length}/{totalExtractedFrames}
+                </div>
               </div>
             </div>
 
             <div className="flex items-center justify-between gap-2">
               <span className="text-[10px] text-slate-500">
-                {frames.length} extracted frames inside selected window
+                Window: {safeVStart.toFixed(2)}–{safeVEnd.toFixed(2)}s (ΔT={safeVDur.toFixed(2)}s)
               </span>
               <button
                 type="button"
@@ -1318,30 +1483,6 @@ export function CompareVideoControls({
                 }
               }}
             />
-            <div className="flex items-center justify-between gap-2 text-[11px]">
-              <label htmlFor="video-start-num" className="text-slate-600">
-                Exact Start t₀ (s)
-              </label>
-              <input
-                id="video-start-num"
-                type="number"
-                min={0}
-                max={Number(maxStart.toFixed(2))}
-                step={0.05}
-                value={Number(safeVStart.toFixed(2))}
-                onChange={(e) => {
-                  const val = parseFloat(e.target.value);
-                  if (!Number.isFinite(val)) return;
-                  const nextStart = clampNum(val, 0, maxStart);
-                  onVideoStartChange(nextStart);
-                  const avail = Math.max(0.1, Number((totalDur - nextStart).toFixed(2)));
-                  if (videoDurationSec > avail) {
-                    onVideoDurationChange(avail);
-                  }
-                }}
-                className="w-24 rounded border border-slate-300 bg-white px-2 py-0.5 text-right font-mono text-[11px] text-slate-800"
-              />
-            </div>
           </div>
 
           {/* Video Segment Duration ΔT */}
@@ -1356,29 +1497,10 @@ export function CompareVideoControls({
               decimals={2}
               onChange={(v) => onVideoDurationChange(clampNum(v, 0.1, maxVDur))}
             />
-            <div className="flex items-center justify-between gap-2 text-[11px]">
-              <label htmlFor="video-dur-num" className="text-slate-600">
-                Exact Duration ΔT (s)
-              </label>
-              <input
-                id="video-dur-num"
-                type="number"
-                min={0.1}
-                max={Number(maxVDur.toFixed(2))}
-                step={0.05}
-                value={Number(safeVDur.toFixed(2))}
-                onChange={(e) => {
-                  const val = parseFloat(e.target.value);
-                  if (!Number.isFinite(val)) return;
-                  onVideoDurationChange(clampNum(val, 0.1, maxVDur));
-                }}
-                className="w-24 rounded border border-slate-300 bg-white px-2 py-0.5 text-right font-mono text-[11px] text-slate-800"
-              />
-            </div>
           </div>
 
           <ControlSlider
-            label="Active Frame in Segment"
+            label="Inspected Frame"
             value={Math.min(frames.length, selectedFrameIdx + 1)}
             min={1}
             max={Math.max(1, frames.length)}
@@ -1388,27 +1510,43 @@ export function CompareVideoControls({
             onChange={(v) => onFrameIndexChange(Math.max(0, Math.min(frames.length - 1, v - 1)))}
           />
 
-          <ControlSlider
-            label="Scanline Row y"
-            value={Math.min(activeFrame.height - 1, scanRow)}
-            min={0}
-            max={Math.max(1, activeFrame.height - 1)}
-            step={1}
-            unit="px"
-            decimals={0}
-            onChange={onScanRowChange}
-          />
+          {/* Optional Scanline Controls */}
+          <div className="border-t border-slate-200/80 pt-2">
+            <button
+              type="button"
+              onClick={() => setShowScanlineOpts((s) => !s)}
+              className="text-[11px] font-medium text-blue-700 hover:underline"
+            >
+              {showScanlineOpts
+                ? 'Hide Optional 1D Scanline Settings'
+                : 'Optional: 1D Scanline Signal Settings'}
+            </button>
+            {showScanlineOpts && (
+              <div className="mt-2 space-y-2">
+                <ControlSlider
+                  label="Scanline Row y"
+                  value={Math.min(activeFrame.height - 1, scanRow)}
+                  min={0}
+                  max={Math.max(1, activeFrame.height - 1)}
+                  step={1}
+                  unit="px"
+                  decimals={0}
+                  onChange={onScanRowChange}
+                />
 
-          <ControlSlider
-            label="Scanline LPF Bandwidth W"
-            value={scanBandwidthHz}
-            min={35}
-            max={180}
-            step={5}
-            unit="Hz"
-            decimals={0}
-            onChange={onScanBandwidthChange}
-          />
+                <ControlSlider
+                  label="Scanline LPF Bandwidth W"
+                  value={scanBandwidthHz}
+                  min={35}
+                  max={180}
+                  step={5}
+                  unit="Hz"
+                  decimals={0}
+                  onChange={onScanBandwidthChange}
+                />
+              </div>
+            )}
+          </div>
         </div>
       )}
     </div>
