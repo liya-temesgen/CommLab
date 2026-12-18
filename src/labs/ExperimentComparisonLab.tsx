@@ -23,6 +23,7 @@ import {
 import { FmEmphasisPanel } from '../components/compare/FmEmphasisPanel';
 import { FullColorVideoLabPanel } from '../components/compare/FullColorVideoLabPanel';
 import { AudioComparisonPlaybackPanel } from '../components/compare/MediaCompareViews';
+import { ModulationTradeOffSection } from '../components/compare/ModulationTradeOffSection';
 import { PracticalExperimentsPanel } from '../components/compare/PracticalExperimentsPanel';
 import { ReceiverStageInspector } from '../components/compare/ReceiverStageInspector';
 import { ReportExportPanel } from '../components/compare/ReportExportPanel';
@@ -70,6 +71,7 @@ import {
   type SharedMessageConfig,
   type SharedMessageType,
 } from '../dsp/modulationComparison';
+import { buildModulationTradeOffSummary } from '../dsp/modulationTradeOff';
 import type { SsbGenerationMethod, SsbSideband } from '../dsp/ssbSc';
 import { createWavBlobFromStereo } from '../dsp/webAudio';
 
@@ -467,6 +469,25 @@ export function ExperimentComparisonLab() {
   ]);
 
   const { sharedMessage, results, nyquistWarning } = experiment;
+  const tradeOffSummary = useMemo(
+    () =>
+      buildModulationTradeOffSummary({
+        experiment,
+        messageConfig,
+        carrier: effectiveCarrier,
+        schemeParams: effectiveSchemeParams,
+        channel,
+        receiverArchitecture,
+      }),
+    [
+      experiment,
+      messageConfig,
+      effectiveCarrier,
+      effectiveSchemeParams,
+      channel,
+      receiverArchitecture,
+    ]
+  );
   const effectiveDurationSec = externalMessage ? externalMessage.durationSec : messageConfig.durationSec;
   const maxDurationMs = Math.max(20, Math.round(effectiveDurationSec * 1000));
   const effectiveZoomMs = Math.min(maxDurationMs, Math.max(4, rfZoomMs));
@@ -2750,37 +2771,13 @@ export function ExperimentComparisonLab() {
             height={300}
           />
         </div>
-
-        {/* Educational Interpretation */}
-        <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 text-xs leading-relaxed text-slate-700 space-y-1.5">
-          <div className="font-semibold text-slate-900">Engineering Trade-Off Insights</div>
-          <p>
-            <strong className="text-slate-900">Bandwidth vs. Noise Immunity:</strong> SSB-SC occupies
-            half the RF bandwidth of Conventional AM and DSB-SC (<span className="font-mono">B = W</span>{' '}
-            vs. <span className="font-mono">2W</span>), while wideband FM trades expanded Carson
-            bandwidth (<span className="font-mono">B = 2(Δf + W)</span>) for higher output SNR above
-            threshold.
-          </p>
-          <p>
-            <strong className="text-slate-900">Power Efficiency &amp; Receiver Complexity:</strong>{' '}
-            Conventional AM transmits significant carrier power alongside the sidebands so an
-            inexpensive diode + RC envelope detector can recover{' '}
-            <span className="font-mono">m(t)</span> whenever <span className="font-mono">μ ≤ 1</span>;
-            DSB-SC and SSB-SC place 100% of TX power in information-bearing sidebands at the cost
-            of requiring coherent local oscillator synchronization.
-          </p>
-          <p>
-            <strong className="text-slate-900">Theoretical vs. Measured Bandwidth:</strong>{' '}
-            Theoretical expressions assume continuous-time ideal filtering, whereas measured RF
-            occupied bandwidth depends on FFT bin spacing{' '}
-            <span className="font-mono">
-             results[0]?.diagnostics?.fftDfHz?.toFixed(2) ?? '—'
-            </span>
-            , Hann window main-lobe broadening (<span className="font-mono">~4·Δf</span>), and the{' '}
-            <span className="font-mono">2.5% (−32 dB)</span> sideband detection threshold.
-          </p>
-        </div>
       </section>
+
+      <ModulationTradeOffSection
+        summary={tradeOffSummary}
+        channel={channel}
+        messageBandwidthHz={sharedMessage.bandwidthHz}
+      />
     </div>
   );
 }
